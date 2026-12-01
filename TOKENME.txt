@@ -3,9 +3,9 @@
 # ADR_COUNT: 16
 
 # === [PURPOSE] ===
-SYSTEM: Canonical TOKENME v2.1 epistemic state specification, ADR ledger, and stdlib compiler/triage CLI.
+SYSTEM: Canonical TOKENME v2.2 epistemic state specification, ADR ledger, and stdlib compiler/triage CLI.
 BOUNDARY: Repo AST, docs/decisions ADRs, and opaque assets -> Cryptographically locked TOKENME shards.
-RUNTIME: Python >= 3.9 (Standard Library Only) [#sig:88fa30]
+RUNTIME: Python >= 3.9 (Standard Library Only)
 
 # === [TOPOLOGY] ===
 # [BUDGET_EXCEEDED: TOPOLOGY has 5 edges (695 B); ceiling is 6 edges (504 B).]
@@ -43,13 +43,16 @@ test_v2-1-1_tokenme-sync.py::TokenmeSyncV211TestSuite -> tokenme-sync.py::main :
 # === [FILES] ===
 | Path & Span | Archetype & Budget | Hash (`content:struct`) | Deterministic AST / Structural Signature | Declarative Role & Invariants |
 | :--- | :--- | :--- | :--- | :--- |
-| `.gitignore` `[L1-L34]` | `DOMAIN_CODE` (<=88 B) | `fb2fdbd9:fe944e` | `[AGENT_POPULATE_SYMBOLS]` | Git ignore patterns excluding build, cache, and temp files. |
-| `AGENTS.md` `[L1-L55]` | `SPEC_DOC` (<=88 B) | `755a4b28:77cd86` | `secs=AGENTS.md — Imperative Gover, 1. Context Triad & Turn-1 Mi, 2. Epistemic State & Declara, 3. Decision Record Taxonomy , 4. Opaque Assets, `.l3.txt`` | Imperative agent governance rules and active Profile A sync laws. |
+| `.gitignore` `[L1-L35]` | `GOVERNANCE` (<=78 B) | `fb2fdbd9:fe944e` | `ignore_rules=24` | Git ignore patterns excluding caches, local state, and private *IDR*.md files. |
+| `AGENTS.md` `[L1-L57]` | `GOVERNANCE` (<=151 B) | `755a4b28:77cd86` | `secs=AGENTS.md — Imperative Gover, 1. Context Triad & Turn-1 Mi, 2. Epistemic State & Declara, 3. Decision Record Taxonomy , 4. Opaque Assets, .l3.txt` | Imperative agent governance rules and active v2.2 Profile A sync laws. |
 | `CITATION.cff` `[L1-L25]` | `DOMAIN_CODE` (<=88 B) | `34fb87a7:f1b2a0` | `[AGENT_POPULATE_SYMBOLS]` | Academic citation metadata and Zenodo DOI registry for TOKENME. |
 | `Complexity_&_Economics.md` `[L1-L252]` | `SPEC_DOC` (<=155 B) | `be132920:0ed8e9` | `secs=The Complexity and Economics, Formalizing the $\mathcal{O}, Abstract, 1. Formal Problem Definition, The Epistemic Retrieval Obje...` | Formal O(1) vs O(N) retrieval complexity and handoff tokenomics derivation. |
-| `LICENSE` `[L1-L28]` | `DOMAIN_CODE` (<=88 B) | `5ef6f325:f116cc` | `[AGENT_POPULATE_SYMBOLS]` | Dual license: CC-BY 4.0 for specifications and MIT for code/scripts. |
-| `README.md` `[L1-L225]` | `SPEC_DOC` (<=152 B) | `c744cde5:80ebe7` | `secs=TOKENME.txt: A Declarative E, 1. Abstract, 2. The Problem: Context Over, 3. The Repository Context Tr, 3.1 Intentional Selection of...` | Human white paper, Context Triad overview, CLI quickstart, and Profile B swap block. |
+| `LICENSE` `[L1-L28]` | `GOVERNANCE` (<=78 B) | `5ef6f325:f116cc` | `[AGENT_POPULATE_SYMBOLS]` | Dual license: CC-BY 4.0 for specifications and MIT for code/scripts. |
+| `README.md` `[L1-L262]` | `SPEC_DOC` (<=152 B) | `c744cde5:80ebe7` | `secs=TOKENME.txt: A Declarative E, 1. Abstract, 2. The Problem: Context Over, 3. The Repository Context Tr, 3.1 Intentional Selection of...` | Human white paper, v2.2 Context Triad, CLI quickstart, Profile B, and SYMBOL_EXTRACTORS guide. |
 | `TOKENME_triad.png` `[OPAQUE_L3]` | `OPAQUE_ASSET` (<=88 B) | `5a6a4a1b:d92781` | `RASTER_IMAGE (2238x1157px) ; meta=NONE` | Architectural diagram contrasting README.md, AGENTS.md, and TOKENME.txt. |
-| `test_v2-1-1_tokenme-sync.py` `[L1-L676]` | `TEST_SUITE` (<=169 B) | `0533ff6e:0e4f05` | `classes=TokenmeSyncV211TestSuite[17m]` | Zero-dependency unittest suite verifying ADR-001 through ADR-016 invariants. |
-| `tokenme-sync.py` `[L1-L2308]` | `ORCHESTRATOR` (<=490 B) | `e616a8ac:ea1d01` | `classes=StateTierSpec:191-196, ArchetypeSpec:207-211, SymbolSpan:322-329, OpaqueAssetInfo:333-344, FileRecord:348-370, ADRRecord:374-380, QuarantineEntry:384-386, HarvestedRow:390-398, HarvestedShardState:402-407, TriageItem:411-423, PolymorphicPythonScanner(.__init__/1,.visit_ClassDef/1,.visit_FunctionDef/1,.visit_AsyncFunctionDef/1) ; defs=utf8_byte_len/1, estimate_tokens/1, hop_split...` | Reference v2.1.1 epistemic state compiler, --triage dispatcher, --ack locker, and Merkle verifier. |
+| `test_v2-1-1_tokenme-sync.py` `[L1-L609]` | `TEST_SUITE` (<=169 B) | `0533ff6e:0e4f05` | `classes=TokenmeSyncV211TestSuite[17m]` | Zero-dependency unittest suite verifying ADR-001 through ADR-016 invariants. |
+| `tests/__init__.py` `[L1-L1]` | `BARREL_INIT` (<=78 B) | `00000000:000000` | `module_script (no top-level class/def)` | Package marker for TOKENME verification test suites. |
+| `tests/harness.py` `[L1-L92]` | `TEST_SUITE` (<=116 B) | `00000000:000000` | `defs=load_tokenme_sync_module/1, run_cli/2, hydrate_all_shards/4` | Shared CLI runner, module loader, and shard hydration helpers for test suites. |
+| `tests/test_v2_2_0_tokenme_sync.py` `[L1-L368]` | `TEST_SUITE` (<=152 B) | `00000000:000000` | `classes=TokenmeSyncV220TestSuite[8m]` | Zero-dependency unittest suite verifying ADR-018 v2.2 polyglot and drift-lock invariants. |
+| `tokenme-sync.py` `[L1-L2999]` | `ORCHESTRATOR` (<=490 B) | `e616a8ac:ea1d01` | `classes=StateTierSpec:191-196, ArchetypeSpec:207-211, SymbolSpan:322-329, OpaqueAssetInfo:333-344, FileRecord:348-370, ADRRecord:374-380, QuarantineEntry:384-386, HarvestedRow:390-398, HarvestedShardState:402-407, TriageItem:411-423, PolymorphicPythonScanner(.__init__/1,.visit_ClassDef/1,.visit_FunctionDef/1,.visit_AsyncFunctionDef/1) ; defs=utf8_byte_len/1, estimate_tokens/1, hop_split...` | Reference v2.2.0 epistemic state compiler, polyglot registry, --triage, --ack, and Merkle verifier. |
 | `tokenme_v2_0_specification.md` `[L1-L290]` | `SPEC_DOC` (<=165 B) | `541da52e:fd721c` | `secs=TOKENME (.txt) v2.0: Multi-R, Abstract, 1. Introduction: Applied AI , 2. Information-Theoretic Cri, 2.1 Why Traditional File Tag...` | Foundational v2.0 white paper formalizing Mipmap hierarchy and L4 sidecars. |

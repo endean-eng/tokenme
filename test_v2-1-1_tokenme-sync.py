@@ -27,42 +27,21 @@ Coverage Matrix:
 
 from __future__ import annotations
 
-import contextlib
 import hashlib
-import importlib.util
-import io
 import os
 import shutil
 import struct
 import subprocess
-import sys
 import tempfile
 import unittest
 from pathlib import Path
 from typing import Any, List, Tuple
 
+from tests.harness import hydrate_all_shards, load_tokenme_sync_module, run_cli
+
 
 def _load_tokenme_sync_module() -> Any:
-    """Dynamically loads tokenme-sync.py (or fallback filenames) from the working directory."""
-    base_dir = Path(__file__).resolve().parent
-    candidates = [
-        base_dir / "tokenme-sync.py",
-        base_dir / "tokenme-sync-v2.1.1.py",
-        base_dir / "tokenme-sync-v2.1.1.txt",
-        Path.cwd() / "tokenme-sync.py",
-        Path.cwd() / "tokenme-sync-v2.1.1.txt",
-    ]
-    for cand in candidates:
-        if cand.is_file():
-            spec = importlib.util.spec_from_file_location("tokenme_sync", str(cand))
-            if spec and spec.loader:
-                mod = importlib.util.module_from_spec(spec)
-                sys.modules["tokenme_sync"] = mod
-                spec.loader.exec_module(mod)
-                return mod
-    raise FileNotFoundError(
-        "Could not locate `tokenme-sync.py` (or `tokenme-sync-v2.1.1.txt`) in the current directory."
-    )
+    return load_tokenme_sync_module(Path(__file__).resolve().parent)
 
 
 ts = _load_tokenme_sync_module()
@@ -91,56 +70,10 @@ class TokenmeSyncV211TestSuite(unittest.TestCase):
         shutil.rmtree(self.tmp_dir, ignore_errors=True)
 
     def _run_cli(self, args: List[str]) -> Tuple[int, str, str]:
-        """Runs ts.main() in-process with captured stdout and stderr."""
-        out_buf = io.StringIO()
-        err_buf = io.StringIO()
-        old_argv = sys.argv
-        try:
-            sys.argv = ["tokenme-sync.py"] + args
-            with contextlib.redirect_stdout(out_buf), contextlib.redirect_stderr(err_buf):
-                try:
-                    rc = ts.main()
-                except SystemExit as exc:
-                    rc = int(exc.code) if exc.code is not None else 0
-        finally:
-            sys.argv = old_argv
-        return rc, out_buf.getvalue(), err_buf.getvalue()
+        return run_cli(ts, args)
 
     def _hydrate_all_shards(self, root: Path, role_text: str = "Core deterministic module enforcing domain invariants.") -> None:
-        """Simulates an agent hydrating [PURPOSE], [TOPOLOGY], and [FILES] placeholders across all shards."""
-        first_py_file = None
-        for p in sorted(root.rglob("*.py")):
-            rel = p.relative_to(root).as_posix()
-            if not rel.startswith("."):
-                first_py_file = rel
-                break
-        target_endpoint = f"{first_py_file}::*" if first_py_file else "TOKENME.txt::[FILES]"
-
-        for shard in ts.find_existing_tokenme_shards(root):
-            txt = shard.read_text(encoding="utf-8")
-            lines = txt.splitlines()
-            new_lines: List[str] = []
-            i = 0
-            while i < len(lines):
-                line = lines[i]
-                if line.strip().startswith("# [BOOTSTRAP_REQUIRED: POPULATE_PURPOSE"):
-                    new_lines.append("SYSTEM: Deterministic epistemic state compiler and repository router.")
-                    new_lines.append("BOUNDARY: Source AST and opaque assets -> Cryptographically locked TOKENME shards.")
-                    new_lines.append("RUNTIME: Python >= 3.9 Standard Library Only")
-                    # Skip the 3 placeholder lines (SYSTEM:, BOUNDARY:, RUNTIME:)
-                    i += 4
-                    continue
-                if line.strip().startswith("# [BOOTSTRAP_REQUIRED: POPULATE_TOPOLOGY"):
-                    new_lines.append(
-                        f"{target_endpoint} -> TOKENME.txt::[FILES] : Synchronizes AST coordinates and dual hashes"
-                    )
-                    i += 1
-                    continue
-                if "| [BOOTSTRAP_REQUIRED] |" in line:
-                    line = line.replace("| [BOOTSTRAP_REQUIRED] |", f"| {role_text} |")
-                new_lines.append(line)
-                i += 1
-            shard.write_text("\n".join(new_lines) + "\n", encoding="utf-8", newline="\n")
+        hydrate_all_shards(ts, root, role_text=role_text)
 
     # -------------------------------------------------------------------------
     # 1. ADR-013 & ADR-016 HC-03 / HC-04 / HC-05: Math, Budgets & Hop Curve
@@ -148,8 +81,8 @@ class TokenmeSyncV211TestSuite(unittest.TestCase):
 
     def test_01_utf8_byte_token_estimation_and_hop_curve(self) -> None:
         """Verifies ADR-013 k_safe=2.8 token estimator and ADR-012/016 clamped hop relaxation curve."""
-        self.assertEqual(ts.VERSION, "2.1.1")
-        self.assertEqual(ts.SPEC_VERSION, "2.1")
+        self.assertEqual(ts.VERSION, "2.2.0")
+        self.assertEqual(ts.SPEC_VERSION, "2.2")
         self.assertEqual(ts.utf8_byte_len("abc"), 3)
         self.assertEqual(ts.estimate_tokens(""), 0)
         # 28 UTF-8 bytes / 2.8 = 10 tokens

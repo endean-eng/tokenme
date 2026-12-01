@@ -17,6 +17,7 @@ ENV/
 # Prevent local Roo Code state, active-briefs, and private IDRs from leaking
 .roo/
 .roomodes
+.agents/decisions-internal/
 docs/internal/
 *IDR*.md
 *-idr-*.md
