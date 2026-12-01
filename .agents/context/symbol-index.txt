@@ -39,6 +39,10 @@
 - `def test_03_deterministic_sandwich_sig_drift_and_single_table_adrs(self) -> None` -> No docstring summary
 - `def test_04_column4_backtick_migration_immunity(self) -> None` -> No docstring summary
 - `def test_05_governance_strict_hashing_vs_spec_doc_skeleton_auto_ack(self) -> None` -> No docstring summary
+- `def test_06_compiled_ignore_spec_equivalence_and_root_anchoring(self) -> None` -> No docstring summary
+- `def test_07_single_pass_adr_anchor_resolution_in_topology(self) -> None` -> No docstring summary
+- `def test_08_python_ast_short_circuit_stage0_pruning_and_sig_invariance(self) -> None` -> No docstring summary
+- `def test_09_no_tech_debt_concession_banners_and_single_pass_guards(self) -> None` -> No docstring summary
 
 ## tokenme-sync.py
 - `class StateTierSpec` -> No docstring summary
@@ -62,6 +66,7 @@
 - `class OpaqueAssetInfo` -> No docstring summary
 - `class FileRecord` -> No docstring summary
 - `class ADRRecord` -> No docstring summary
+- `class CompiledIgnoreSpec` -> Immutable pre-partitioned ignore matcher preserving OS case-folding parity with fnmatch.
 - `class QuarantineEntry` -> No docstring summary
 - `class HarvestedRow` -> No docstring summary
 - `class NativeExtractionResult` -> No docstring summary
@@ -70,7 +75,7 @@
 - `def _compute_ast_node_structural_sig(node: ast.AST) -> str` -> ADR-011 Sec 2.2: Computes a 6-hex structural signature over an AST node that is invariant
 - `class PolymorphicPythonScanner(ast.NodeVisitor)` -> Extracts symbols, arities, structural signatures, and @bound ADR tags in one pass.
 - `def __init__(self, source_lines: List[str]) -> None` -> No docstring summary
-- `def _find_bound_tag(self, start_line: int, end_line: int) -> Optional[str]` -> No docstring summary
+- `def _find_bound_tag(self, start_line: int) -> Optional[str]` -> No docstring summary
 - `def visit_ClassDef(self, node: ast.ClassDef) -> None` -> No docstring summary
 - `def _handle_func(self, node: ast.AST, kind: str, name: str, args_obj: ast.arguments) -> None` -> No docstring summary
 - `def visit_FunctionDef(self, node: ast.FunctionDef) -> None` -> No docstring summary
@@ -83,23 +88,18 @@
 - `def _normalize_stripped_lines(stripped_src: str) -> Tuple[str, int]` -> No docstring summary
 - `def compute_normalized_code_skeleton(text: str, rel_path: str) -> Tuple[str, int]` -> Return whitespace-normalized comment-stripped code skeleton and effective line count.
 - `def sanitize_table_code_cell(val: str) -> str` -> Strip backticks, pipes, and control newlines from Column 4 table cell values.
-- `def extract_python_native_symbols(rel_path: str, text: str) -> NativeExtractionResult` -> Extract Python AST symbols, structural signatures, and Column 4 summary for SYMBOL_EXTRACTORS.
 - `def _parse_raster_dimensions_and_meta(filepath: Path, ext: str, size: int) -> Tuple[Optional[Tuple[int, int]], str]` -> No docstring summary
-- `def inspect_opaque_candidate(filepath: Path, rel_file: str) -> Optional[OpaqueAssetInfo]` -> No docstring summary
+- `def inspect_opaque_candidate(filepath: Path, rel_file: str) -> Optional[OpaqueAssetInfo]` -> Inspect raster, SVG, and PDF assets using multi-pass header/hash reads (Deferred Item 4).
 - `def sync_l4_sidecar_file(root: Path, rec: FileRecord, leaf_len: int, dry_run: bool) -> None` -> ADR-009 & ADR-010 ERR-02 Fix: Emits unscrambled natural-English .l3.txt surrogate stubs.
 - `def resolve_decisions_dirs(root: Path, custom_dir: Optional[str] = None) -> List[Path]` -> ADR-010 HC-03 & ADR-016 HC-06: Scans docs/adr/ as primary and falls back to
-- `def parse_adr_metadata(adr_path: Path, root: Path, leaf_len: int) -> ADRRecord` -> ADR-016 COL-07 Fix: Supports YAML frontmatter status:, bulleted, bold, and table status fields.
-- `def discover_adr_records(root: Path, leaf_len: int = DEFAULT_LEAF_HASH_LEN, custom_dir: Optional[str] = None) -> List[ADRRecord]` -> No docstring summary
 - `def load_ignore_patterns(root: Path) -> List[str]` -> No docstring summary
-- `def is_ignored(rel_path: str, name: str, is_dir: bool, patterns: List[str]) -> bool` -> No docstring summary
+- `def compile_ignore_spec(patterns: Sequence[str]) -> CompiledIgnoreSpec` -> Partition deduplicated ignore patterns into O(1) exact sets, suffix tuples, and compiled regexes.
 - `def detect_runtimes(root: Path) -> List[str]` -> No docstring summary
 - `def find_existing_tokenme_shards(root: Path) -> List[Path]` -> No docstring summary
-- `def harvest_existing_shards(root: Path) -> Tuple[Dict[str, HarvestedShardState], Dict[str, HarvestedRow]]` -> No docstring summary
 - `def strip_sig_drift_prefix(role_summary: str) -> Tuple[Optional[Tuple[str, str]], str]` -> Extract optional (orig_s0, prev_s1) drift tuple and return the clean role summary.
 - `def _format_unpopulated_symbols_advisory(paths: List[str]) -> str` -> No docstring summary
 - `def render_merkle_header_block(adr_count: int, state_root: str = "PENDING") -> List[str]` -> No docstring summary
 - `def render_adr_section(adr_records: List[ADRRecord]) -> List[str]` -> No docstring summary
 - `def _render_file_table_row(rec: FileRecord) -> str` -> No docstring summary
 - `def render_quarantine_section(quarantine_log: List[QuarantineEntry]) -> List[str]` -> No docstring summary
-- `def atomic_commit_outputs(root: Path, outputs: Dict[Path, str], clean_stale_shards: bool = True) -> None` -> No docstring summary
 - `def main() -> int` -> No docstring summary

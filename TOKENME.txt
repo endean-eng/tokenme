@@ -1,58 +1,54 @@
-# TOKENME_VERSION: 2.1
-# STATE_ROOT: b0062b89
-# ADR_COUNT: 16
+# TOKENME_VERSION: 2.2
+# STATE_ROOT: a05a1ec4
+# ADR_COUNT: 18
 
 # === [PURPOSE] ===
 SYSTEM: Canonical TOKENME v2.2 epistemic state specification, ADR ledger, and stdlib compiler/triage CLI.
 BOUNDARY: Repo AST, docs/decisions ADRs, and opaque assets -> Cryptographically locked TOKENME shards.
-RUNTIME: Python >= 3.9 (Standard Library Only)
+RUNTIME: Python >= 3.9 (Standard Library Only) [#sig:70b770]
 
 # === [TOPOLOGY] ===
-# [BUDGET_EXCEEDED: TOPOLOGY has 5 edges (695 B); ceiling is 6 edges (504 B).]
-tokenme-sync.py::main -> TOKENME.txt::* : Compiles AST spans, dual hashes, and Merkle STATE_ROOT across shards [#sig:98f4af]
-tokenme-sync.py::run_triage_dispatcher -> TOKENME.txt::* : Emits deterministic maintenance queue without reading clean manifests [#sig:3748bd]
-tokenme-sync.py::run_atomic_ack -> TOKENME.txt::* : Seals internal code edits in place and cascades Merkle STATE_ROOT [#sig:e1236a]
-tokenme-sync.py::run_integrity_check -> AGENTS.md::* : Verifies Single-State Isolation and coupled Merkle STATE_ROOT [#sig:c135c5]
-test_v2-1-1_tokenme-sync.py::TokenmeSyncV211TestSuite -> tokenme-sync.py::main : Verifies ADR-001..016 invariants via 15 stdlib unit/integration tests [#sig:53e9e1]
-
-# === [SHARDS] ===
-| Scope | Shard Mount Path | Trigger Reason | Files | Est. Tokens | Child `STATE_ROOT` |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| `docs/` | `./docs/TOKENME.docs.txt` | `MONOLITH_EJECT(1937t)` | 16 | ~2141t | `fccd582f` |
+tokenme-sync.py::main -> TOKENME.txt::* : Compiles AST spans, dual hashes, and Merkle STATE_ROOT [#sig:039241]
+tokenme-sync.py::run_triage_dispatcher -> TOKENME.txt::* : Emits maintenance triage queue without reading clean shards [#sig:908c18]
+tokenme-sync.py::run_atomic_ack -> TOKENME.txt::* : Seals edits in place and cascades Merkle STATE_ROOT [#sig:9e1c34]
+tokenme-sync.py::run_integrity_check -> AGENTS.md::* : Verifies Single-State Isolation and Merkle STATE_ROOT [#sig:c77ccb]
+test_v2-1-1_tokenme-sync.py::TokenmeSyncV211TestSuite -> tokenme-sync.py::main : Verifies ADR-001..016 invariants via stdlib tests [#sig:8a0fcf]
 
 # === [ADRS] ===
 | Record ID | Date | Status & Supersession | Leaf Hash | Decision Artifact (`[RecordID]_[ISODate]_[TitleSlug].md`) |
 | :--- | :--- | :--- | :--- | :--- |
-| `ADR-001` | 2026-11-08 | Implemented | `d63d14` | `docs/decisions/ADR-001_2026-11-08_Separation-Context-Triad.md` |
-| `ADR-002` | 2026-11-08 | Implemented | `b5d158` | `docs/decisions/ADR-002_2026-11-08_Plain-Text-Coordinate.md` |
-| `ADR-003` | 2026-11-09 | Implemented (Amended by ADR-010) | `62ee1e` | `docs/decisions/ADR-003_2026-11-09_Hierarchical-Mimap-Sharding.md` |
-| `ADR-004` | 2026-11-10 | Implemented (Partially Superseded by ADR-010) | `876196` | `docs/decisions/ADR-004_2026-11-10_Vertical-Domain-Sharding.md` |
-| `ADR-005` | 2026-11-10 | Implemented (Amended by ADR-010) | `9c0f03` | `docs/decisions/ADR-005_2026-11-10_Canonical-Symbol-Ownership.md` |
-| `ADR-006` | 2026-11-10 | Implemented (Amended by ADR-010) | `ffa9a8` | `docs/decisions/ADR-006_2026-11-10_Scaffolder-Functional-Boundaries.md` |
-| `ADR-007` | 2026-11-11 | Implemented (Amended by ADR-010) | `b73012` | `docs/decisions/ADR-007_2026-11-11_Hierarchical-Delimiter-Taxonomy.md` |
-| `ADR-008` | 2026-11-11 | Implemented (Amended by ADR-010) | `ec4a1b` | `docs/decisions/ADR-008_2026-11-11_Multi-Tier-Merkle.md` |
-| `ADR-009` | 2026-11-11 | Implemented (Amended by ADR-010) | `4747bb` | `docs/decisions/ADR-009_2026-11-11_Opaque-L4-Sidecars.md` |
-| `ADR-010` | 2026-11-11 | Implemented | `7e0396` | `docs/decisions/ADR-010_2026-11-11_Ledger-Harmonization-Supersession.md` |
-| `ADR-011` | 2026-11-12 | Implemented (Ammended by ADR-016) | `f5eaa9` | `docs/decisions/ADR-011_2026-11-12_Bootstrap-Prompts-Polymorphic.md` |
-| `ADR-012` | 2026-11-13 | Implemented (Ammended by ADR-016) | `070e14` | `docs/decisions/ADR-012_2026-11-13_Hop-Relaxation-Cascade.md` |
-| `ADR-013` | 2026-11-13 | Implemented (Ammended by ADR-016) | `20bba3` | `docs/decisions/ADR-013_2026-11-13_Hysteresis-Compaction-Guardbands.md` |
-| `ADR-014` | 2026-11-13 | Implemented (Ammended by ADR-016) | `dce5ae` | `docs/decisions/ADR-014_2026-11-13_Declarative-Maintenance-Profiles.md` |
-| `ADR-015` | 2026-11-13 | Implemented (Ammended by ADR-016) | `5b55cb` | `docs/decisions/ADR-015_2026-11-13_Deterministic-Agent-Triage.md` |
-| `ADR-016` | 2026-11-13 | Implemented | `3b7235` | `docs/decisions/ADR-016_2026-11-13_Spec-Harmony-Triage.md` |
+| `ADR-001` | 2026-11-08 | Implemented | `d63d14` | `docs/decisions/ADR-001_2026-11-08_Separation-Context-Triad.md` `[L1-L21]` |
+| `ADR-002` | 2026-11-08 | Implemented | `b5d158` | `docs/decisions/ADR-002_2026-11-08_Plain-Text-Coordinate.md` `[L1-L32]` |
+| `ADR-003` | 2026-11-09 | Implemented (Amended by ADR-010) | `62ee1e` | `docs/decisions/ADR-003_2026-11-09_Hierarchical-Mimap-Sharding.md` `[L1-L26]` |
+| `ADR-004` | 2026-11-10 | Implemented (Partially Superseded by ADR-010) | `876196` | `docs/decisions/ADR-004_2026-11-10_Vertical-Domain-Sharding.md` `[L1-L26]` |
+| `ADR-005` | 2026-11-10 | Implemented (Amended by ADR-010) | `9c0f03` | `docs/decisions/ADR-005_2026-11-10_Canonical-Symbol-Ownership.md` `[L1-L31]` |
+| `ADR-006` | 2026-11-10 | Implemented (Amended by ADR-010) | `ffa9a8` | `docs/decisions/ADR-006_2026-11-10_Scaffolder-Functional-Boundaries.md` `[L1-L48]` |
+| `ADR-007` | 2026-11-11 | Implemented (Amended by ADR-010) | `b73012` | `docs/decisions/ADR-007_2026-11-11_Hierarchical-Delimiter-Taxonomy.md` `[L1-L54]` |
+| `ADR-008` | 2026-11-11 | Implemented (Amended by ADR-010) | `ec4a1b` | `docs/decisions/ADR-008_2026-11-11_Multi-Tier-Merkle.md` `[L1-L180]` |
+| `ADR-009` | 2026-11-11 | Implemented (Amended by ADR-010) | `4747bb` | `docs/decisions/ADR-009_2026-11-11_Opaque-L4-Sidecars.md` `[L1-L225]` |
+| `ADR-010` | 2026-11-11 | Implemented | `7e0396` | `docs/decisions/ADR-010_2026-11-11_Ledger-Harmonization-Supersession.md` `[L1-L102]` |
+| `ADR-011` | 2026-11-12 | Implemented (Ammended by ADR-016) | `f5eaa9` | `docs/decisions/ADR-011_2026-11-12_Bootstrap-Prompts-Polymorphic.md` `[L1-L202]` |
+| `ADR-012` | 2026-11-13 | Implemented (Ammended by ADR-016) | `070e14` | `docs/decisions/ADR-012_2026-11-13_Hop-Relaxation-Cascade.md` `[L1-L228]` |
+| `ADR-013` | 2026-11-13 | Implemented (Ammended by ADR-016) | `20bba3` | `docs/decisions/ADR-013_2026-11-13_Hysteresis-Compaction-Guardbands.md` `[L1-L141]` |
+| `ADR-014` | 2026-11-13 | Implemented (Ammended by ADR-016) | `dce5ae` | `docs/decisions/ADR-014_2026-11-13_Declarative-Maintenance-Profiles.md` `[L1-L173]` |
+| `ADR-015` | 2026-11-13 | Implemented (Ammended by ADR-016) | `5b55cb` | `docs/decisions/ADR-015_2026-11-13_Deterministic-Agent-Triage.md` `[L1-L200]` |
+| `ADR-016` | 2026-11-13 | Implemented | `3b7235` | `docs/decisions/ADR-016_2026-11-13_Spec-Harmony-Triage.md` `[L1-L2313]` |
+| `ADR-017` | 2026-11-13 | Proposed | `39c91d` | `docs/decisions/ADR-017_2026-11-13_Non-Blocking-Budget-Advisories-And-Cryptographic-Overage-Locks.md` `[L1-L246]` |
+| `ADR-018` | 2026-12-01 | Implemented | `8dc627` | `docs/decisions/ADR-018_2026-12-01_Polyglot-Manifest-Governance-And-Drift-Locks.md` `[L1-L126]` |
 
 # === [FILES] ===
 | Path & Span | Archetype & Budget | Hash (`content:struct`) | Deterministic AST / Structural Signature | Declarative Role & Invariants |
 | :--- | :--- | :--- | :--- | :--- |
-| `.gitignore` `[L1-L35]` | `GOVERNANCE` (<=78 B) | `fb2fdbd9:fe944e` | `ignore_rules=24` | Git ignore patterns excluding caches, local state, and private *IDR*.md files. |
-| `AGENTS.md` `[L1-L57]` | `GOVERNANCE` (<=151 B) | `755a4b28:77cd86` | `secs=AGENTS.md — Imperative Gover, 1. Context Triad & Turn-1 Mi, 2. Epistemic State & Declara, 3. Decision Record Taxonomy , 4. Opaque Assets, .l3.txt` | Imperative agent governance rules and active v2.2 Profile A sync laws. |
-| `CITATION.cff` `[L1-L25]` | `DOMAIN_CODE` (<=88 B) | `34fb87a7:f1b2a0` | `[AGENT_POPULATE_SYMBOLS]` | Academic citation metadata and Zenodo DOI registry for TOKENME. |
-| `Complexity_&_Economics.md` `[L1-L252]` | `SPEC_DOC` (<=155 B) | `be132920:0ed8e9` | `secs=The Complexity and Economics, Formalizing the $\mathcal{O}, Abstract, 1. Formal Problem Definition, The Epistemic Retrieval Obje...` | Formal O(1) vs O(N) retrieval complexity and handoff tokenomics derivation. |
-| `LICENSE` `[L1-L28]` | `GOVERNANCE` (<=78 B) | `5ef6f325:f116cc` | `[AGENT_POPULATE_SYMBOLS]` | Dual license: CC-BY 4.0 for specifications and MIT for code/scripts. |
-| `README.md` `[L1-L262]` | `SPEC_DOC` (<=152 B) | `c744cde5:80ebe7` | `secs=TOKENME.txt: A Declarative E, 1. Abstract, 2. The Problem: Context Over, 3. The Repository Context Tr, 3.1 Intentional Selection of...` | Human white paper, v2.2 Context Triad, CLI quickstart, Profile B, and SYMBOL_EXTRACTORS guide. |
+| `.gitignore` `[L1-L35]` | `GOVERNANCE` (<=78 B) | `958b784b:e35287` | `ignore_rules=25` | Git ignore patterns excluding caches, local state, and private *IDR*.md files. |
+| `AGENTS.md` `[L1-L57]` | `GOVERNANCE` (<=78 B) | `a8325f91:4f73bf` | `secs=AGENTS.md — Imperative Gover, 1. Context Triad & Turn-1 Mi, 2. Epistemic State & Declara, 3. Decision Record Taxonomy , 4. Opaque Assets, .l3.txt Su` | Imperative agent governance rules and active v2.2 Profile A sync laws. |
+| `CITATION.cff` `[L1-L25]` | `BUILD_CONFIG` (<=53 B) | `34fb87a7:f1b2a0` | `keys=[cff-version, title, message, type, authors, doi, identifiers, repository-code, url, license, keywords]` | Academic citation metadata and Zenodo DOI registry. |
+| `Complexity_&_Economics.md` `[L1-L252]` | `SPEC_DOC` (<=162 B) | `be132920:3d8665` | `secs=The Complexity and Economics, Formalizing the $\mathcal{O}, Abstract, 1. Formal Problem Definition, The Epistemic Retrieval Obje...` | Formal O(1) vs O(N) retrieval complexity and handoff tokenomics derivation. |
+| `LICENSE` `[L1-L28]` | `GOVERNANCE` (<=78 B) | `5ef6f325:c3ea1d` | `license=[Copyright (c) 2026 Elijah N. Dean / Dean]` | Dual license: CC-BY 4.0 for specifications and MIT for code/scripts. |
+| `README.md` `[L1-L262]` | `SPEC_DOC` (<=173 B) | `a213ed12:8fc5e6` | `secs=TOKENME.txt: A Declarative E, 1. Abstract, 2. The Problem: Context Over, 3. The Repository Context Tr, 3.1 Intentional Selection of...` | Human white paper, v2.2 Context Triad, CLI quickstart, Profile B, and SYMBOL_EXTRACTORS guide. |
 | `TOKENME_triad.png` `[OPAQUE_L3]` | `OPAQUE_ASSET` (<=88 B) | `5a6a4a1b:d92781` | `RASTER_IMAGE (2238x1157px) ; meta=NONE` | Architectural diagram contrasting README.md, AGENTS.md, and TOKENME.txt. |
-| `test_v2-1-1_tokenme-sync.py` `[L1-L609]` | `TEST_SUITE` (<=169 B) | `0533ff6e:0e4f05` | `classes=TokenmeSyncV211TestSuite[17m]` | Zero-dependency unittest suite verifying ADR-001 through ADR-016 invariants. |
-| `tests/__init__.py` `[L1-L1]` | `BARREL_INIT` (<=78 B) | `00000000:000000` | `module_script (no top-level class/def)` | Package marker for TOKENME verification test suites. |
-| `tests/harness.py` `[L1-L92]` | `TEST_SUITE` (<=116 B) | `00000000:000000` | `defs=load_tokenme_sync_module/1, run_cli/2, hydrate_all_shards/4` | Shared CLI runner, module loader, and shard hydration helpers for test suites. |
-| `tests/test_v2_2_0_tokenme_sync.py` `[L1-L368]` | `TEST_SUITE` (<=152 B) | `00000000:000000` | `classes=TokenmeSyncV220TestSuite[8m]` | Zero-dependency unittest suite verifying ADR-018 v2.2 polyglot and drift-lock invariants. |
-| `tokenme-sync.py` `[L1-L2999]` | `ORCHESTRATOR` (<=490 B) | `e616a8ac:ea1d01` | `classes=StateTierSpec:191-196, ArchetypeSpec:207-211, SymbolSpan:322-329, OpaqueAssetInfo:333-344, FileRecord:348-370, ADRRecord:374-380, QuarantineEntry:384-386, HarvestedRow:390-398, HarvestedShardState:402-407, TriageItem:411-423, PolymorphicPythonScanner(.__init__/1,.visit_ClassDef/1,.visit_FunctionDef/1,.visit_AsyncFunctionDef/1) ; defs=utf8_byte_len/1, estimate_tokens/1, hop_split...` | Reference v2.2.0 epistemic state compiler, polyglot registry, --triage, --ack, and Merkle verifier. |
-| `tokenme_v2_0_specification.md` `[L1-L290]` | `SPEC_DOC` (<=165 B) | `541da52e:fd721c` | `secs=TOKENME (.txt) v2.0: Multi-R, Abstract, 1. Introduction: Applied AI , 2. Information-Theoretic Cri, 2.1 Why Traditional File Tag...` | Foundational v2.0 white paper formalizing Mipmap hierarchy and L4 sidecars. |
+| `test_v2-1-1_tokenme-sync.py` `[L1-L607]` | `TEST_SUITE` (<=162 B) | `76420614:dbc79c` | `classes=TokenmeSyncV211TestSuite[17m]` | Zero-dependency unittest suite verifying ADR-001 through ADR-016 invariants. |
+| `tests/__init__.py` `[L1-L1]` | `BARREL_INIT` (<=43 B) | `1d8f6b7d:eaefe1` | `module_script (no top-level class/def)` | Package marker for TOKENME test suites. |
+| `tests/harness.py` `[L1-L92]` | `TEST_SUITE` (<=78 B) | `169ace48:f7b953` | `defs=load_tokenme_sync_module/1:13-35, run_cli/2:38-51, hyd...` | Shared CLI runner, module loader, and shard hydration helpers for test suites. |
+| `tests/test_v2_2_0_tokenme_sync.py` `[L1-L678]` | `TEST_SUITE` (<=175 B) | `da756e50:1139a4` | `classes=TokenmeSyncV220TestSuite[11m]` | Zero-dependency unittest suite verifying ADR-018 v2.2 polyglot and drift-lock invariants. |
+| `tokenme-sync.py` `[L1-L3219]` | `ORCHESTRATOR` (<=490 B) | `102af418:5123fe` | `classes=StateTierSpec:204-209, ArchetypeSpec:220-224, SymbolSpan:386-393, OpaqueAssetInfo:397-408, FileRecord:412-435, ADRRecord:439-447, CompiledIgnoreSpec:451-457, QuarantineEntry:461-463, HarvestedRow:467-477, NativeExtractionResult:481-489, HarvestedShardState:496-502, TriageItem:506-518, PolymorphicPythonScanner(.__init__/1,.visit_ClassDef/1,.visit_FunctionDef/1,.visit_AsyncFunctio...` | Reference v2.2.0 epistemic state compiler, polyglot registry, --triage, --ack, and Merkle verifier. |
+| `tokenme_v2_0_specification.md` `[L1-L290]` | `SPEC_DOC` (<=175 B) | `541da52e:9b79d7` | `secs=TOKENME (.txt) v2.0: Multi-R, Abstract, 1. Introduction: Applied AI , 2. Information-Theoretic Cri, 2.1 Why Traditional File Tag...` | Foundational v2.0 white paper formalizing Mipmap hierarchy and L4 sidecars. |

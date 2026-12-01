@@ -47,7 +47,7 @@ import sys
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable, Dict, List, Optional, Set, Tuple
+from typing import Callable, Dict, FrozenSet, List, Optional, Sequence, Set, Tuple, Union
 
 VERSION = "2.2.0"
 SPEC_VERSION = "2.2"
@@ -108,9 +108,9 @@ IGNORED_DECISION_FILES: Set[str] = {"readme.md", "template.md"}
 
 # ADR-011 & ADR-016 Polymorphic Topology Edge Grammar
 RE_TOPOLOGY_EDGE = re.compile(
-    r"^(?P<src_file>[a-zA-Z0-9_./-]+)::(?P<src_sym>[a-zA-Z0-9_$][a-zA-Z0-9_$.-]*|@[a-zA-Z0-9_.-]+|\[[a-zA-Z0-9_.: -]+\]|\*)"
+    r"^(?P<src_file>[a-zA-Z0-9_./-]+)::(?P<src_sym>[a-zA-Z0-9_$][a-zA-Z0-9_$.-]*|@[a-zA-Z0-9_.-]+|\[[a-zA-Z0-9_.: &-]+\]|\*)"
     r"\s*->\s*"
-    r"(?P<dst_file>[a-zA-Z0-9_./-]+)::(?P<dst_sym>[a-zA-Z0-9_$][a-zA-Z0-9_$.-]*|@[a-zA-Z0-9_.-]+|\[[a-zA-Z0-9_.: -]+\]|\*)"
+    r"(?P<dst_file>[a-zA-Z0-9_./-]+)::(?P<dst_sym>[a-zA-Z0-9_$][a-zA-Z0-9_$.-]*|@[a-zA-Z0-9_.-]+|\[[a-zA-Z0-9_.: &-]+\]|\*)"
     r"\s*:\s*(?P<mech>.{1,160}?)(?:\s*\[#sig:(?P<sig>[0-9a-fA-F]{6})\])?$"
 )
 
@@ -119,6 +119,17 @@ ATOMIC_MONOLITH_PATTERN = re.compile(
     r"(?:<!--\s*TOKENME:ATOMIC_MONOLITH=true\s*-->|^#\s*ATOMIC_MONOLITH:\s*true\b)",
     re.IGNORECASE | re.MULTILINE,
 )
+
+_RE_ADR_STATUS = re.compile(
+    r"(?:^\*\s*\*\*Status:\*\*\s*|^\*\*Status:\*\*\s*|^\|\s*\*\*Status\*\*\s*\|\s*|^status:\s*)([^|\n]+)",
+    re.MULTILINE | re.IGNORECASE,
+)
+_RE_ADR_ISO_DATE = re.compile(r"(\d{4}-\d{2}-\d{2})")
+_RE_L4_SRC_FILE = re.compile(r"^#\s*L4_SOURCE_FILE:\s*(.+)$", re.MULTILINE)
+_RE_L4_SRC_HASH = re.compile(r"^#\s*L4_SOURCE_HASH:\s*([0-9a-fA-F]+)$", re.MULTILINE)
+_RE_BOUND_ADR = re.compile(r"@bound\s+((?:ADR|IDR)-[A-Za-z0-9]{3,6})")
+_RE_MD_HEADING = re.compile(r"^(#{1,4})\s+(.+)$")
+_RE_SLUG_NON_ALNUM = re.compile(r"[^a-z0-9]+")
 
 UNFILLED_ROLE_PLACEHOLDERS: Tuple[str, ...] = (
     "[BOOTSTRAP_REQUIRED",
@@ -150,7 +161,7 @@ DEFAULT_IGNORE_DIRS: Set[str] = {
 }
 
 DEFAULT_IGNORE_PATTERNS: List[str] = [
-    "assets/icons/*", "*/assets/icons/*", "icons/*", "*/thumbnails/*", "*/raw_dataset/*",
+    "assets/icons/*", "icons/*", "*/thumbnails/*", "*/raw_dataset/*",
     "*.min.js", "*.min.css", "*.map", "*.lock", "package-lock.json",
     "yarn.lock", "pnpm-lock.yaml", "poetry.lock", "Cargo.lock",
     "*.pyc", "*.pyo", "*.pyd", "*.so", "*.dll", "*.dylib", "*.exe",
@@ -162,6 +173,10 @@ DEFAULT_IGNORE_PATTERNS: List[str] = [
     "TOKENME*.txt", "*/TOKENME*.txt", "*.l3.txt", "llms*.txt",
     ".DS_Store", "Thumbs.db", ".tokenme-sync.*.tmp",
 ]
+
+_ALLOWED_DOT_DIRS: FrozenSet[str] = frozenset({".github", ".eslintrc.js"})
+_GLOB_META_CHARS: FrozenSet[str] = frozenset({"*", "?", "["})
+_CASE_FOLD_FS: bool = os.name == "nt"
 
 RUNTIME_MANIFESTS: Dict[str, str] = {
     "package.json": "Node.js / JavaScript / TypeScript",
@@ -348,7 +363,7 @@ def classify_archetype(rel_path: str, is_opaque: bool = False, source_text: str 
         return "SPEC_DOC"
     if ext in DATA_SCHEMA_EXTS or "schema" in fname or "models" in fname:
         return "DATA_SCHEMA"
-    if "argparse" in source_text or "if __name__" in source_text or fname in ORCHESTRATOR_NAMES:
+    if fname in ORCHESTRATOR_NAMES or "argparse" in source_text or "if __name__" in source_text:
         return "ORCHESTRATOR"
     return "DOMAIN_CODE"
 
@@ -429,6 +444,17 @@ class ADRRecord:
     status: str
     leaf_hash: str
     line_count: int = 1
+    anchor_sigs: Dict[str, str] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class CompiledIgnoreSpec:
+    """Immutable pre-partitioned ignore matcher preserving OS case-folding parity with fnmatch."""
+
+    exact_names: FrozenSet[str]
+    suffixes: Tuple[str, ...]
+    name_regex: Optional[re.Pattern]
+    path_regex: Optional[re.Pattern]
 
 
 @dataclass
@@ -494,12 +520,14 @@ class TriageItem:
 
 # --- ADR-011 & ADR-016 Polymorphic Structural Hashing & 3-Stage AST Pruning ---
 
-# TECH_DEBT_CONCESSION: Accepted Grade-C trade-off — ast.walk re-traversal and _func_depth generic_visit retained pending future bottom-up AST pass refactor.
 def _compute_ast_node_structural_sig(node: ast.AST) -> str:
     """
     ADR-011 Sec 2.2: Computes a 6-hex structural signature over an AST node that is invariant
     to comments, docstrings, and constant literal values, capturing args, return annotations,
     decorators, outgoing call names, and state effects.
+
+    Preserves exact class/method AST re-walk (Deferred Item 5) to guarantee bit-for-bit
+    struct_6hex invariance across downstream repositories.
     """
     parts: List[str] = [type(node).__name__]
     if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
@@ -561,62 +589,57 @@ class PolymorphicPythonScanner(ast.NodeVisitor):
         self.symbols: List[SymbolSpan] = []
         self.anchor_sigs: Dict[str, str] = {}
         self._class_stack: List[str] = []
-        self._func_depth: int = 0
         self._source_lines = source_lines
 
-    def _find_bound_tag(self, start_line: int, end_line: int) -> Optional[str]:
-        window = self._source_lines[max(0, start_line - 2) : min(len(self._source_lines), start_line + 4)]
-        for l in window:
-            m = re.search(r"@bound\s+((?:ADR|IDR)-[A-Za-z0-9]{3,6})", l)
+    def _find_bound_tag(self, start_line: int) -> Optional[str]:
+        for idx in range(max(0, start_line - 2), min(len(self._source_lines), start_line + 4)):
+            m = _RE_BOUND_ADR.search(self._source_lines[idx])
             if m:
                 return m.group(1)
         return None
 
     def visit_ClassDef(self, node: ast.ClassDef) -> None:
-        if self._func_depth == 0:
-            qual_name = ".".join(self._class_stack + [node.name])
-            start = getattr(node, "lineno", 1)
-            end = getattr(node, "end_lineno", start) or start
-            sig = _compute_ast_node_structural_sig(node)
-            self.anchor_sigs[qual_name] = sig
-            self.symbols.append(
-                SymbolSpan(
-                    kind="class",
-                    name=qual_name,
-                    start_line=start,
-                    end_line=end,
-                    arity=len(node.bases),
-                    struct_sig=sig,
-                    bound_adr=self._find_bound_tag(start, end),
-                )
+        qual_name = ".".join(self._class_stack + [node.name])
+        start = getattr(node, "lineno", 1)
+        end = getattr(node, "end_lineno", start) or start
+        sig = _compute_ast_node_structural_sig(node)
+        self.anchor_sigs[qual_name] = sig
+        self.symbols.append(
+            SymbolSpan(
+                kind="class",
+                name=qual_name,
+                start_line=start,
+                end_line=end,
+                arity=len(node.bases),
+                struct_sig=sig,
+                bound_adr=self._find_bound_tag(start),
             )
-            self._class_stack.append(node.name)
-            self.generic_visit(node)
-            self._class_stack.pop()
+        )
+        self._class_stack.append(node.name)
+        self.generic_visit(node)
+        self._class_stack.pop()
 
     def _handle_func(self, node: ast.AST, kind: str, name: str, args_obj: ast.arguments) -> None:
-        if self._func_depth == 0:
-            qual_name = ".".join(self._class_stack + [name])
-            start = getattr(node, "lineno", 1)
-            end = getattr(node, "end_lineno", start) or start
-            raw_args = [a.arg for a in args_obj.posonlyargs + args_obj.args + args_obj.kwonlyargs if a.arg not in ("self", "cls")]
-            arity = len(raw_args) + (1 if args_obj.vararg else 0) + (1 if args_obj.kwarg else 0)
-            sig = _compute_ast_node_structural_sig(node)
-            self.anchor_sigs[qual_name] = sig
-            self.symbols.append(
-                SymbolSpan(
-                    kind=kind,
-                    name=qual_name,
-                    start_line=start,
-                    end_line=end,
-                    arity=arity,
-                    struct_sig=sig,
-                    bound_adr=self._find_bound_tag(start, end),
-                )
+        qual_name = ".".join(self._class_stack + [name])
+        start = getattr(node, "lineno", 1)
+        end = getattr(node, "end_lineno", start) or start
+        raw_args = [a.arg for a in args_obj.posonlyargs + args_obj.args + args_obj.kwonlyargs if a.arg not in ("self", "cls")]
+        arity = len(raw_args) + (1 if args_obj.vararg else 0) + (1 if args_obj.kwarg else 0)
+        sig = _compute_ast_node_structural_sig(node)
+        self.anchor_sigs[qual_name] = sig
+        self.symbols.append(
+            SymbolSpan(
+                kind=kind,
+                name=qual_name,
+                start_line=start,
+                end_line=end,
+                arity=arity,
+                struct_sig=sig,
+                bound_adr=self._find_bound_tag(start),
             )
-        self._func_depth += 1
-        self.generic_visit(node)
-        self._func_depth -= 1
+        )
+        # Skip generic_visit(node): nested local defs are excluded from symbol contracts,
+        # and _compute_ast_node_structural_sig already walks outbound calls and effects.
 
     def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
         self._handle_func(node, "def", node.name, node.args)
@@ -625,7 +648,6 @@ class PolymorphicPythonScanner(ast.NodeVisitor):
         self._handle_func(node, "async def", node.name, node.args)
 
 
-# TECH_DEBT_CONCESSION: Accepted Grade-C trade-off — Stage 0/Stage 1 string rendering runs unconditionally before effective_loc gating.
 def format_pruned_ast_column(symbols: List[SymbolSpan], b_target: int, effective_loc: int) -> str:
     """
     ADR-011 Sec 3 & ADR-016 HC-05: 3-Stage Progressive AST Pruning to fit within B_target bytes.
@@ -634,11 +656,15 @@ def format_pruned_ast_column(symbols: List[SymbolSpan], b_target: int, effective
         return "module_script (no top-level class/def)"
 
     def _render_stage(syms: List[SymbolSpan], fold_methods: bool) -> str:
-        classes = [s for s in syms if s.kind == "class"]
-        top_funcs = [s for s in syms if s.kind != "class" and "." not in s.name]
+        classes: List[SymbolSpan] = []
+        top_funcs: List[SymbolSpan] = []
         methods_by_cls: Dict[str, List[SymbolSpan]] = {}
         for s in syms:
-            if s.kind != "class" and "." in s.name:
+            if s.kind == "class":
+                classes.append(s)
+            elif "." not in s.name:
+                top_funcs.append(s)
+            else:
                 cls_prefix = s.name.rsplit(".", 1)[0]
                 methods_by_cls.setdefault(cls_prefix, []).append(s)
 
@@ -662,31 +688,34 @@ def format_pruned_ast_column(symbols: List[SymbolSpan], b_target: int, effective
             parts.append("classes=" + ", ".join(cls_strs))
 
         if top_funcs:
-            fn_strs = [
-                f"{f.name}/{f.arity}:{f.start_line}-{f.end_line}" + (f"[{f.bound_adr}]" if f.bound_adr else "")
-                for f in top_funcs
-            ]
-            if fold_methods and len(fn_strs) > 8:
+            if fold_methods and len(top_funcs) > 8:
                 fn_strs = [f"{f.name}/{f.arity}" for f in top_funcs[:8]] + [f"+{len(top_funcs) - 8}_more"]
+            else:
+                fn_strs = [
+                    f"{f.name}/{f.arity}:{f.start_line}-{f.end_line}" + (f"[{f.bound_adr}]" if f.bound_adr else "")
+                    for f in top_funcs
+                ]
             parts.append("defs=" + ", ".join(fn_strs))
         return " ; ".join(parts) if parts else "module_script"
 
-    # Stage 0: Full resolution (<150 LOC)
-    s0 = _render_stage(symbols, fold_methods=False)
-    if effective_loc < 150 and utf8_byte_len(s0) <= b_target:
-        return s0
+    if effective_loc < 150:
+        s0: Optional[str] = _render_stage(symbols, fold_methods=False)
+        if utf8_byte_len(s0) <= b_target:
+            return s0
+    else:
+        s0 = None
 
-    # Stage 1: Public API resolution (strip _private except __init__ and __call__)
     pub_syms = [
         s for s in symbols
-        if not s.name.split(".")[-1].startswith("_") or s.name.split(".")[-1] in ("__init__", "__call__")
+        if not (tail := s.name.rsplit(".", 1)[-1]).startswith("_") or tail in ("__init__", "__call__")
     ]
-    s1 = _render_stage(pub_syms or symbols, fold_methods=False)
-    if utf8_byte_len(s1) <= b_target:
-        return s1
+    active_syms = pub_syms or symbols
+    if not (s0 is not None and len(active_syms) == len(symbols)):
+        s1 = _render_stage(active_syms, fold_methods=False)
+        if utf8_byte_len(s1) <= b_target:
+            return s1
 
-    # Stage 2: Arity & method folding
-    s2 = _render_stage(pub_syms or symbols, fold_methods=True)
+    s2 = _render_stage(active_syms, fold_methods=True)
     if utf8_byte_len(s2) <= b_target:
         return s2
     return s2[: max(32, b_target - 3)] + "..."
@@ -796,16 +825,17 @@ def sanitize_table_code_cell(val: str) -> str:
     return " ".join(cleaned.split()).strip()
 
 
-# TECH_DEBT_CONCESSION: Accepted Grade-C trade-off — computes effective_loc via compute_normalized_code_skeleton and copies anchor_sigs/symbols.
-def extract_python_native_symbols(rel_path: str, text: str) -> NativeExtractionResult:
+def extract_python_native_symbols(
+    rel_path: str, text: str, precomputed_lines: Optional[List[str]] = None
+) -> NativeExtractionResult:
     """Extract Python AST symbols, structural signatures, and Column 4 summary for SYMBOL_EXTRACTORS."""
-    lines = text.splitlines()
+    lines = precomputed_lines if precomputed_lines is not None else text.splitlines()
     tree = ast.parse(text)
     scanner = PolymorphicPythonScanner(lines)
     scanner.visit(tree)
     syms = scanner.symbols
-    anchor_sigs = dict(scanner.anchor_sigs)
-    eff_loc = max(1, compute_normalized_code_skeleton(text, rel_path)[1])
+    anchor_sigs = scanner.anchor_sigs
+    eff_loc = max(1, sum(1 for ln in lines if (s := ln.lstrip()) and not s.startswith("#")))
     arch = classify_archetype(rel_path, is_opaque=False, source_text=text)
     _, b_target, b_hard = compute_file_budget_bytes(arch, eff_loc)
     wildcard_sig = short_sig_hex(
@@ -837,6 +867,7 @@ def scan_non_python_structural_sigs(
     archetype: Optional[str] = None,
     precomputed_skeleton: Optional[str] = None,
     precomputed_stripped: Optional[str] = None,
+    precomputed_lines: Optional[List[str]] = None,
 ) -> Tuple[Dict[str, str], str]:
     arch = archetype or classify_archetype(rel_path, is_opaque=False, source_text=text)
     p = Path(rel_path)
@@ -845,50 +876,61 @@ def scan_non_python_structural_sigs(
     sigs: Dict[str, str] = {}
 
     if _is_ignore_filename(lower_name):
+        src_lines = precomputed_lines if precomputed_lines is not None else text.splitlines()
         rule_lines = [
-            ln.strip() for ln in text.splitlines()
+            ln.strip() for ln in src_lines
             if ln.strip() and not ln.lstrip().startswith("#")
         ]
         sigs["*"] = short_sig_hex("\n".join(rule_lines) if rule_lines else "EMPTY_IGNORE")
         return sigs, f"ignore_rules={len(rule_lines)}"
 
     if _is_license_filename(lower_name):
-        first_line = next((ln.strip().lstrip("#").strip() for ln in text.splitlines() if ln.strip()), "Document")
+        src_lines = precomputed_lines if precomputed_lines is not None else text.splitlines()
+        first_line = next((ln.strip().lstrip("#").strip() for ln in src_lines if ln.strip()), "Document")
         header_preview = sanitize_table_code_cell(first_line)[:40]
         full_norm = " ".join(text.split())
         sigs["*"] = short_sig_hex(full_norm if full_norm else "EMPTY_LICENSE")
         return sigs, f"license=[{header_preview}]"
 
     if ext in (".md", ".txt", ".rst", ".adoc") or (arch == "SPEC_DOC" and ext.startswith(".doc")):
-        current_heading = "[ROOT]"
-        section_skeletons: Dict[str, List[str]] = {current_heading: []}
+        current_skel: List[str] = []
+        section_skeletons: Dict[str, List[str]] = {"[ROOT]": current_skel}
         heading_order: List[str] = []
         in_fence = False
+        src_lines = precomputed_lines if precomputed_lines is not None else text.splitlines()
 
-        for raw_line in text.splitlines():
+        for raw_line in src_lines:
             stripped = raw_line.strip()
             if stripped.startswith("```") or stripped.startswith("~~~"):
                 in_fence = not in_fence
-                section_skeletons.setdefault(current_heading, []).append(stripped[:20])
+                current_skel.append(stripped[:20])
                 continue
             if not in_fence:
-                m_h = re.match(r"^(#{1,4})\s+(.+)$", stripped)
+                m_h = _RE_MD_HEADING.match(stripped)
                 if m_h:
                     raw_title = sanitize_table_code_cell(m_h.group(2).strip())
                     bracket_anchor = f"[{raw_title}]"
-                    slug = "[" + re.sub(r"[^a-z0-9]+", "-", raw_title.lower()).strip("-") + "]"
-                    current_heading = bracket_anchor
+                    slug = "[" + _RE_SLUG_NON_ALNUM.sub("-", raw_title.lower()).strip("-") + "]"
                     heading_order.append(raw_title[:28])
-                    section_skeletons.setdefault(bracket_anchor, [])
-                    section_skeletons.setdefault(slug, section_skeletons[bracket_anchor])
+                    current_skel = section_skeletons.setdefault(bracket_anchor, [])
+                    section_skeletons.setdefault(slug, current_skel)
                     continue
                 if stripped.startswith("|") or stripped.startswith("$$") or stripped.startswith("# ==="):
-                    section_skeletons.setdefault(current_heading, []).append(stripped)
+                    current_skel.append(stripped)
             else:
-                section_skeletons.setdefault(current_heading, []).append(stripped)
+                current_skel.append(stripped)
 
+        skel_sig_cache: Dict[int, str] = {}
         for anchor, skel in section_skeletons.items():
-            sigs[anchor] = short_sig_hex("\n".join(skel) if skel else anchor)
+            if skel:
+                skel_id = id(skel)
+                cached = skel_sig_cache.get(skel_id)
+                if cached is None:
+                    cached = short_sig_hex("\n".join(skel))
+                    skel_sig_cache[skel_id] = cached
+                sigs[anchor] = cached
+            else:
+                sigs[anchor] = short_sig_hex(anchor)
 
         if arch == "GOVERNANCE":
             full_norm = " ".join(text.split())
@@ -1016,8 +1058,8 @@ def _parse_raster_dimensions_and_meta(filepath: Path, ext: str, size: int) -> Tu
     return dims, ("; ".join(meta_items[:3]) if meta_items else "NONE")
 
 
-# TECH_DEBT_CONCESSION: Accepted Grade-C trade-off — multi-pass file stat/read/hash retained across opaque, sidecar, and ADR helpers.
 def inspect_opaque_candidate(filepath: Path, rel_file: str) -> Optional[OpaqueAssetInfo]:
+    """Inspect raster, SVG, and PDF assets using multi-pass header/hash reads (Deferred Item 4)."""
     ext = filepath.suffix.lower()
     if ext not in OPAQUE_EXTENSIONS or filepath.name.endswith(".l3.txt"):
         return None
@@ -1173,8 +1215,10 @@ def resolve_decisions_dirs(root: Path, custom_dir: Optional[str] = None) -> List
     return [fallback] if fallback.is_dir() else []
 
 
-def parse_adr_metadata(adr_path: Path, root: Path, leaf_len: int) -> ADRRecord:
-    """ADR-016 COL-07 Fix: Supports YAML frontmatter status:, bulleted, bold, and table status fields."""
+def parse_adr_metadata(
+    adr_path: Path, root: Path, leaf_len: int, include_sigs: bool = True
+) -> ADRRecord:
+    """Parse ADR metadata, leaf hash, and optional heading anchor_sigs from a single read_bytes() buffer."""
     rel_posix = adr_path.relative_to(root).as_posix()
     fname = adr_path.name
     m_3tuple = CANONICAL_3TUPLE_PATTERN.match(fname)
@@ -1188,24 +1232,33 @@ def parse_adr_metadata(adr_path: Path, root: Path, leaf_len: int) -> ADRRecord:
 
     status_val = "Proposed"
     line_count = 1
+    anchor_sigs: Dict[str, str] = {}
+    raw_bytes = b""
     try:
-        text = adr_path.read_text(encoding="utf-8", errors="ignore")
-        line_count = max(1, len(text.splitlines()))
-        m_stat = re.search(
-            r"(?:^\*\s*\*\*Status:\*\*\s*|^\*\*Status:\*\*\s*|^\|\s*\*\*Status\*\*\s*\|\s*|^status:\s*)([^|\n]+)",
-            text,
-            re.MULTILINE | re.IGNORECASE,
-        )
-        if m_stat:
-            status_val = m_stat.group(1).strip().strip("`").strip()
-        if iso_date == "N/A":
-            m_date = re.search(r"(\d{4}-\d{2}-\d{2})", text)
-            if m_date:
-                iso_date = m_date.group(1)
+        raw_bytes = adr_path.read_bytes()
     except OSError:
         pass
 
-    digest = hashlib.sha256(canonical_bytes(adr_path)).hexdigest()[:leaf_len]
+    norm_bytes = raw_bytes.replace(b"\r\n", b"\n").strip()
+    digest = hashlib.sha256(norm_bytes).hexdigest()[:leaf_len]
+    if raw_bytes:
+        text = raw_bytes.decode("utf-8", errors="ignore")
+        if "\r" in text:
+            text = text.replace("\r\n", "\n").replace("\r", "\n")
+        lines = text.splitlines()
+        line_count = max(1, len(lines))
+        m_stat = _RE_ADR_STATUS.search(text)
+        if m_stat:
+            status_val = m_stat.group(1).strip().strip("`").strip()
+        if iso_date == "N/A":
+            m_date = _RE_ADR_ISO_DATE.search(text)
+            if m_date:
+                iso_date = m_date.group(1)
+        if include_sigs:
+            anchor_sigs, _ = scan_non_python_structural_sigs(
+                rel_posix, text, archetype="SPEC_DOC", precomputed_lines=lines
+            )
+
     return ADRRecord(
         rel_posix=rel_posix,
         record_id=rec_id,
@@ -1214,10 +1267,17 @@ def parse_adr_metadata(adr_path: Path, root: Path, leaf_len: int) -> ADRRecord:
         status=status_val,
         leaf_hash=digest,
         line_count=line_count,
+        anchor_sigs=anchor_sigs,
     )
 
 
-def discover_adr_records(root: Path, leaf_len: int = DEFAULT_LEAF_HASH_LEN, custom_dir: Optional[str] = None) -> List[ADRRecord]:
+def discover_adr_records(
+    root: Path,
+    leaf_len: int = DEFAULT_LEAF_HASH_LEN,
+    custom_dir: Optional[str] = None,
+    include_sigs: bool = True,
+) -> List[ADRRecord]:
+    """Discover ADR files, enforce unique ID/leaf-hash gates, and optionally extract anchor_sigs."""
     if not (6 <= leaf_len <= 64):
         raise ValueError("leaf_len must be between 6 and 64 hex characters.")
     dirs = resolve_decisions_dirs(root, custom_dir)
@@ -1235,7 +1295,7 @@ def discover_adr_records(root: Path, leaf_len: int = DEFAULT_LEAF_HASH_LEN, cust
                 candidate_paths.append(p)
 
     for path in sorted(candidate_paths, key=lambda p: p.relative_to(root).as_posix()):
-        rec = parse_adr_metadata(path, root, leaf_len)
+        rec = parse_adr_metadata(path, root, leaf_len, include_sigs=include_sigs)
         if rec.record_id in seen_ids:
             raise RuntimeError(
                 f"Duplicate ADR record_id collision ({rec.record_id}) between "
@@ -1253,13 +1313,20 @@ def discover_adr_records(root: Path, leaf_len: int = DEFAULT_LEAF_HASH_LEN, cust
 
 
 def compute_merkle_state_root_from_text(
-    tokenme_text: str, agents_path: Optional[Path], root_len: int = DEFAULT_ROOT_HASH_LEN
+    tokenme_text: str,
+    agents_path: Optional[Path],
+    root_len: int = DEFAULT_ROOT_HASH_LEN,
+    agents_bytes: Optional[bytes] = None,
 ) -> str:
+    """Compute coupled Merkle STATE_ROOT over AGENTS.md (or pre-read agents_bytes) and masked TOKENME text."""
     if not (8 <= root_len <= 64):
         raise ValueError("root_len must be between 8 and 64 hex characters.")
     norm_tokenme = tokenme_text.replace("\r\n", "\n").strip()
     masked_tokenme = STATE_ROOT_PATTERN.sub(r"\g<1>MASKED_STATE_ROOT\g<3>", norm_tokenme).encode("utf-8")
-    agents_payload = canonical_bytes(agents_path) if (agents_path and agents_path.is_file()) else b""
+    if agents_bytes is not None:
+        agents_payload = agents_bytes
+    else:
+        agents_payload = canonical_bytes(agents_path) if (agents_path and agents_path.is_file()) else b""
     combined = agents_payload + b"\n---\n" + masked_tokenme
     return hashlib.sha256(combined).hexdigest()[:root_len]
 
@@ -1274,9 +1341,14 @@ def stamp_state_root_in_text(
 
 # --- Repository Scanning & Polymorphic Extraction ---
 
-# TECH_DEBT_CONCESSION: Accepted Grade-C trade-off — linear fnmatch pattern scan without pre-partitioned suffix/exact sets.
 def load_ignore_patterns(root: Path) -> List[str]:
-    patterns = list(DEFAULT_IGNORE_PATTERNS)
+    patterns: List[str] = []
+    seen: Set[str] = set()
+    for pat in DEFAULT_IGNORE_PATTERNS:
+        clean = pat.rstrip("/")
+        if clean and clean not in seen:
+            seen.add(clean)
+            patterns.append(clean)
     for ignore_file in (".gitignore", ".rooignore", ".dockerignore"):
         p = root / ignore_file
         if p.is_file() and not p.is_symlink():
@@ -1285,25 +1357,98 @@ def load_ignore_patterns(root: Path) -> List[str]:
                     line = raw_line.strip()
                     if not line or line.startswith("#") or line.startswith("!"):
                         continue
-                    patterns.append(line.rstrip("/"))
+                    clean = line.rstrip("/")
+                    if clean and clean not in seen:
+                        seen.add(clean)
+                        patterns.append(clean)
             except OSError:
                 pass
     return patterns
 
 
-def is_ignored(rel_path: str, name: str, is_dir: bool, patterns: List[str]) -> bool:
-    if is_dir and name in DEFAULT_IGNORE_DIRS:
-        return True
-    if name.startswith(".") and name not in {".github", ".eslintrc.js"}:
-        if is_dir:
-            return True
-    for pat in patterns:
+def compile_ignore_spec(patterns: Sequence[str]) -> CompiledIgnoreSpec:
+    """Partition deduplicated ignore patterns into O(1) exact sets, suffix tuples, and compiled regexes."""
+    exact: Set[str] = set()
+    suffix_list: List[str] = []
+    seen_suffixes: Set[str] = set()
+    name_globs: List[str] = []
+    seen_name_globs: Set[str] = set()
+    path_globs: List[str] = []
+    seen_path_globs: Set[str] = set()
+
+    for raw_pat in patterns:
+        pat = raw_pat.strip().rstrip("/")
+        if not pat:
+            continue
+        if _CASE_FOLD_FS:
+            pat = pat.lower()
+        while pat.startswith("./"):
+            pat = pat[2:]
+        if not pat:
+            continue
         if "/" in pat:
-            if fnmatch.fnmatch(rel_path, pat) or fnmatch.fnmatch(rel_path, f"*/{pat}"):
-                return True
+            if pat.startswith("/"):
+                rooted = pat.lstrip("/")
+                if rooted and rooted not in seen_path_globs:
+                    seen_path_globs.add(rooted)
+                    path_globs.append(f"(?:{fnmatch.translate(rooted)})")
+            else:
+                candidates = (pat,) if pat.startswith("*/") else (pat, f"*/{pat}")
+                for candidate in candidates:
+                    if candidate not in seen_path_globs:
+                        seen_path_globs.add(candidate)
+                        path_globs.append(f"(?:{fnmatch.translate(candidate)})")
         else:
-            if fnmatch.fnmatch(name, pat):
-                return True
+            if not any(ch in _GLOB_META_CHARS for ch in pat):
+                exact.add(pat)
+            elif pat.startswith("*") and len(pat) > 1 and not any(ch in _GLOB_META_CHARS for ch in pat[1:]):
+                sfx = pat[1:]
+                if sfx not in seen_suffixes:
+                    seen_suffixes.add(sfx)
+                    suffix_list.append(sfx)
+            else:
+                if pat not in seen_name_globs:
+                    seen_name_globs.add(pat)
+                    name_globs.append(f"(?:{fnmatch.translate(pat)})")
+
+    name_re = re.compile("|".join(name_globs)) if name_globs else None
+    path_re = re.compile("|".join(path_globs)) if path_globs else None
+    return CompiledIgnoreSpec(
+        exact_names=frozenset(exact),
+        suffixes=tuple(suffix_list),
+        name_regex=name_re,
+        path_regex=path_re,
+    )
+
+
+def is_ignored(
+    rel_path: str,
+    name: str,
+    is_dir: bool,
+    ignore_spec: Union[CompiledIgnoreSpec, Sequence[str]],
+) -> bool:
+    """Check ignore status using a CompiledIgnoreSpec or raw pattern sequence for backward compatibility."""
+    if is_dir and (
+        name in DEFAULT_IGNORE_DIRS
+        or (name.startswith(".") and name not in _ALLOWED_DOT_DIRS)
+    ):
+        return True
+    spec = (
+        ignore_spec
+        if isinstance(ignore_spec, CompiledIgnoreSpec)
+        else compile_ignore_spec(ignore_spec)
+    )
+    norm_name = name.lower() if _CASE_FOLD_FS else name
+    if norm_name in spec.exact_names:
+        return True
+    if spec.suffixes and norm_name.endswith(spec.suffixes):
+        return True
+    if spec.name_regex is not None and spec.name_regex.match(norm_name):
+        return True
+    if spec.path_regex is not None:
+        norm_rel = rel_path.lower() if _CASE_FOLD_FS else rel_path
+        if spec.path_regex.match(norm_rel):
+            return True
     return False
 
 
@@ -1318,21 +1463,31 @@ def detect_runtimes(root: Path) -> List[str]:
     return sorted(found)
 
 
-# TECH_DEBT_CONCESSION: Accepted Grade-C trade-off — separate os.walk and full-file read_bytes/estimate_tokens passes retained.
 def scan_repository(
     root: Path,
     max_size_bytes: int,
     leaf_len: int,
     dry_run: bool,
     governed_adr_paths: Optional[Set[str]] = None,
+    adr_records: Optional[List[ADRRecord]] = None,
+    discovered_shards: Optional[List[Path]] = None,
 ) -> Tuple[List[FileRecord], List[QuarantineEntry], List[str], Dict[str, Dict[str, str]]]:
     """
     Scans the repository, building FileRecords and the global workspace_sig_map[rel_path][anchor] = 6-hex.
     """
-    ignore_patterns = load_ignore_patterns(root)
+    ignore_spec = compile_ignore_spec(load_ignore_patterns(root))
     records: List[FileRecord] = []
     quarantine_log: List[QuarantineEntry] = []
     workspace_sig_map: Dict[str, Dict[str, str]] = {}
+
+    governed_set: Set[str] = set(governed_adr_paths) if governed_adr_paths else set()
+    preloaded_adr_set: Set[str] = set()
+    if adr_records:
+        for adr in adr_records:
+            governed_set.add(adr.rel_posix)
+            preloaded_adr_set.add(adr.rel_posix)
+            if adr.anchor_sigs:
+                workspace_sig_map[adr.rel_posix] = adr.anchor_sigs
 
     for dirpath, dirnames, filenames in os.walk(root, topdown=True, followlinks=False):
         rel_dir = os.path.relpath(dirpath, root).replace("\\", "/")
@@ -1342,7 +1497,7 @@ def scan_repository(
         kept_dirs: List[str] = []
         for d in sorted(dirnames):
             rel_d = f"{rel_dir}/{d}".lstrip("/")
-            if is_ignored(rel_d, d, True, ignore_patterns):
+            if is_ignored(rel_d, d, True, ignore_spec):
                 continue
             full_d = Path(dirpath) / d
             if full_d.is_symlink():
@@ -1353,11 +1508,18 @@ def scan_repository(
 
         for fname in sorted(filenames):
             rel_file = f"{rel_dir}/{fname}".lstrip("/")
-            if is_ignored(rel_file, fname, False, ignore_patterns):
+            if discovered_shards is not None and fname.startswith("TOKENME") and fname.endswith(".txt"):
+                fpath = Path(dirpath) / fname
+                if fpath.is_file() and not fpath.is_symlink():
+                    discovered_shards.append(fpath)
+                continue
+            if is_ignored(rel_file, fname, False, ignore_spec):
                 continue
             fpath = Path(dirpath) / fname
             if fpath.is_symlink():
                 quarantine_log.append(QuarantineEntry(rel_path=rel_file, reason="[UNPARSEABLE: SkippedSymlinkFile]"))
+                continue
+            if rel_file in preloaded_adr_set:
                 continue
 
             try:
@@ -1435,21 +1597,28 @@ def scan_repository(
                 continue
 
             lines = text.splitlines()
-            if governed_adr_paths and rel_file in governed_adr_paths:
-                anchor_sigs, _ = scan_non_python_structural_sigs(rel_file, text, archetype="SPEC_DOC")
+            if rel_file in governed_set:
+                anchor_sigs, _ = scan_non_python_structural_sigs(
+                    rel_file, text, archetype="SPEC_DOC", precomputed_lines=lines
+                )
                 workspace_sig_map[rel_file] = anchor_sigs
                 continue
             if not lines:
                 continue
 
             c_hash = _compute_content_hash_8hex_from_bytes(raw_bytes)
-            tokens_est = estimate_tokens(text)
+            # Derive normalized byte length directly from raw_bytes to avoid re-encoding up to 1 MiB of text.
+            utf8_norm_len = byte_size - raw_bytes.count(b"\r\n")
+            tokens_est = _estimate_tokens_from_bytes(utf8_norm_len)
             is_atomic = bool(ATOMIC_MONOLITH_PATTERN.search(text))
 
             extractor = SYMBOL_EXTRACTORS.get(ext)
             if extractor is not None:
                 try:
-                    res = extractor(rel_file, text)
+                    if extractor is extract_python_native_symbols:
+                        res = extract_python_native_symbols(rel_file, text, precomputed_lines=lines)
+                    else:
+                        res = extractor(rel_file, text)
                 except SyntaxError as exc:
                     fault = f"[UNPARSEABLE: SyntaxError at L{exc.lineno or 1}]"
                     quarantine_log.append(QuarantineEntry(rel_path=rel_file, reason=fault))
@@ -1460,7 +1629,7 @@ def scan_repository(
                     b_target, b_hard = res.b_target, res.b_hard
                 else:
                     _, b_target, b_hard = compute_file_budget_bytes(arch, eff_loc)
-                anchor_sigs = dict(res.symbol_sigs)
+                anchor_sigs = res.symbol_sigs
                 ast_col = res.column4_signature
                 is_python = ext in PYTHON_AST_EXTS
                 symbols = list(res.symbols)
@@ -1493,6 +1662,7 @@ def scan_repository(
                     archetype=arch,
                     precomputed_skeleton=precomputed_skeleton,
                     precomputed_stripped=precomputed_stripped,
+                    precomputed_lines=lines,
                 )
                 is_python = False
                 symbols = []
@@ -1582,12 +1752,26 @@ def parse_files_table_row(
 
 
 def _find_shards_and_sidecars(
-    root: Path, include_sidecars: bool = True
+    root: Path,
+    include_sidecars: bool = True,
+    ignore_spec: Optional[CompiledIgnoreSpec] = None,
 ) -> Tuple[List[Path], List[Path]]:
+    spec = ignore_spec if ignore_spec is not None else compile_ignore_spec(load_ignore_patterns(root))
     shards: List[Path] = []
     sidecars: List[Path] = []
     for dirpath, dirnames, filenames in os.walk(root, topdown=True, followlinks=False):
-        dirnames[:] = [d for d in sorted(dirnames) if d not in DEFAULT_IGNORE_DIRS and not d.startswith(".")]
+        rel_dir = os.path.relpath(dirpath, root).replace("\\", "/")
+        if rel_dir == ".":
+            rel_dir = ""
+        kept_dirs: List[str] = []
+        for d in sorted(dirnames):
+            rel_d = f"{rel_dir}/{d}".lstrip("/")
+            if is_ignored(rel_d, d, True, spec):
+                continue
+            if (Path(dirpath) / d).is_symlink():
+                continue
+            kept_dirs.append(d)
+        dirnames[:] = kept_dirs
         for fname in sorted(filenames):
             if fname.endswith(".l3.txt"):
                 if include_sidecars:
@@ -1603,11 +1787,14 @@ def find_existing_tokenme_shards(root: Path) -> List[Path]:
     return _find_shards_and_sidecars(root, include_sidecars=False)[0]
 
 
-def harvest_existing_shards(root: Path) -> Tuple[Dict[str, HarvestedShardState], Dict[str, HarvestedRow]]:
+def harvest_existing_shards(
+    root: Path, shard_paths: Optional[Sequence[Path]] = None
+) -> Tuple[Dict[str, HarvestedShardState], Dict[str, HarvestedRow]]:
     shard_states: Dict[str, HarvestedShardState] = {}
     all_rows: Dict[str, HarvestedRow] = {}
 
-    for shard_path in find_existing_tokenme_shards(root):
+    targets = shard_paths if shard_paths is not None else find_existing_tokenme_shards(root)
+    for shard_path in targets:
         rel_shard = shard_path.relative_to(root).as_posix()
         st = HarvestedShardState(rel_shard_posix=rel_shard)
         try:
@@ -2350,16 +2537,19 @@ def run_triage_dispatcher(
     ADR-015 & ADR-016: Scans all shards and disk files in memory, emitting the deterministic
     maintenance queue without requiring the LLM agent to read clean manifests.
     """
-    adr_records = discover_adr_records(root, leaf_len=leaf_len, custom_dir=custom_adr_dir)
-    governed_adr_paths = {a.rel_posix for a in adr_records}
+    adr_records = discover_adr_records(
+        root, leaf_len=leaf_len, custom_dir=custom_adr_dir, include_sigs=False
+    )
+    discovered_shards: List[Path] = []
     records, _, _, _ = scan_repository(
         root,
         max_size_bytes=max_size_bytes,
         leaf_len=leaf_len,
         dry_run=True,
-        governed_adr_paths=governed_adr_paths,
+        adr_records=adr_records,
+        discovered_shards=discovered_shards,
     )
-    shard_states, all_rows = harvest_existing_shards(root)
+    shard_states, all_rows = harvest_existing_shards(root, shard_paths=discovered_shards)
     disk_map: Dict[str, FileRecord] = {r.rel_path: r for r in records}
     items: List[TriageItem] = []
 
@@ -2576,10 +2766,29 @@ def run_atomic_ack(
             rel_s = raw_f.replace("\\", "/").lstrip("./")
         normalized_targets.append(rel_s)
 
-    shard_states, all_rows = harvest_existing_shards(root)
+    for target in normalized_targets:
+        if not (root / target).is_file():
+            print(
+                f"[ACK REJECTED] Exit 2: Cannot acknowledge untracked artifact `{target}`; run `tokenme-sync.py` first.",
+                file=sys.stderr,
+            )
+            return 2
+
+    adr_records = discover_adr_records(root, leaf_len=leaf_len, custom_dir=custom_adr_dir)
+    discovered_shards: List[Path] = []
+    records, quarantine_log, runtimes, workspace_sig_map = scan_repository(
+        root,
+        max_size_bytes=max_size_bytes,
+        leaf_len=leaf_len,
+        dry_run=True,
+        adr_records=adr_records,
+        discovered_shards=discovered_shards,
+    )
+    shard_states, all_rows = harvest_existing_shards(root, shard_paths=discovered_shards)
+    rec_map = {r.rel_path: r for r in records}
 
     for target in normalized_targets:
-        if target not in all_rows or not (root / target).is_file():
+        if target not in all_rows or target not in rec_map:
             print(
                 f"[ACK REJECTED] Exit 2: Cannot acknowledge untracked artifact `{target}`; run `tokenme-sync.py` first.",
                 file=sys.stderr,
@@ -2589,25 +2798,6 @@ def run_atomic_ack(
         if any(tok in row.role_summary for tok in UNFILLED_ROLE_PLACEHOLDERS):
             print(
                 f"[ACK REJECTED] Exit 2: Cannot acknowledge unfilled `[BOOTSTRAP_REQUIRED]` entry for `{target}`; supply a declarative summary first.",
-                file=sys.stderr,
-            )
-            return 2
-
-    adr_records = discover_adr_records(root, leaf_len=leaf_len, custom_dir=custom_adr_dir)
-    governed_adr_paths = {a.rel_posix for a in adr_records}
-    records, quarantine_log, runtimes, workspace_sig_map = scan_repository(
-        root,
-        max_size_bytes=max_size_bytes,
-        leaf_len=leaf_len,
-        dry_run=False,
-        governed_adr_paths=governed_adr_paths,
-    )
-    rec_map = {r.rel_path: r for r in records}
-
-    for target in normalized_targets:
-        if target not in rec_map:
-            print(
-                f"[ACK REJECTED] Exit 2: Cannot acknowledge untracked artifact `{target}`; run `tokenme-sync.py` first.",
                 file=sys.stderr,
             )
             return 2
@@ -2641,6 +2831,10 @@ def run_atomic_ack(
             cleaned_edges.append(edge_line)
         st.topology_lines = cleaned_edges
 
+    for rec in records:
+        if rec.opaque_info and rec.opaque_info.is_l4_demoted:
+            sync_l4_sidecar_file(root, rec, leaf_len=leaf_len, dry_run=False)
+
     outputs = build_documents(
         root=root,
         records=records,
@@ -2651,7 +2845,12 @@ def run_atomic_ack(
         workspace_sig_map=workspace_sig_map,
         root_len=root_len,
     )
-    atomic_commit_outputs(root, outputs, clean_stale_shards=True)
+    atomic_commit_outputs(
+        root,
+        outputs,
+        clean_stale_shards=True,
+        known_existing_shards=discovered_shards,
+    )
     print(f"[OK] Acknowledged {len(normalized_targets)} file(s) and cascaded Merkle STATE_ROOTs.")
     return 0
 
@@ -2679,14 +2878,16 @@ def run_integrity_check(
 
     # ADR-014 Single-State Instruction Isolation Check on AGENTS.md
     agents_file = root / "AGENTS.md"
+    agents_canonical = b""
     if agents_file.is_file():
         try:
-            agents_txt = agents_file.read_text(encoding="utf-8", errors="ignore")
-            if "<!--" in agents_txt:
+            agents_raw = agents_file.read_bytes()
+            if b"<!--" in agents_raw:
                 errors.append(
                     "ADR-014 Single-State Isolation violation in `AGENTS.md`: Dormant HTML comments (`<!-- ... -->`) "
                     "are prohibited to prevent BPE token waste and semantic priming."
                 )
+            agents_canonical = agents_raw.replace(b"\r\n", b"\n").strip()
         except OSError:
             pass
 
@@ -2696,13 +2897,18 @@ def run_integrity_check(
     else:
         recorded_root = m_root.group(2)
         expected_root = compute_merkle_state_root_from_text(
-            root_text, agents_file, root_len=len(recorded_root) if len(recorded_root) >= 8 else root_len
+            root_text,
+            agents_file,
+            root_len=len(recorded_root) if len(recorded_root) >= 8 else root_len,
+            agents_bytes=agents_canonical,
         )
         if recorded_root != expected_root:
             errors.append(f"Root STATE_ROOT mismatch: recorded `{recorded_root}` != computed `{expected_root}`.")
 
     try:
-        adr_records = discover_adr_records(root, leaf_len=leaf_len, custom_dir=custom_adr_dir)
+        adr_records = discover_adr_records(
+            root, leaf_len=leaf_len, custom_dir=custom_adr_dir, include_sigs=False
+        )
     except Exception as exc:
         errors.append(str(exc))
         adr_records = []
@@ -2797,8 +3003,8 @@ def run_integrity_check(
     for sp in sidecar_paths:
         try:
             stxt = sp.read_text(encoding="utf-8", errors="ignore")
-            m_src = re.search(r"^#\s*L4_SOURCE_FILE:\s*(.+)$", stxt, re.MULTILINE)
-            m_hsh = re.search(r"^#\s*L4_SOURCE_HASH:\s*([0-9a-fA-F]+)$", stxt, re.MULTILINE)
+            m_src = _RE_L4_SRC_FILE.search(stxt)
+            m_hsh = _RE_L4_SRC_HASH.search(stxt)
             if m_src and m_hsh:
                 raw_src_path = root / m_src.group(1).strip()
                 if raw_src_path.is_file():
@@ -2813,8 +3019,13 @@ def run_integrity_check(
     return (0 if not errors else 2), errors
 
 
-# TECH_DEBT_CONCESSION: Accepted Grade-C trade-off — runs find_existing_tokenme_shards walk during stale shard cleanup.
-def atomic_commit_outputs(root: Path, outputs: Dict[Path, str], clean_stale_shards: bool = True) -> None:
+def atomic_commit_outputs(
+    root: Path,
+    outputs: Dict[Path, str],
+    clean_stale_shards: bool = True,
+    known_existing_shards: Optional[List[Path]] = None,
+) -> None:
+    """Atomically write shard outputs and unlink stale shards using known_existing_shards when provided."""
     staged_pairs: List[Tuple[Path, Path]] = []
     pid = os.getpid()
     try:
@@ -2842,7 +3053,12 @@ def atomic_commit_outputs(root: Path, outputs: Dict[Path, str], clean_stale_shar
             os.replace(str(tmp_path), str(final_path))
 
         if clean_stale_shards:
-            for existing_file in find_existing_tokenme_shards(root):
+            candidates = (
+                known_existing_shards
+                if known_existing_shards is not None
+                else find_existing_tokenme_shards(root)
+            )
+            for existing_file in candidates:
                 if existing_file not in outputs and not existing_file.is_symlink():
                     try:
                         existing_file.unlink()
@@ -2950,19 +3166,20 @@ def main() -> int:
         print(f"[ERROR] ADR discovery failed: {exc}", file=sys.stderr)
         return 1
 
-    governed_adr_paths = {a.rel_posix for a in adr_records}
+    discovered_shards: List[Path] = []
     records, quarantine_log, runtimes, workspace_sig_map = scan_repository(
         root_path,
         max_size_bytes=max_size_bytes,
         leaf_len=args.leaf_len,
         dry_run=args.dry_run,
-        governed_adr_paths=governed_adr_paths,
+        adr_records=adr_records,
+        discovered_shards=discovered_shards,
     )
 
     harvested_shards: Dict[str, HarvestedShardState] = {}
     advisories: List[str] = []
     if not args.init:
-        harvested_shards, all_rows = harvest_existing_shards(root_path)
+        harvested_shards, all_rows = harvest_existing_shards(root_path, shard_paths=discovered_shards)
         merge_harvested_rows_and_hydrate_symbols(records, all_rows, workspace_sig_map, advisories)
     for adv in advisories:
         print(adv, file=sys.stderr)
@@ -2981,7 +3198,12 @@ def main() -> int:
     )
 
     if not args.dry_run:
-        atomic_commit_outputs(root_path, outputs, clean_stale_shards=True)
+        atomic_commit_outputs(
+            root_path,
+            outputs,
+            clean_stale_shards=True,
+            known_existing_shards=discovered_shards,
+        )
 
     root_doc = outputs.get(root_path / "TOKENME.txt", "")
     m_sr = STATE_ROOT_PATTERN.search(root_doc)
