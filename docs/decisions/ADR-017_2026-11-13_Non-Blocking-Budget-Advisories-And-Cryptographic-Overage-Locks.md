@@ -1,7 +1,7 @@
 <!-- Target File Path: docs/adr/ADR-017_2026-11-13_Non-Blocking-Budget-Advisories-And-Cryptographic-Overage-Locks.md -->
 # ADR-017: Non-Blocking Budget Advisories and Interactive Cryptographic Overage Locks
 
-* **Status:** Proposed
+* **Status:** Implemented
 * **Date:** 2026-11-13
 * **Author:** Elijah N. Dean, BSME (`endean-eng` / Dean Innovative Design LLC)
 * **Target Specification:** `TOKENME` v2.1 & `tokenme-sync.py` (v2.1.1)

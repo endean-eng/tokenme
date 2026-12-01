@@ -1,5 +1,5 @@
 # TOKENME_VERSION: 2.2
-# STATE_ROOT: a05a1ec4
+# STATE_ROOT: c51a7c8d
 # ADR_COUNT: 18
 
 # === [PURPOSE] ===
@@ -33,7 +33,7 @@ test_v2-1-1_tokenme-sync.py::TokenmeSyncV211TestSuite -> tokenme-sync.py::main :
 | `ADR-014` | 2026-11-13 | Implemented (Ammended by ADR-016) | `dce5ae` | `docs/decisions/ADR-014_2026-11-13_Declarative-Maintenance-Profiles.md` `[L1-L173]` |
 | `ADR-015` | 2026-11-13 | Implemented (Ammended by ADR-016) | `5b55cb` | `docs/decisions/ADR-015_2026-11-13_Deterministic-Agent-Triage.md` `[L1-L200]` |
 | `ADR-016` | 2026-11-13 | Implemented | `3b7235` | `docs/decisions/ADR-016_2026-11-13_Spec-Harmony-Triage.md` `[L1-L2313]` |
-| `ADR-017` | 2026-11-13 | Proposed | `39c91d` | `docs/decisions/ADR-017_2026-11-13_Non-Blocking-Budget-Advisories-And-Cryptographic-Overage-Locks.md` `[L1-L246]` |
+| `ADR-017` | 2026-11-13 | Implemented | `109731` | `docs/decisions/ADR-017_2026-11-13_Non-Blocking-Budget-Advisories-And-Cryptographic-Overage-Locks.md` `[L1-L246]` |
 | `ADR-018` | 2026-12-01 | Implemented | `8dc627` | `docs/decisions/ADR-018_2026-12-01_Polyglot-Manifest-Governance-And-Drift-Locks.md` `[L1-L126]` |
 
 # === [FILES] ===
