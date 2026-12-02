@@ -68,7 +68,7 @@ class TokenmeSyncV220TestSuite(TokenmeTestCase):
             elif ln.startswith("| `src/Parameters.gs` "):
                 ln = ln.replace("`[AGENT_POPULATE_SYMBOLS]`", "`syms=[loadConfig_]`")
             lines.append(ln)
-        t_path.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+        t_path.write_bytes(("\n".join(lines) + "\n").encode('utf-8'))
         return t_path, bootstrap
 
     def test_01_polyglot_syms_preservation_governance_and_compound_json(self) -> None:
@@ -224,7 +224,7 @@ class TokenmeSyncV220TestSuite(TokenmeTestCase):
             if ln.startswith("| `src/Bootstrap.gs` "):
                 ln = ln.replace(f"[SIG_DRIFT: {s0}->{s1}] Bootstraps control plane.", "Bootstraps control plane with retries.")
             cleaned_lines.append(ln)
-        t_path.write_text("\n".join(cleaned_lines) + "\n", encoding="utf-8", newline="\n")
+        t_path.write_bytes(("\n".join(cleaned_lines) + "\n").encode('utf-8'))
 
         dec_dir = self.tmp_dir / "docs" / "decisions"
         dec_dir.mkdir(parents=True)
@@ -297,7 +297,7 @@ class TokenmeSyncV220TestSuite(TokenmeTestCase):
                     "`secs=Intro to `--triage` CLI` | Existing hydrated role summary. |"
                 )
             lines.append(ln)
-        t_path.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+        t_path.write_bytes(("\n".join(lines) + "\n").encode('utf-8'))
 
         rc_sync, _, err_sync = self._run_cli([str(self.tmp_dir), "--sync"])
         self.assertEqual(rc_sync, 0, msg=err_sync)

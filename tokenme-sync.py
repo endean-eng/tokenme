@@ -1301,7 +1301,7 @@ def sync_l4_sidecar_file(root: Path, rec: FileRecord, leaf_len: int, dry_run: bo
     stub_text = "\n".join(stub_lines) + "\n"
     if not dry_run:
         try:
-            sidecar_path.write_text(stub_text, encoding="utf-8", newline="\n")
+            sidecar_path.write_bytes((stub_text).encode('utf-8'))
         except OSError:
             pass
     norm_bytes = stub_text.replace("\r\n", "\n").strip().encode("utf-8")
@@ -3948,7 +3948,7 @@ def main() -> int:
         agents_target = root_path / "AGENTS.md"
         if not agents_target.exists() and not args.dry_run:
             try:
-                agents_target.write_text(DEFAULT_AGENTS_MD_TEMPLATE, encoding="utf-8", newline="\n")
+                agents_target.write_bytes((DEFAULT_AGENTS_MD_TEMPLATE).encode('utf-8'))
             except OSError:
                 pass
     elif not tokenme_exists:

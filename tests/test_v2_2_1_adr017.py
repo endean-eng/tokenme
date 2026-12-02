@@ -39,7 +39,7 @@ class TokenmeSyncV221ADR017TestSuite(TokenmeTestCase):
 
     def _write_stamped_tokenme(self, root: Path, raw_text: str) -> None:
         stamped, _ = ts.stamp_state_root_in_text(raw_text, root / "AGENTS.md")
-        (root / "TOKENME.txt").write_text(stamped, encoding="utf-8", newline="\n")
+        (root / "TOKENME.txt").write_bytes((stamped).encode('utf-8'))
 
     def _mutate_file_role(
         self, root: Path, rel_path: str, fn: Callable[[str], str]
@@ -57,7 +57,7 @@ class TokenmeSyncV221ADR017TestSuite(TokenmeTestCase):
             lines.append(f"    return val + {i}")
             lines.append("")
         app_path = root / "app.py"
-        app_path.write_text("\n".join(lines), encoding="utf-8", newline="\n")
+        app_path.write_bytes(("\n".join(lines)).encode('utf-8'))
         return app_path
 
     def _rewrite_sections(
@@ -376,7 +376,7 @@ class TokenmeSyncV221ADR017TestSuite(TokenmeTestCase):
             "def alpha(x: int) -> int:\n    return x + 1",
             "def alpha(x: int, scale: int = 2) -> int:\n    return abs(x) * scale",
         )
-        app_path.write_text(app_src, encoding="utf-8", newline="\n")
+        app_path.write_bytes((app_src).encode('utf-8'))
 
         rc_sync, _, err_sync = self._run_cli([str(self.tmp_dir), "--sync"])
         self.assertEqual(rc_sync, 0)
@@ -474,7 +474,7 @@ class TokenmeSyncV221ADR017TestSuite(TokenmeTestCase):
                 "",
                 app_path.read_text(encoding="utf-8"),
             )
-            app_path.write_text(stale_src, encoding="utf-8", newline="\n")
+            app_path.write_bytes((stale_src).encode('utf-8'))
             self.assertEqual(
                 self._run_cli([str(self.tmp_dir), "--override-budget", "TOPOLOGY"])[0], 2
             )

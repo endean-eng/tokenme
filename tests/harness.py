@@ -92,7 +92,7 @@ def hydrate_all_shards(
                 line = line.replace("| [BOOTSTRAP_REQUIRED] |", f"| {role_text} |")
             new_lines.append(line)
             i += 1
-        shard.write_text("\n".join(new_lines) + "\n", encoding="utf-8", newline="\n")
+        shard.write_bytes(("\n".join(new_lines) + "\n").encode('utf-8'))
 
 
 def find_file_row(tokenme_text: str, rel_path: str) -> str:
