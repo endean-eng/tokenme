@@ -2070,7 +2070,10 @@ def _normalize_repo_rel_path(root: Path, raw_path: str) -> Optional[str]:
             return norm_p.resolve().relative_to(root).as_posix()
         except ValueError:
             return None
-    return raw_path.replace("\\", "/").lstrip("./")
+    rel = raw_path.replace("\\", "/")
+    while rel.startswith("./"):
+        rel = rel[2:]
+    return rel.lstrip("/")
 
 
 def _parse_topology_block_lines(

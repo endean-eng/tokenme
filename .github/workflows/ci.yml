@@ -1,0 +1,36 @@
+name: TOKENME CI & Merkle Verification
+
+on:
+  push:
+    branches: [main, beta]
+  pull_request:
+    branches: [main, beta]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Verify (${{ matrix.os }} / py${{ matrix.python-version }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python-version: ["3.9", "3.13"]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Run stdlib unit & integration test suites
+        run: python -m unittest discover -v
+
+      - name: Verify Merkle STATE_ROOT & epistemic triage gates
+        run: |
+          python tokenme-sync.py --check
+          python tokenme-sync.py --triage --check
