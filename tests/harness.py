@@ -5,7 +5,10 @@ from __future__ import annotations
 import contextlib
 import importlib.util
 import io
+import shutil
 import sys
+import tempfile
+import unittest
 from pathlib import Path
 from typing import Any, List, Optional, Tuple
 
@@ -90,3 +93,51 @@ def hydrate_all_shards(
             new_lines.append(line)
             i += 1
         shard.write_text("\n".join(new_lines) + "\n", encoding="utf-8", newline="\n")
+
+
+def find_file_row(tokenme_text: str, rel_path: str) -> str:
+    """Return the stripped `# === [FILES] ===` table row for `rel_path`, or an empty string if absent."""
+    prefix = f"| `{rel_path}` "
+    for line in tokenme_text.splitlines():
+        stripped = line.strip()
+        if stripped.startswith(prefix):
+            return stripped
+    return ""
+
+
+class TokenmeTestCase(unittest.TestCase):
+    """Base TestCase providing isolated temporary repositories, CLI invocation, and shard hydration helpers."""
+
+    ts_mod: Any = None
+    tmp_prefix: str = "tokenme_test_"
+    default_role_text: str = "Core deterministic module enforcing domain invariants."
+
+    def setUp(self) -> None:
+        self.tmp_dir = Path(tempfile.mkdtemp(prefix=self.tmp_prefix))
+
+    def tearDown(self) -> None:
+        shutil.rmtree(self.tmp_dir, ignore_errors=True)
+
+    def _run_cli(self, args: List[str]) -> Tuple[int, str, str]:
+        return run_cli(self.ts_mod or load_tokenme_sync_module(), args)
+
+    def _hydrate_all_shards(
+        self,
+        root: Path,
+        topology_edge: Optional[str] = None,
+        role_text: Optional[str] = None,
+    ) -> None:
+        hydrate_all_shards(
+            self.ts_mod or load_tokenme_sync_module(),
+            root,
+            topology_edge=topology_edge,
+            role_text=self.default_role_text if role_text is None else role_text,
+        )
+
+    def _find_file_row(
+        self, tokenme_text: str, rel_path: str, required: bool = True
+    ) -> str:
+        row = find_file_row(tokenme_text, rel_path)
+        if required and not row:
+            self.fail(f"Could not locate row for `{rel_path}` in TOKENME.txt")
+        return row

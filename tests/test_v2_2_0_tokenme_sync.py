@@ -9,45 +9,23 @@ from __future__ import annotations
 
 import ast
 import re
-import shutil
-import tempfile
 import unittest
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 try:
-    from tests.harness import hydrate_all_shards, load_tokenme_sync_module, run_cli
+    from tests.harness import TokenmeTestCase, load_tokenme_sync_module
 except ImportError:
-    from harness import hydrate_all_shards, load_tokenme_sync_module, run_cli
+    from harness import TokenmeTestCase, load_tokenme_sync_module
 
 
 ts = load_tokenme_sync_module()
 
 
-class TokenmeSyncV220TestSuite(unittest.TestCase):
-    def setUp(self) -> None:
-        self.tmp_dir = Path(tempfile.mkdtemp(prefix="tokenme_test_v220_"))
-
-    def tearDown(self) -> None:
-        shutil.rmtree(self.tmp_dir, ignore_errors=True)
-
-    def _run_cli(self, args: List[str]) -> Tuple[int, str, str]:
-        return run_cli(ts, args)
-
-    def _hydrate_all_shards(
-        self,
-        root: Path,
-        topology_edge: str,
-        role_text: str = "Core deterministic module.",
-    ) -> None:
-        hydrate_all_shards(ts, root, topology_edge=topology_edge, role_text=role_text)
-
-    def _find_file_row(self, tokenme_text: str, rel_path: str) -> str:
-        prefix = f"| `{rel_path}` "
-        for line in tokenme_text.splitlines():
-            if line.startswith(prefix):
-                return line
-        return ""
+class TokenmeSyncV220TestSuite(TokenmeTestCase):
+    ts_mod = ts
+    tmp_prefix = "tokenme_test_v220_"
+    default_role_text = "Core deterministic module."
 
     def _seed_gas_fixture(
         self,

@@ -20,7 +20,7 @@
 ## 2. Epistemic State & Declarative Sync (`TOKENME` v2.2 — Profile A) [Ref: `ADR-011`, `ADR-014`..`ADR-018`]
 
 1. **Deterministic Triage Queue (`--triage`):**
-   - Run `python tokenme-sync.py --triage` to locate `[BOOTSTRAP_REQUIRED]`, `[STALE_EDGE]`, `[SIG_DRIFT]` (including inline `[SIG_DRIFT: s0->s1]` in `[FILES]` Column 5), `[BUDGET_EXCEEDED]`, `STALE_HASH (MINOR_DELTA | MAJOR_DELTA)`, `UNTRACKED_ARTIFACT`, or `ORPHANED_ENTRY` items across shards without reading clean manifests.
+   - Run `python tokenme-sync.py --triage` to locate `[BOOTSTRAP_REQUIRED]`, `[STALE_EDGE]`, `[SIG_DRIFT]` (including inline `[SIG_DRIFT: s0->s1]` in `[FILES]` Column 5), `STALE_HASH (MINOR_DELTA | MAJOR_DELTA)`, `UNTRACKED_ARTIFACT`, or `ORPHANED_ENTRY` items across shards without reading clean manifests.
    - For `STALE_HASH (MINOR_DELTA)`, run the emitted `GIT_DIFF_CMD` rather than reading the entire file.
 2. **Stateless `[SIG_DRIFT: s0->s1]` Resolution & Zero-Edit Atomic Ack (`--ack`):**
    - Comment, docstring, and literal-only edits where the 6-hex structural signature (`struct_sig`) is unchanged auto-acknowledge during `python tokenme-sync.py --sync` (excluding `GOVERNANCE` files, which hash full normalized text).

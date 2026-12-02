@@ -3,11 +3,7 @@
 
 ## test_v2-1-1_tokenme-sync.py
 - `def _load_tokenme_sync_module() -> Any` -> No docstring summary
-- `class TokenmeSyncV211TestSuite(unittest.TestCase)` -> Exhaustive test suite verifying ADR-001 through ADR-016 invariants in tokenme-sync.py v2.1.1.
-- `def setUp(self) -> None` -> No docstring summary
-- `def tearDown(self) -> None` -> No docstring summary
-- `def _run_cli(self, args: List[str]) -> Tuple[int, str, str]` -> No docstring summary
-- `def _hydrate_all_shards(self, root: Path, role_text: str = "Core deterministic module enforcing domain invariants.") -> None` -> No docstring summary
+- `class TokenmeSyncV211TestSuite(TokenmeTestCase)` -> Exhaustive test suite verifying ADR-001 through ADR-016 invariants in tokenme-sync.py v2.1.1.
 - `def test_01_utf8_byte_token_estimation_and_hop_curve(self) -> None` -> Verifies ADR-013 k_safe=2.8 token estimator and ADR-012/016 clamped hop relaxation curve.
 - `def test_02_archetype_classification_and_byte_guardbands(self) -> None` -> Verifies ADR-011 & ADR-016 HC-05 8-archetype taxonomy and 1.25x byte guardbands.
 - `def test_03_python_ast_scoping_bound_tags_and_structural_sig_invariance(self) -> None` -> Verifies qualified Class.method scoping, @bound tags, comment invariance, and state effect sensitivity.
@@ -27,13 +23,14 @@
 ## tests/harness.py
 - `def load_tokenme_sync_module(base_dir: Optional[Path] = None) -> Any` -> No docstring summary
 - `def run_cli(ts_mod: Any, args: List[str]) -> Tuple[int, str, str]` -> No docstring summary
-
-## tests/test_v2_2_0_tokenme_sync.py
-- `class TokenmeSyncV220TestSuite(unittest.TestCase)` -> No docstring summary
+- `def find_file_row(tokenme_text: str, rel_path: str) -> str` -> Return the stripped `# === [FILES] ===` table row for `rel_path`, or an empty string if absent.
+- `class TokenmeTestCase(unittest.TestCase)` -> Base TestCase providing isolated temporary repositories, CLI invocation, and shard hydration helpers.
 - `def setUp(self) -> None` -> No docstring summary
 - `def tearDown(self) -> None` -> No docstring summary
 - `def _run_cli(self, args: List[str]) -> Tuple[int, str, str]` -> No docstring summary
-- `def _find_file_row(self, tokenme_text: str, rel_path: str) -> str` -> No docstring summary
+
+## tests/test_v2_2_0_tokenme_sync.py
+- `class TokenmeSyncV220TestSuite(TokenmeTestCase)` -> No docstring summary
 - `def test_01_polyglot_syms_preservation_governance_and_compound_json(self) -> None` -> No docstring summary
 - `def test_02_non_blocking_agent_populate_symbols_advisory(self) -> None` -> No docstring summary
 - `def test_03_deterministic_sandwich_sig_drift_and_single_table_adrs(self) -> None` -> No docstring summary
@@ -43,6 +40,19 @@
 - `def test_07_single_pass_adr_anchor_resolution_in_topology(self) -> None` -> No docstring summary
 - `def test_08_python_ast_short_circuit_stage0_pruning_and_sig_invariance(self) -> None` -> No docstring summary
 - `def test_09_no_tech_debt_concession_banners_and_single_pass_guards(self) -> None` -> No docstring summary
+
+## tests/test_v2_2_1_adr017.py
+- `class TokenmeSyncV221ADR017TestSuite(TokenmeTestCase)` -> Verifies ADR-017 budget advisory, [#ovrd:xxxxxx] verification, and --override-budget invariants.
+- `def _replace_row_role(row_line: str, fn: Callable[[str], str]) -> str` -> No docstring summary
+- `def _write_stamped_tokenme(self, root: Path, raw_text: str) -> None` -> No docstring summary
+- `def _write_sample_app(self, root: Path, fn_count: int = 6) -> Path` -> No docstring summary
+- `def test_01_zero_inband_pollution_and_non_blocking_check(self) -> None` -> No docstring summary
+- `def test_02_topology_sig_tag_byte_exclusion(self) -> None` -> No docstring summary
+- `def test_03_triage_clean_with_advisories_state(self) -> None` -> No docstring summary
+- `def test_04_anti_forgery_and_mutation_auto_invalidation(self) -> None` -> No docstring summary
+- `def test_05_adr018_sig_drift_and_ack_composition(self) -> None` -> No docstring summary
+- `def test_06_headless_rejection_and_interactive_stamping(self) -> None` -> No docstring summary
+- `def test_07_hidden_flag_and_agents_isolation(self) -> None` -> No docstring summary
 
 ## tokenme-sync.py
 - `class StateTierSpec` -> No docstring summary
@@ -70,8 +80,10 @@
 - `class QuarantineEntry` -> No docstring summary
 - `class HarvestedRow` -> No docstring summary
 - `class NativeExtractionResult` -> No docstring summary
-- `class HarvestedShardState` -> No docstring summary
+- `class HarvestedShardState` -> In-memory representation of a harvested TOKENME shard's blocks, rows, and marker positions.
+- `class _BlockInspectionFindings` -> No docstring summary
 - `class TriageItem` -> No docstring summary
+- `def _collect_subtree_calls_and_effects(node: ast.AST) -> Tuple[Set[str], Set[str]]` -> Collect outgoing call names and side-effect markers across an AST node subtree.
 - `def _compute_ast_node_structural_sig(node: ast.AST) -> str` -> ADR-011 Sec 2.2: Computes a 6-hex structural signature over an AST node that is invariant
 - `class PolymorphicPythonScanner(ast.NodeVisitor)` -> Extracts symbols, arities, structural signatures, and @bound ADR tags in one pass.
 - `def __init__(self, source_lines: List[str]) -> None` -> No docstring summary
@@ -80,6 +92,12 @@
 - `def _handle_func(self, node: ast.AST, kind: str, name: str, args_obj: ast.arguments) -> None` -> No docstring summary
 - `def visit_FunctionDef(self, node: ast.FunctionDef) -> None` -> No docstring summary
 - `def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> None` -> No docstring summary
+- `def visit_Call(self, node: ast.Call) -> None` -> No docstring summary
+- `def visit_Global(self, node: ast.Global) -> None` -> No docstring summary
+- `def visit_Yield(self, node: ast.Yield) -> None` -> No docstring summary
+- `def visit_YieldFrom(self, node: ast.YieldFrom) -> None` -> No docstring summary
+- `def visit_Await(self, node: ast.Await) -> None` -> No docstring summary
+- `def visit_Raise(self, node: ast.Raise) -> None` -> No docstring summary
 - `def format_pruned_ast_column(symbols: List[SymbolSpan], b_target: int, effective_loc: int) -> str` -> ADR-011 Sec 3 & ADR-016 HC-05: 3-Stage Progressive AST Pruning to fit within B_target bytes.
 - `def _render_stage(syms: List[SymbolSpan], fold_methods: bool) -> str` -> No docstring summary
 - `def _select_comment_family(rel_path: str) -> str` -> No docstring summary
@@ -88,8 +106,8 @@
 - `def _normalize_stripped_lines(stripped_src: str) -> Tuple[str, int]` -> No docstring summary
 - `def compute_normalized_code_skeleton(text: str, rel_path: str) -> Tuple[str, int]` -> Return whitespace-normalized comment-stripped code skeleton and effective line count.
 - `def sanitize_table_code_cell(val: str) -> str` -> Strip backticks, pipes, and control newlines from Column 4 table cell values.
-- `def _parse_raster_dimensions_and_meta(filepath: Path, ext: str, size: int) -> Tuple[Optional[Tuple[int, int]], str]` -> No docstring summary
-- `def inspect_opaque_candidate(filepath: Path, rel_file: str) -> Optional[OpaqueAssetInfo]` -> Inspect raster, SVG, and PDF assets using multi-pass header/hash reads (Deferred Item 4).
+- `def _parse_raster_dimensions_and_meta(hdr: bytes, ext: str, size: int) -> Tuple[Optional[Tuple[int, int]], str]` -> No docstring summary
+- `def inspect_opaque_candidate(filepath: Path, rel_file: str) -> Optional[OpaqueAssetInfo]` -> Inspect an opaque raster, vector, or PDF asset and classify L3 vs. L4_DEMOTED modality.
 - `def sync_l4_sidecar_file(root: Path, rec: FileRecord, leaf_len: int, dry_run: bool) -> None` -> ADR-009 & ADR-010 ERR-02 Fix: Emits unscrambled natural-English .l3.txt surrogate stubs.
 - `def resolve_decisions_dirs(root: Path, custom_dir: Optional[str] = None) -> List[Path]` -> ADR-010 HC-03 & ADR-016 HC-06: Scans docs/adr/ as primary and falls back to
 - `def load_ignore_patterns(root: Path) -> List[str]` -> No docstring summary
@@ -97,9 +115,18 @@
 - `def detect_runtimes(root: Path) -> List[str]` -> No docstring summary
 - `def find_existing_tokenme_shards(root: Path) -> List[Path]` -> No docstring summary
 - `def strip_sig_drift_prefix(role_summary: str) -> Tuple[Optional[Tuple[str, str]], str]` -> Extract optional (orig_s0, prev_s1) drift tuple and return the clean role summary.
+- `def _hash_ovrd_clean(text: str) -> str` -> No docstring summary
+- `def normalize_for_ovrd(text: str) -> str` -> No docstring summary
+- `def compute_ovrd_sig(text: str) -> str` -> No docstring summary
+- `def _resolve_shard_tier(rel_shard: str, has_child_shards: bool) -> str` -> No docstring summary
+- `def _normalize_repo_rel_path(root: Path, raw_path: str) -> Optional[str]` -> No docstring summary
 - `def _format_unpopulated_symbols_advisory(paths: List[str]) -> str` -> No docstring summary
 - `def render_merkle_header_block(adr_count: int, state_root: str = "PENDING") -> List[str]` -> No docstring summary
 - `def render_adr_section(adr_records: List[ADRRecord]) -> List[str]` -> No docstring summary
 - `def _render_file_table_row(rec: FileRecord) -> str` -> No docstring summary
 - `def render_quarantine_section(quarantine_log: List[QuarantineEntry]) -> List[str]` -> No docstring summary
+- `def _is_interactive_tty() -> bool` -> No docstring summary
+- `def _apply() -> None` -> No docstring summary
+- `def _apply() -> None` -> No docstring summary
+- `def _apply() -> None` -> No docstring summary
 - `def main() -> int` -> No docstring summary

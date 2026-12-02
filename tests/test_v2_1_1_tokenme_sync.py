@@ -30,16 +30,15 @@ from __future__ import annotations
 import shutil
 import struct
 import subprocess
-import tempfile
 import unittest
 from pathlib import Path
-from typing import Any, List, Tuple
+from typing import Any, Tuple
 
-from tests.harness import hydrate_all_shards, load_tokenme_sync_module, run_cli
+from tests.harness import TokenmeTestCase, load_tokenme_sync_module
 
 
 def _load_tokenme_sync_module() -> Any:
-    return load_tokenme_sync_module(Path(__file__).resolve().parent)
+    return load_tokenme_sync_module(Path(__file__).resolve().parents[1])
 
 
 ts = _load_tokenme_sync_module()
@@ -58,20 +57,11 @@ def _make_valid_png_bytes(width: int = 256, height: int = 256, text_chunk: Tuple
     return sig + ihdr_chunk + text_part + padding
 
 
-class TokenmeSyncV211TestSuite(unittest.TestCase):
+class TokenmeSyncV211TestSuite(TokenmeTestCase):
     """Exhaustive test suite verifying ADR-001 through ADR-016 invariants in tokenme-sync.py v2.1.1."""
 
-    def setUp(self) -> None:
-        self.tmp_dir = Path(tempfile.mkdtemp(prefix="tokenme_test_v211_"))
-
-    def tearDown(self) -> None:
-        shutil.rmtree(self.tmp_dir, ignore_errors=True)
-
-    def _run_cli(self, args: List[str]) -> Tuple[int, str, str]:
-        return run_cli(ts, args)
-
-    def _hydrate_all_shards(self, root: Path, role_text: str = "Core deterministic module enforcing domain invariants.") -> None:
-        hydrate_all_shards(ts, root, role_text=role_text)
+    ts_mod = ts
+    tmp_prefix = "tokenme_test_v211_"
 
     # -------------------------------------------------------------------------
     # 1. ADR-013 & ADR-016 HC-03 / HC-04 / HC-05: Math, Budgets & Hop Curve
@@ -79,7 +69,7 @@ class TokenmeSyncV211TestSuite(unittest.TestCase):
 
     def test_01_utf8_byte_token_estimation_and_hop_curve(self) -> None:
         """Verifies ADR-013 k_safe=2.8 token estimator and ADR-012/016 clamped hop relaxation curve."""
-        self.assertEqual(ts.VERSION, "2.2.0")
+        self.assertEqual(ts.VERSION, "2.2.1")
         self.assertEqual(ts.SPEC_VERSION, "2.2")
         self.assertEqual(ts.utf8_byte_len("abc"), 3)
         self.assertEqual(ts.estimate_tokens(""), 0)

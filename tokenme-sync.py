@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-tokenme-sync.py (v2.2.0)
+tokenme-sync.py (v2.2.1)
 Zero-dependency, fail-closed structural reference scaffolder, polymorphic AST/polyglot
 signature locker, hop-distance sharding & hysteresis engine, deterministic agent triage
 dispatcher, and Multi-Tier Merkle state synchronizer for the TOKENME (v2.2) specification.
@@ -15,6 +15,14 @@ Implements & Harmonizes:
   - ADR-016: v2.1 Specification Harmonization, Unified # === [FILES] === Schema & Errata
   - ADR-017: Non-Blocking UTF-8 Byte Budget Advisories & Cryptographic Overage Locks
   - ADR-018: Polyglot Manifest Registry, GOVERNANCE Archetype, Single-Table ADRs & [SIG_DRIFT] Locks
+
+Changelog (v2.2.1):
+  - Replaced in-band [BUDGET_EXCEEDED] mutations with non-blocking stderr [WARN: BUDGET_OVERAGE] advisories.
+  - Added content-bound [#ovrd:xxxxxx] SHA-256 verification and auto-stripping across [PURPOSE], [TOPOLOGY], and [FILES].
+  - Excluded [#sig:xxxxxx], [#ovrd:xxxxxx], and [SIG_DRIFT: s0->s1] tags from prose UTF-8 byte measurements.
+  - Retired the unverified Column-3 overage_lock regex group in favor of strict content_8hex:struct_6hex.
+  - Partitioned --triage into blocking items vs. non-blocking BUDGET_OVERAGE (ADVISORY) items (Exit 0).
+  - Added hidden (argparse.SUPPRESS) TTY- and CSPRNG-gated --override-budget <target> CLI workflow.
 
 Changelog (v2.2.0):
   - Added SYMBOL_EXTRACTORS extension registry preserving ADR-006 Python-only native AST parsing.
@@ -41,6 +49,7 @@ import json
 import math
 import os
 import re
+import secrets
 import struct
 import subprocess
 import sys
@@ -49,7 +58,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Dict, FrozenSet, List, Optional, Sequence, Set, Tuple, Union
 
-VERSION = "2.2.0"
+VERSION = "2.2.1"
 SPEC_VERSION = "2.2"
 
 # --- ADR-013 & ADR-016 HC-03 Conservative UTF-8 Byte-to-Token Divisor ---
@@ -113,6 +122,12 @@ RE_TOPOLOGY_EDGE = re.compile(
     r"(?P<dst_file>[a-zA-Z0-9_./-]+)::(?P<dst_sym>[a-zA-Z0-9_$][a-zA-Z0-9_$.-]*|@[a-zA-Z0-9_.-]+|\[[a-zA-Z0-9_.: &-]+\]|\*)"
     r"\s*:\s*(?P<mech>.{1,160}?)(?:\s*\[#sig:(?P<sig>[0-9a-fA-F]{6})\])?$"
 )
+RE_SIG_TAG = re.compile(r"\s*\[#sig:([0-9a-fA-F]{6})\]")
+RE_OVRD_TAG = re.compile(r"\s*\[#ovrd:([0-9a-fA-F]{6})\]")
+RE_TOPOLOGY_OVRD_LINE = re.compile(r"^#\s*\[#ovrd:([0-9a-fA-F]{6})\]\s*$")
+RE_LEGACY_FILE_BUDGET_PREFIX = re.compile(r"^\[BUDGET_EXCEEDED:\s*[^\]]+\]\s*")
+RE_COL2_BUDGET_BYTES = re.compile(r"\(<=\s*(\d+)\s*B\)")
+_CHALLENGE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 
 # ADR-012 Atomic Monolith Directive Detector
 ATOMIC_MONOLITH_PATTERN = re.compile(
@@ -130,6 +145,13 @@ _RE_L4_SRC_HASH = re.compile(r"^#\s*L4_SOURCE_HASH:\s*([0-9a-fA-F]+)$", re.MULTI
 _RE_BOUND_ADR = re.compile(r"@bound\s+((?:ADR|IDR)-[A-Za-z0-9]{3,6})")
 _RE_MD_HEADING = re.compile(r"^(#{1,4})\s+(.+)$")
 _RE_SLUG_NON_ALNUM = re.compile(r"[^a-z0-9]+")
+_RE_SUBSYSTEM_SLUG = re.compile(r"[^a-zA-Z0-9_-]")
+_RE_PNG_TEXT = re.compile(b"tEXt([A-Za-z0-9_ -]{1,32})\x00([\x20-\x7e]{1,120})")
+_RE_SVG_TITLE = re.compile(r"<title[^>]*>(.*?)</title>", re.IGNORECASE | re.DOTALL)
+_RE_SVG_TEXT = re.compile(r"<text[^>]*>(.*?)</text>", re.IGNORECASE | re.DOTALL)
+_RE_SVG_TAG = re.compile(r"<[^>]+>")
+_RE_PDF_PAGE = re.compile(rb"/Type\s*/Page\b")
+_RE_PDF_ASCII = re.compile(rb"\(([\x20-\x7e]{4,200})\)")
 
 UNFILLED_ROLE_PLACEHOLDERS: Tuple[str, ...] = (
     "[BOOTSTRAP_REQUIRED",
@@ -432,7 +454,6 @@ class FileRecord:
     fault_status: Optional[str] = None
     role_summary: str = "[BOOTSTRAP_REQUIRED]"
     assigned_shard: str = "TOKENME.txt"
-    overage_lock: str = ""
 
 
 @dataclass
@@ -474,7 +495,7 @@ class HarvestedRow:
     line_number: int
     raw_row: str
     ast_signature: str = ""
-    overage_lock: str = ""
+    b_hard: Optional[int] = None
 
 
 @dataclass(frozen=True)
@@ -494,12 +515,28 @@ NativeExtractorFn = Callable[[str, str], NativeExtractionResult]
 
 @dataclass
 class HarvestedShardState:
+    """In-memory representation of a harvested TOKENME shard's blocks, rows, and marker positions."""
+
     rel_shard_posix: str
     is_atomic_monolith: bool = False
-    purpose_lines: List[str] = field(default_factory=list)
-    topology_lines: List[str] = field(default_factory=list)
     rows: Dict[str, HarvestedRow] = field(default_factory=dict)
-    raw_lines: List[str] = field(default_factory=list)
+    purpose_entries: List[Tuple[int, str]] = field(default_factory=list)
+    topology_entries: List[Tuple[int, str]] = field(default_factory=list)
+    bootstrap_blocks: List[Tuple[int, int, str, str]] = field(default_factory=list)
+    directive_alerts: List[Tuple[int, str]] = field(default_factory=list)
+    legacy_budget_lines: List[Tuple[int, str, str]] = field(default_factory=list)
+    legacy_budget_any_lines: List[int] = field(default_factory=list)
+    check_marker_hits: List[Tuple[int, str]] = field(default_factory=list)
+    sig_drift_lines: List[int] = field(default_factory=list)
+    adr_entries: Set[Tuple[str, str]] = field(default_factory=set)
+    shard_roots: Dict[str, str] = field(default_factory=dict)
+    file_rows: List[HarvestedRow] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class _BlockInspectionFindings:
+    invalid_ovrds: List[Tuple[str, int, str]]
+    budget_overages: List[Tuple[str, str, str]]
 
 
 @dataclass
@@ -520,15 +557,31 @@ class TriageItem:
 
 # --- ADR-011 & ADR-016 Polymorphic Structural Hashing & 3-Stage AST Pruning ---
 
-def _compute_ast_node_structural_sig(node: ast.AST) -> str:
-    """
-    ADR-011 Sec 2.2: Computes a 6-hex structural signature over an AST node that is invariant
-    to comments, docstrings, and constant literal values, capturing args, return annotations,
-    decorators, outgoing call names, and state effects.
+def _collect_subtree_calls_and_effects(node: ast.AST) -> Tuple[Set[str], Set[str]]:
+    """Collect outgoing call names and side-effect markers across an AST node subtree."""
+    calls: Set[str] = set()
+    effects: Set[str] = set()
+    for child in ast.walk(node):
+        if isinstance(child, ast.Call):
+            if isinstance(child.func, ast.Name):
+                calls.add(child.func.id)
+            elif isinstance(child.func, ast.Attribute):
+                calls.add(child.func.attr)
+        elif isinstance(child, ast.Global):
+            effects.add(f"global:{','.join(sorted(child.names))}")
+        elif isinstance(child, (ast.Yield, ast.YieldFrom)):
+            effects.add("yield")
+        elif isinstance(child, ast.Await):
+            effects.add("await")
+        elif isinstance(child, ast.Raise):
+            effects.add("raise")
+    return calls, effects
 
-    Preserves exact class/method AST re-walk (Deferred Item 5) to guarantee bit-for-bit
-    struct_6hex invariance across downstream repositories.
-    """
+
+def _format_ast_node_structural_sig(
+    node: ast.AST, calls: Set[str], effects: Set[str]
+) -> str:
+    """Format canonical AST node metadata, calls, and effects into a 6-hex structural digest."""
     parts: List[str] = [type(node).__name__]
     if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
         args = [a.arg for a in node.args.posonlyargs + node.args.args + node.args.kwonlyargs]
@@ -559,27 +612,21 @@ def _compute_ast_node_structural_sig(node: ast.AST) -> str:
                 bases.append(type(b).__name__)
         parts.append(f"bases=({','.join(bases)})")
 
-    calls: List[str] = []
-    effects: Set[str] = set()
-    for child in ast.walk(node):
-        if isinstance(child, ast.Call):
-            if isinstance(child.func, ast.Name):
-                calls.append(child.func.id)
-            elif isinstance(child.func, ast.Attribute):
-                calls.append(child.func.attr)
-        elif isinstance(child, ast.Global):
-            effects.add(f"global:{','.join(sorted(child.names))}")
-        elif isinstance(child, (ast.Yield, ast.YieldFrom)):
-            effects.add("yield")
-        elif isinstance(child, ast.Await):
-            effects.add("await")
-        elif isinstance(child, ast.Raise):
-            effects.add("raise")
     if calls:
-        parts.append(f"calls={','.join(sorted(set(calls)))}")
+        parts.append(f"calls={','.join(sorted(calls))}")
     if effects:
         parts.append(f"fx={','.join(sorted(effects))}")
     return short_sig_hex("|".join(parts))
+
+
+def _compute_ast_node_structural_sig(node: ast.AST) -> str:
+    """
+    ADR-011 Sec 2.2: Computes a 6-hex structural signature over an AST node that is invariant
+    to comments, docstrings, and constant literal values, capturing args, return annotations,
+    decorators, outgoing call names, and state effects.
+    """
+    calls, effects = _collect_subtree_calls_and_effects(node)
+    return _format_ast_node_structural_sig(node, calls, effects)
 
 
 class PolymorphicPythonScanner(ast.NodeVisitor):
@@ -589,6 +636,7 @@ class PolymorphicPythonScanner(ast.NodeVisitor):
         self.symbols: List[SymbolSpan] = []
         self.anchor_sigs: Dict[str, str] = {}
         self._class_stack: List[str] = []
+        self._acc_stack: List[Tuple[Set[str], Set[str]]] = []
         self._source_lines = source_lines
 
     def _find_bound_tag(self, start_line: int) -> Optional[str]:
@@ -602,22 +650,30 @@ class PolymorphicPythonScanner(ast.NodeVisitor):
         qual_name = ".".join(self._class_stack + [node.name])
         start = getattr(node, "lineno", 1)
         end = getattr(node, "end_lineno", start) or start
-        sig = _compute_ast_node_structural_sig(node)
-        self.anchor_sigs[qual_name] = sig
-        self.symbols.append(
-            SymbolSpan(
-                kind="class",
-                name=qual_name,
-                start_line=start,
-                end_line=end,
-                arity=len(node.bases),
-                struct_sig=sig,
-                bound_adr=self._find_bound_tag(start),
-            )
+        span = SymbolSpan(
+            kind="class",
+            name=qual_name,
+            start_line=start,
+            end_line=end,
+            arity=len(node.bases),
+            struct_sig="",
+            bound_adr=self._find_bound_tag(start),
         )
+        self.symbols.append(span)
+        class_calls: Set[str] = set()
+        class_effects: Set[str] = set()
+        self._acc_stack.append((class_calls, class_effects))
         self._class_stack.append(node.name)
         self.generic_visit(node)
         self._class_stack.pop()
+        self._acc_stack.pop()
+        sig = _format_ast_node_structural_sig(node, class_calls, class_effects)
+        span.struct_sig = sig
+        self.anchor_sigs[qual_name] = sig
+        if self._acc_stack:
+            parent_calls, parent_effects = self._acc_stack[-1]
+            parent_calls.update(class_calls)
+            parent_effects.update(class_effects)
 
     def _handle_func(self, node: ast.AST, kind: str, name: str, args_obj: ast.arguments) -> None:
         qual_name = ".".join(self._class_stack + [name])
@@ -625,7 +681,8 @@ class PolymorphicPythonScanner(ast.NodeVisitor):
         end = getattr(node, "end_lineno", start) or start
         raw_args = [a.arg for a in args_obj.posonlyargs + args_obj.args + args_obj.kwonlyargs if a.arg not in ("self", "cls")]
         arity = len(raw_args) + (1 if args_obj.vararg else 0) + (1 if args_obj.kwarg else 0)
-        sig = _compute_ast_node_structural_sig(node)
+        calls, effects = _collect_subtree_calls_and_effects(node)
+        sig = _format_ast_node_structural_sig(node, calls, effects)
         self.anchor_sigs[qual_name] = sig
         self.symbols.append(
             SymbolSpan(
@@ -638,14 +695,48 @@ class PolymorphicPythonScanner(ast.NodeVisitor):
                 bound_adr=self._find_bound_tag(start),
             )
         )
-        # Skip generic_visit(node): nested local defs are excluded from symbol contracts,
-        # and _compute_ast_node_structural_sig already walks outbound calls and effects.
+        if self._acc_stack:
+            parent_calls, parent_effects = self._acc_stack[-1]
+            parent_calls.update(calls)
+            parent_effects.update(effects)
 
     def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
         self._handle_func(node, "def", node.name, node.args)
 
     def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> None:
         self._handle_func(node, "async def", node.name, node.args)
+
+    def visit_Call(self, node: ast.Call) -> None:
+        if self._acc_stack:
+            if isinstance(node.func, ast.Name):
+                self._acc_stack[-1][0].add(node.func.id)
+            elif isinstance(node.func, ast.Attribute):
+                self._acc_stack[-1][0].add(node.func.attr)
+            self.generic_visit(node)
+
+    def visit_Global(self, node: ast.Global) -> None:
+        if self._acc_stack:
+            self._acc_stack[-1][1].add(f"global:{','.join(sorted(node.names))}")
+
+    def visit_Yield(self, node: ast.Yield) -> None:
+        if self._acc_stack:
+            self._acc_stack[-1][1].add("yield")
+            self.generic_visit(node)
+
+    def visit_YieldFrom(self, node: ast.YieldFrom) -> None:
+        if self._acc_stack:
+            self._acc_stack[-1][1].add("yield")
+            self.generic_visit(node)
+
+    def visit_Await(self, node: ast.Await) -> None:
+        if self._acc_stack:
+            self._acc_stack[-1][1].add("await")
+            self.generic_visit(node)
+
+    def visit_Raise(self, node: ast.Raise) -> None:
+        if self._acc_stack:
+            self._acc_stack[-1][1].add("raise")
+            self.generic_visit(node)
 
 
 def format_pruned_ast_column(symbols: List[SymbolSpan], b_target: int, effective_loc: int) -> str:
@@ -1010,56 +1101,49 @@ def scan_non_python_structural_sigs(
 
 # --- ADR-009 & ADR-010 Opaque & Vector Inspection Pipeline ---
 
-def _parse_raster_dimensions_and_meta(filepath: Path, ext: str, size: int) -> Tuple[Optional[Tuple[int, int]], str]:
+def _parse_raster_dimensions_and_meta(hdr: bytes, ext: str, size: int) -> Tuple[Optional[Tuple[int, int]], str]:
     dims: Optional[Tuple[int, int]] = None
     meta_items: List[str] = []
-    try:
-        with filepath.open("rb") as f:
-            hdr = f.read(4096)
-            if ext == ".png" and size >= 24:
-                # ADR-010 ERR-01 Fix: Exact slice hdr[12:16] for IHDR and hdr[16:24] for >II width/height unpack
-                if hdr[:8] == b"\x89PNG\r\n\x1a\n" and hdr[12:16] == b"IHDR":
-                    w, h = struct.unpack(">II", hdr[16:24])
-                    dims = (w, h)
-                for m in re.finditer(b"tEXt([A-Za-z0-9_ -]{1,32})\x00([\x20-\x7e]{1,120})", hdr):
-                    k = m.group(1).decode("ascii", errors="ignore").strip()
-                    v = m.group(2).decode("ascii", errors="ignore").strip()
-                    if k and v:
-                        meta_items.append(f"{k}={v}")
-            elif ext == ".gif" and size >= 10:
-                if hdr[:6] in (b"GIF87a", b"GIF89a"):
-                    w, h = struct.unpack("<HH", hdr[6:10])
-                    dims = (w, h)
-            elif ext in (".jpg", ".jpeg") and size >= 4 and hdr[:2] == b"\xff\xd8":
-                f.seek(2)
-                buf = f.read(65536)
-                idx = 0
-                while idx < len(buf) - 8:
-                    if buf[idx] != 0xFF:
-                        idx += 1
-                        continue
-                    marker = buf[idx + 1]
-                    if marker == 0xFF:
-                        idx += 1
-                        continue
-                    if marker in (0xC0, 0xC1, 0xC2, 0xC3):
-                        h, w = struct.unpack(">HH", buf[idx + 5 : idx + 9])
-                        dims = (w, h)
-                        break
-                    if marker in (0xD8, 0xD9) or (0xD0 <= marker <= 0xD7):
-                        idx += 2
-                        continue
-                    seg_len = struct.unpack(">H", buf[idx + 2 : idx + 4])[0]
-                    if seg_len < 2:
-                        break
-                    idx += 2 + seg_len
-    except OSError:
-        pass
+    if ext == ".png" and size >= 24 and len(hdr) >= 24:
+        if hdr[:8] == b"\x89PNG\r\n\x1a\n" and hdr[12:16] == b"IHDR":
+            w, h = struct.unpack(">II", hdr[16:24])
+            dims = (w, h)
+        for m in _RE_PNG_TEXT.finditer(hdr):
+            k = m.group(1).decode("ascii", errors="ignore").strip()
+            v = m.group(2).decode("ascii", errors="ignore").strip()
+            if k and v:
+                meta_items.append(f"{k}={v}")
+    elif ext == ".gif" and size >= 10 and len(hdr) >= 10:
+        if hdr[:6] in (b"GIF87a", b"GIF89a"):
+            w, h = struct.unpack("<HH", hdr[6:10])
+            dims = (w, h)
+    elif ext in (".jpg", ".jpeg") and size >= 4 and hdr[:2] == b"\xff\xd8":
+        buf = hdr[2:]
+        idx = 0
+        while idx < len(buf) - 8:
+            if buf[idx] != 0xFF:
+                idx += 1
+                continue
+            marker = buf[idx + 1]
+            if marker == 0xFF:
+                idx += 1
+                continue
+            if marker in (0xC0, 0xC1, 0xC2, 0xC3):
+                h, w = struct.unpack(">HH", buf[idx + 5 : idx + 9])
+                dims = (w, h)
+                break
+            if marker in (0xD8, 0xD9) or (0xD0 <= marker <= 0xD7):
+                idx += 2
+                continue
+            seg_len = struct.unpack(">H", buf[idx + 2 : idx + 4])[0]
+            if seg_len < 2:
+                break
+            idx += 2 + seg_len
     return dims, ("; ".join(meta_items[:3]) if meta_items else "NONE")
 
 
 def inspect_opaque_candidate(filepath: Path, rel_file: str) -> Optional[OpaqueAssetInfo]:
-    """Inspect raster, SVG, and PDF assets using multi-pass header/hash reads (Deferred Item 4)."""
+    """Inspect an opaque raster, vector, or PDF asset and classify L3 vs. L4_DEMOTED modality."""
     ext = filepath.suffix.lower()
     if ext not in OPAQUE_EXTENSIONS or filepath.name.endswith(".l3.txt"):
         return None
@@ -1071,15 +1155,27 @@ def inspect_opaque_candidate(filepath: Path, rel_file: str) -> Optional[OpaqueAs
     if ext in RASTER_CAD_EXTENSIONS:
         if size < MIN_RASTER_BYTES:
             return None
-        dims, png_meta = _parse_raster_dimensions_and_meta(filepath, ext, size)
-        if dims is not None:
-            w, h = dims
-            if w < MIN_RASTER_DIM_PX and h < MIN_RASTER_DIM_PX:
-                return None
-            dim_str = f"{w}x{h}px"
-        else:
-            dim_str = "unknown_dim"
-        src_hash = stream_sha256_hex(filepath, length=12)
+        prefix_limit = 65538 if ext in (".jpg", ".jpeg") else (4096 if ext in (".png", ".gif") else 0)
+        try:
+            with filepath.open("rb") as f:
+                hdr = f.read(prefix_limit) if prefix_limit else b""
+                dims, png_meta = _parse_raster_dimensions_and_meta(hdr, ext, size)
+                if dims is not None:
+                    w, h = dims
+                    if w < MIN_RASTER_DIM_PX and h < MIN_RASTER_DIM_PX:
+                        return None
+                    dim_str = f"{w}x{h}px"
+                else:
+                    dim_str = "unknown_dim"
+                h_obj = hashlib.sha256(hdr)
+                while True:
+                    chunk = f.read(STREAM_CHUNK_BYTES)
+                    if not chunk:
+                        break
+                    h_obj.update(chunk)
+        except OSError:
+            return None
+        src_hash = h_obj.hexdigest()[:12]
         demoted = size > RASTER_CAD_BYTE_LIMIT
         return OpaqueAssetInfo(
             modality="RASTER_IMAGE",
@@ -1093,22 +1189,23 @@ def inspect_opaque_candidate(filepath: Path, rel_file: str) -> Optional[OpaqueAs
 
     if ext == ".svg":
         try:
-            raw_svg = filepath.read_text(encoding="utf-8", errors="ignore")
+            raw_bytes = filepath.read_bytes()
         except OSError:
             return None
+        raw_svg = raw_bytes.decode("utf-8", errors="ignore")
         has_text = "<text" in raw_svg
         has_id = "id=" in raw_svg
         if size < MIN_SVG_ICON_BYTES and not has_text and not has_id:
             return None
-        titles = re.findall(r"<title[^>]*>(.*?)</title>", raw_svg, flags=re.IGNORECASE | re.DOTALL)
-        texts = re.findall(r"<text[^>]*>(.*?)</text>", raw_svg, flags=re.IGNORECASE | re.DOTALL)
+        titles = _RE_SVG_TITLE.findall(raw_svg)
+        texts = _RE_SVG_TEXT.findall(raw_svg)
         cleaned: List[str] = []
         for item in (titles[:2] + texts[:4]):
-            c = " ".join(re.sub(r"<[^>]+>", " ", item).split())
+            c = " ".join(_RE_SVG_TAG.sub(" ", item).split())
             if c:
                 cleaned.append(c[:60])
         meta_str = " ; ".join(cleaned) if cleaned else "SVG_PATHS_ONLY"
-        src_hash = stream_sha256_hex(filepath, length=12)
+        src_hash = hashlib.sha256(raw_bytes).hexdigest()[:12]
         demoted = size > RASTER_CAD_BYTE_LIMIT
         return OpaqueAssetInfo(
             modality="VECTOR_SVG",
@@ -1121,17 +1218,28 @@ def inspect_opaque_candidate(filepath: Path, rel_file: str) -> Optional[OpaqueAs
         )
 
     if ext == ".pdf":
-        src_hash = stream_sha256_hex(filepath, length=12)
-        page_count = 1
-        ascii_chars = 0
+        sample_limit = 4 * 1024 * 1024
+        h_obj = hashlib.sha256()
+        sample_chunks: List[bytes] = []
+        sampled = 0
         try:
             with filepath.open("rb") as f:
-                sample = f.read(4 * 1024 * 1024)
-            page_count = max(1, len(re.findall(rb"/Type\s*/Page\b", sample)))
-            for s_match in re.finditer(rb"\(([\x20-\x7e]{4,200})\)", sample):
-                ascii_chars += len(s_match.group(1))
+                while True:
+                    chunk = f.read(STREAM_CHUNK_BYTES)
+                    if not chunk:
+                        break
+                    h_obj.update(chunk)
+                    if sampled < sample_limit:
+                        rem = sample_limit - sampled
+                        part = chunk if len(chunk) <= rem else chunk[:rem]
+                        sample_chunks.append(part)
+                        sampled += len(part)
         except OSError:
-            pass
+            return None
+        src_hash = h_obj.hexdigest()[:12]
+        sample = b"".join(sample_chunks)
+        page_count = max(1, sum(1 for _ in _RE_PDF_PAGE.finditer(sample)))
+        ascii_chars = sum(len(m.group(1)) for m in _RE_PDF_ASCII.finditer(sample))
         is_flat = (ascii_chars / max(1, page_count)) < 50
         modality = "FLAT_PDF" if is_flat else "NATIVE_PDF"
         demoted = (
@@ -1165,11 +1273,13 @@ def sync_l4_sidecar_file(root: Path, rec: FileRecord, leaf_len: int, dry_run: bo
     ]
     if sidecar_path.is_file() and not sidecar_path.is_symlink():
         try:
-            existing_text = sidecar_path.read_text(encoding="utf-8", errors="ignore")
-            old_hash_m = re.search(r"^#\s*L4_SOURCE_HASH:\s*([0-9a-fA-F]+)", existing_text, re.MULTILINE)
+            raw_bytes = sidecar_path.read_bytes()
+            norm_bytes = raw_bytes.replace(b"\r\n", b"\n")
+            existing_text = norm_bytes.decode("utf-8", errors="ignore")
+            old_hash_m = _RE_L4_SRC_HASH.search(existing_text)
             old_hash = old_hash_m.group(1) if old_hash_m else ""
             if old_hash == info.source_hash:
-                info.sidecar_leaf_hash = hashlib.sha256(canonical_bytes(sidecar_path)).hexdigest()[:leaf_len]
+                info.sidecar_leaf_hash = hashlib.sha256(norm_bytes.strip()).hexdigest()[:leaf_len]
                 return
         except OSError:
             pass
@@ -1700,7 +1810,7 @@ RE_PATH_AND_SPAN_CELL = re.compile(
     r"^`([^`]+)`\s*`\[(?:L1-L(\d+)|OPAQUE_L3|L4_DEMOTED)\]`$"
 )
 RE_HASH_CELL = re.compile(
-    r"^`([0-9a-fA-F]{6,12})(?::([0-9a-fA-F]{6}))?(?::([A-Za-z0-9_-]+))?`$"
+    r"^`([0-9a-fA-F]{6,12})(?::([0-9a-fA-F]{6}))?`$"
 )
 RE_AGENT_DECLARED_SYMS = re.compile(
     r"^(?P<kind>syms|keys)=\[\s*(?P<body_list>[A-Za-z0-9_.$@,\s-]*)\s*\]$"
@@ -1730,7 +1840,8 @@ def parse_files_table_row(
     old_lc = int(m_path.group(2)) if m_path.group(2) else 1
     c_hash = m_hash.group(1).strip()
     s_sig = (m_hash.group(2) or "000000").strip()
-    overage_lock = (m_hash.group(3) or "").strip()
+    m_col2 = RE_COL2_BUDGET_BYTES.search(raw_cells[1])
+    b_hard_val = int(m_col2.group(1)) if m_col2 else None
 
     col4_raw = raw_cells[3].strip()
     if col4_raw.startswith("`") and col4_raw.endswith("`") and len(col4_raw) >= 2:
@@ -1747,7 +1858,7 @@ def parse_files_table_row(
         line_number=line_no,
         raw_row=stripped,
         ast_signature=col4_raw,
-        overage_lock=overage_lock,
+        b_hard=b_hard_val,
     )
 
 
@@ -1787,6 +1898,102 @@ def find_existing_tokenme_shards(root: Path) -> List[Path]:
     return _find_shards_and_sidecars(root, include_sidecars=False)[0]
 
 
+_CHECK_FATAL_MARKERS: Tuple[str, ...] = (
+    "# [BOOTSTRAP_REQUIRED",
+    "# [STALE_EDGE:",
+    "| [BOOTSTRAP_REQUIRED] |",
+    "| `[BOOTSTRAP_REQUIRED]` |",
+)
+
+
+def _scan_shard_lines(
+    rel_shard: str,
+    lines: Sequence[str],
+    collect_root_tables: bool = False,
+    collect_check_gates: bool = False,
+) -> HarvestedShardState:
+    st = HarvestedShardState(rel_shard_posix=rel_shard)
+    section = ""
+    n_lines = len(lines)
+    bootstrap_skip_until = 0
+
+    for idx, raw_line in enumerate(lines, start=1):
+        stripped = raw_line.strip()
+        if stripped.startswith("# === ["):
+            if stripped.startswith("# === [PURPOSE] ==="):
+                section = "PURPOSE"
+            elif stripped.startswith("# === [TOPOLOGY] ==="):
+                section = "TOPOLOGY"
+            elif stripped.startswith("# === [FILES] ==="):
+                section = "FILES"
+            elif collect_root_tables and stripped.startswith("# === [ADRS] ==="):
+                section = "ADRS"
+            elif collect_root_tables and stripped.startswith("# === [SHARDS] ==="):
+                section = "SHARDS"
+            else:
+                section = "OTHER"
+            continue
+
+        if collect_check_gates:
+            for marker in _CHECK_FATAL_MARKERS:
+                if marker in raw_line:
+                    st.check_marker_hits.append((idx, marker))
+            if "[BUDGET_EXCEEDED:" in raw_line:
+                st.legacy_budget_any_lines.append(idx)
+            if "[SIG_DRIFT:" in raw_line:
+                st.sig_drift_lines.append(idx)
+
+        if stripped.startswith("# [BOOTSTRAP_REQUIRED"):
+            if stripped.startswith("# [BOOTSTRAP_REQUIRED:") and idx > bootstrap_skip_until:
+                end_line = idx
+                block_id = "PURPOSE" if "POPULATE_PURPOSE" in stripped else "TOPOLOGY"
+                while (
+                    end_line < n_lines
+                    and lines[end_line].strip()
+                    and not lines[end_line].strip().startswith("# === [")
+                ):
+                    end_line += 1
+                st.bootstrap_blocks.append((idx, end_line, block_id, stripped))
+                bootstrap_skip_until = end_line
+            continue
+
+        if stripped.startswith("# [STALE_EDGE:") or stripped.startswith("# [SIG_DRIFT:"):
+            st.directive_alerts.append((idx, stripped))
+            if section == "TOPOLOGY":
+                st.topology_entries.append((idx, stripped))
+            continue
+
+        if stripped.startswith("# [BUDGET_EXCEEDED:"):
+            st.legacy_budget_lines.append((idx, section, stripped))
+            if section == "TOPOLOGY":
+                st.topology_entries.append((idx, stripped))
+            continue
+
+        if section == "PURPOSE":
+            if stripped and not stripped.startswith("#"):
+                st.purpose_entries.append((idx, stripped))
+        elif section == "TOPOLOGY":
+            if stripped:
+                st.topology_entries.append((idx, stripped))
+        elif section == "FILES":
+            h_row = parse_files_table_row(stripped, rel_shard, idx)
+            if h_row is not None:
+                if collect_check_gates:
+                    st.file_rows.append(h_row)
+                else:
+                    st.rows[h_row.rel_path] = h_row
+        elif collect_root_tables and section in ("ADRS", "SHARDS"):
+            if stripped.startswith("|") and stripped.endswith("|"):
+                cells = [c.strip() for c in stripped[1:-1].split("|")]
+                if cells and not cells[0].startswith(":---"):
+                    if section == "ADRS" and len(cells) >= 5:
+                        st.adr_entries.add((cells[3], cells[4]))
+                    elif section == "SHARDS" and len(cells) >= 6 and cells[1].startswith("`./"):
+                        st.shard_roots[cells[1]] = cells[5]
+
+    return st
+
+
 def harvest_existing_shards(
     root: Path, shard_paths: Optional[Sequence[Path]] = None
 ) -> Tuple[Dict[str, HarvestedShardState], Dict[str, HarvestedRow]]:
@@ -1796,42 +2003,15 @@ def harvest_existing_shards(
     targets = shard_paths if shard_paths is not None else find_existing_tokenme_shards(root)
     for shard_path in targets:
         rel_shard = shard_path.relative_to(root).as_posix()
-        st = HarvestedShardState(rel_shard_posix=rel_shard)
         try:
             raw_text = shard_path.read_text(encoding="utf-8", errors="ignore")
             lines = raw_text.splitlines()
         except OSError:
             continue
 
-        st.raw_lines = lines
+        st = _scan_shard_lines(rel_shard, lines)
         st.is_atomic_monolith = bool(ATOMIC_MONOLITH_PATTERN.search(raw_text))
-        section = ""
-        for idx, line in enumerate(lines, start=1):
-            stripped = line.strip()
-            if stripped.startswith("# === [PURPOSE] ==="):
-                section = "PURPOSE"
-                continue
-            if stripped.startswith("# === [TOPOLOGY] ==="):
-                section = "TOPOLOGY"
-                continue
-            if stripped.startswith("# === [FILES] ==="):
-                section = "FILES"
-                continue
-            if stripped.startswith("# === ["):
-                section = "OTHER"
-                continue
-
-            if section == "PURPOSE" and stripped and not stripped.startswith("#"):
-                st.purpose_lines.append(stripped)
-            elif section == "TOPOLOGY" and stripped:
-                if not stripped.startswith("# [BOOTSTRAP_REQUIRED"):
-                    st.topology_lines.append(stripped)
-            elif section == "FILES":
-                h_row = parse_files_table_row(stripped, rel_shard, idx)
-                if h_row is not None:
-                    st.rows[h_row.rel_path] = h_row
-                    all_rows[h_row.rel_path] = h_row
-
+        all_rows.update(st.rows)
         shard_states[rel_shard] = st
     return shard_states, all_rows
 
@@ -1839,10 +2019,202 @@ def harvest_existing_shards(
 def strip_sig_drift_prefix(role_summary: str) -> Tuple[Optional[Tuple[str, str]], str]:
     """Extract optional (orig_s0, prev_s1) drift tuple and return the clean role summary."""
     s = role_summary.strip()
+    if not s.startswith("[SIG_DRIFT:"):
+        return None, s
     m = RE_INLINE_SIG_DRIFT.match(s)
     if not m:
         return None, s
     return (m.group(1).lower(), m.group(2).lower()), s[m.end() :].strip()
+
+
+def _strip_role_prefixes(
+    text: str, sanitize_pipes: bool = False
+) -> Tuple[Optional[Tuple[str, str]], str]:
+    cleaned = text.replace("|", ";").strip() if sanitize_pipes else text.strip()
+    if cleaned.startswith("[BUDGET_EXCEEDED:"):
+        cleaned = RE_LEGACY_FILE_BUDGET_PREFIX.sub("", cleaned).strip()
+    prior_drift, bare_role = strip_sig_drift_prefix(cleaned)
+    if bare_role.startswith("[BUDGET_EXCEEDED:"):
+        bare_role = RE_LEGACY_FILE_BUDGET_PREFIX.sub("", bare_role).strip()
+    return prior_drift, bare_role
+
+
+def _hash_ovrd_clean(text: str) -> str:
+    norm = " ".join(text.split())
+    return hashlib.sha256(f"TOKENME_OVRD_V1:{norm}".encode("utf-8")).hexdigest()[:STRUCT_SIG_HASH_LEN]
+
+
+def normalize_for_ovrd(text: str) -> str:
+    _, cleaned = _strip_role_prefixes(text)
+    if "[#sig:" in cleaned:
+        cleaned = RE_SIG_TAG.sub("", cleaned)
+    if "[#ovrd:" in cleaned:
+        cleaned = RE_OVRD_TAG.sub("", cleaned)
+    return " ".join(cleaned.split())
+
+
+def compute_ovrd_sig(text: str) -> str:
+    return _hash_ovrd_clean(normalize_for_ovrd(text))
+
+
+def _resolve_shard_tier(rel_shard: str, has_child_shards: bool) -> str:
+    if rel_shard != "TOKENME.txt":
+        return "L2_SHARD"
+    return "L1_ROOT" if has_child_shards else "L1_MONO"
+
+
+def _normalize_repo_rel_path(root: Path, raw_path: str) -> Optional[str]:
+    norm_p = Path(raw_path)
+    if norm_p.is_absolute():
+        try:
+            return norm_p.resolve().relative_to(root).as_posix()
+        except ValueError:
+            return None
+    return raw_path.replace("\\", "/").lstrip("./")
+
+
+def _parse_topology_block_lines(
+    entries: Sequence[Union[str, Tuple[int, str]]],
+) -> Tuple[List[Tuple[int, str]], List[Tuple[int, str]]]:
+    edges: List[Tuple[int, str]] = []
+    ovrds: List[Tuple[int, str]] = []
+    for item in entries:
+        if isinstance(item, tuple):
+            line_no, raw_line = item
+        else:
+            line_no, raw_line = 0, item
+        stripped = raw_line.strip()
+        if not stripped:
+            continue
+        if stripped.startswith("#"):
+            if "[#ovrd:" in stripped:
+                m_ov_line = RE_TOPOLOGY_OVRD_LINE.match(stripped)
+                if m_ov_line:
+                    ovrds.append((line_no, m_ov_line.group(1).lower()))
+            continue
+        if "[#ovrd:" in stripped:
+            for m_in_ov in RE_OVRD_TAG.finditer(stripped):
+                ovrds.append((line_no, m_in_ov.group(1).lower()))
+            edge_clean = RE_OVRD_TAG.sub("", stripped).strip()
+        else:
+            edge_clean = stripped
+        if edge_clean:
+            edges.append((line_no, edge_clean))
+    return edges, ovrds
+
+
+def _extract_purpose_state(
+    entries: Sequence[Union[str, Tuple[int, str]]],
+    compute_expected_always: bool = False,
+) -> Tuple[List[str], str, int, str, List[Tuple[int, str]], bool]:
+    ovrds: List[Tuple[int, str]] = []
+    cleaned: List[str] = []
+    for item in entries[:3]:
+        if isinstance(item, tuple):
+            ln_no, s = item
+        else:
+            ln_no, s = 0, item
+        if "[#ovrd:" in s:
+            for m_ov in RE_OVRD_TAG.finditer(s):
+                ovrds.append((ln_no, m_ov.group(1).lower()))
+            s = RE_OVRD_TAG.sub("", s)
+        if "[#sig:" in s:
+            s = RE_SIG_TAG.sub("", s)
+        cleaned.append(s.strip())
+    joined = "\n".join(cleaned)
+    expected = _hash_ovrd_clean(joined) if (ovrds or compute_expected_always) else ""
+    valid = len(ovrds) == 1 and ovrds[0][1] == expected
+    return cleaned, joined, utf8_byte_len(joined), expected, ovrds, valid
+
+
+def _verify_file_role_ovrd(
+    role_summary: str,
+    compute_expected_always: bool = False,
+) -> Tuple[Optional[Tuple[str, str]], str, str, List[str], bool]:
+    prior_drift, bare_role = _strip_role_prefixes(role_summary, sanitize_pipes=True)
+    if "[#ovrd:" in bare_role:
+        row_ovrds = [m.group(1).lower() for m in RE_OVRD_TAG.finditer(bare_role)]
+        prose_only = RE_OVRD_TAG.sub("", bare_role).strip()
+    else:
+        row_ovrds = []
+        prose_only = bare_role
+    if not row_ovrds and not compute_expected_always:
+        return prior_drift, prose_only, "", [], False
+    clean_for_sig = RE_SIG_TAG.sub("", prose_only) if "[#sig:" in prose_only else prose_only
+    expected = _hash_ovrd_clean(clean_for_sig)
+    valid = len(row_ovrds) == 1 and row_ovrds[0] == expected
+    return prior_drift, prose_only, expected, row_ovrds, valid
+
+
+def _extract_topology_ovrd_state(
+    topology_edges: Sequence[Union[str, Tuple[int, str]]],
+    topology_ovrds: Sequence[Tuple[int, str]],
+    compute_expected_always: bool = False,
+) -> Tuple[List[str], int, str, bool]:
+    bare_edges = [
+        RE_SIG_TAG.sub("", edge_txt).strip() if "[#sig:" in edge_txt else edge_txt
+        for edge_txt in (e[1] if isinstance(e, tuple) else e for e in topology_edges)
+    ]
+    payload = "\n".join(bare_edges)
+    if bare_edges and (topology_ovrds or compute_expected_always):
+        expected = _hash_ovrd_clean(payload)
+    else:
+        expected = ""
+    valid = bool(bare_edges) and len(topology_ovrds) == 1 and topology_ovrds[0][1] == expected
+    return bare_edges, utf8_byte_len(payload), expected, valid
+
+
+def _inspect_shard_blocks(
+    st: HarvestedShardState, tier_spec: StateTierSpec
+) -> _BlockInspectionFindings:
+    invalid_ovrds: List[Tuple[str, int, str]] = []
+    budget_overages: List[Tuple[str, str, str]] = []
+
+    if st.purpose_entries and not any("[BOOTSTRAP_REQUIRED" in ln for _, ln in st.purpose_entries):
+        _, _, p_bytes, p_expected, p_ovrds, p_valid_ovrd = _extract_purpose_state(st.purpose_entries)
+        if p_ovrds and not p_valid_ovrd:
+            bad_p = [item for item in p_ovrds if item[1] != p_expected] or p_ovrds[1:]
+            for ov_ln_no, tag in bad_p:
+                invalid_ovrds.append(("PURPOSE", ov_ln_no, tag))
+        if p_bytes > tier_spec.purpose_max_bytes and not p_valid_ovrd:
+            p_anchor = (
+                f"Lines {st.purpose_entries[0][0]}-{st.purpose_entries[-1][0]}"
+                if len(st.purpose_entries) > 1
+                else f"Line {st.purpose_entries[0][0]}"
+            )
+            budget_overages.append(
+                ("PURPOSE", p_anchor, f"is {p_bytes} B > {tier_spec.purpose_max_bytes} B ceiling.")
+            )
+
+    topology_edges, topology_ovrds = _parse_topology_block_lines(st.topology_entries)
+    if topology_edges or topology_ovrds:
+        bare_edges, t_bytes, t_expected, t_valid_ovrd = _extract_topology_ovrd_state(
+            topology_edges, topology_ovrds
+        )
+        if topology_ovrds and not t_valid_ovrd:
+            bad_t = [item for item in topology_ovrds if item[1] != t_expected] or topology_ovrds[1:]
+            for ov_ln_no, tag in bad_t:
+                invalid_ovrds.append(("TOPOLOGY", ov_ln_no, tag))
+        if (
+            topology_edges
+            and (len(bare_edges) > tier_spec.topology_max_edges or t_bytes > tier_spec.topology_max_bytes)
+            and not t_valid_ovrd
+        ):
+            t_anchor = (
+                f"Lines {topology_edges[0][0]}-{topology_edges[-1][0]}"
+                if len(topology_edges) > 1
+                else f"Line {topology_edges[0][0]}"
+            )
+            budget_overages.append(
+                (
+                    "TOPOLOGY",
+                    t_anchor,
+                    f"has {len(bare_edges)} edges ({t_bytes} B); "
+                    f"ceiling is {tier_spec.topology_max_edges} edges ({tier_spec.topology_max_bytes} B).",
+                )
+            )
+
+    return _BlockInspectionFindings(invalid_ovrds=invalid_ovrds, budget_overages=budget_overages)
 
 
 def _format_unpopulated_symbols_advisory(paths: List[str]) -> str:
@@ -1868,7 +2240,7 @@ def merge_harvested_rows_and_hydrate_symbols(
     records: List[FileRecord],
     all_rows: Dict[str, HarvestedRow],
     workspace_sig_map: Dict[str, Dict[str, str]],
-    advisories: List[str],
+    advisories: Optional[List[str]] = None,
     ack_targets: Optional[Set[str]] = None,
 ) -> None:
     """Preserve valid Column 4 syms/keys, hydrate workspace_sig_map, and lock [SIG_DRIFT: s0->s1] on structural edits."""
@@ -1891,10 +2263,11 @@ def merge_harvested_rows_and_hydrate_symbols(
                         if tok.lower() not in {"none", "side-effect", "side-effect-only"}:
                             sig_bucket[tok] = rec.struct_sig
                 else:
-                    advisories.append(
-                        f"[WARN: INVALID_COL4_SYNTAX] '{rec.rel_path}' had invalid Column 4 "
-                        f"'{h.ast_signature}'; expected syms=[...] or keys=[...]. Resetting stub."
-                    )
+                    if advisories is not None:
+                        advisories.append(
+                            f"[WARN: INVALID_COL4_SYNTAX] '{rec.rel_path}' had invalid Column 4 "
+                            f"'{h.ast_signature}'; expected syms=[...] or keys=[...]. Resetting stub."
+                        )
                     unpopulated_non_py.append(rec.rel_path)
             else:
                 unpopulated_non_py.append(rec.rel_path)
@@ -1902,16 +2275,34 @@ def merge_harvested_rows_and_hydrate_symbols(
         if not h:
             continue
 
-        if h.overage_lock:
-            rec.overage_lock = h.overage_lock
-
         if any(tok in h.role_summary for tok in UNFILLED_ROLE_PLACEHOLDERS):
             continue
 
-        prior_drift, clean_role = strip_sig_drift_prefix(h.role_summary)
+        prior_drift, prose_only, expected_ovrd, ovrd_tags, has_valid_ovrd = _verify_file_role_ovrd(
+            h.role_summary
+        )
+        if ovrd_tags:
+            if has_valid_ovrd:
+                bare_role = f"{prose_only} [#ovrd:{expected_ovrd}]"
+            else:
+                bad_tag = next((t for t in ovrd_tags if t != expected_ovrd), ovrd_tags[0])
+                bare_role = prose_only
+                if advisories is not None:
+                    advisories.append(
+                        f"[WARN: INVALID_OVRD_STRIPPED] '{rec.rel_path}' had invalid/stale [#ovrd:{bad_tag}]; lock stripped."
+                    )
+        else:
+            bare_role = prose_only
+
+        if advisories is not None and not has_valid_ovrd:
+            role_bytes = utf8_byte_len(prose_only)
+            if role_bytes > rec.b_hard:
+                advisories.append(
+                    f"[WARN: BUDGET_OVERAGE] '{rec.rel_path}' role summary is {role_bytes} B > {rec.b_hard} B ceiling (target <={rec.b_target} B)."
+                )
 
         if ack_targets and rec.rel_path in ack_targets:
-            rec.role_summary = clean_role
+            rec.role_summary = bare_role
             continue
 
         s0 = h.struct_sig.lower()
@@ -1920,16 +2311,16 @@ def merge_harvested_rows_and_hydrate_symbols(
         if prior_drift is not None:
             orig_s0, _prev_s1 = prior_drift
             if s1 == orig_s0:
-                rec.role_summary = clean_role
+                rec.role_summary = bare_role
             else:
-                rec.role_summary = f"[SIG_DRIFT: {orig_s0}->{s1}] {clean_role}"
+                rec.role_summary = f"[SIG_DRIFT: {orig_s0}->{s1}] {bare_role}"
         else:
             if s0 == s1 or s0 == "000000":
-                rec.role_summary = clean_role
+                rec.role_summary = bare_role
             else:
-                rec.role_summary = f"[SIG_DRIFT: {s0}->{s1}] {clean_role}"
+                rec.role_summary = f"[SIG_DRIFT: {s0}->{s1}] {bare_role}"
 
-    if unpopulated_non_py:
+    if unpopulated_non_py and advisories is not None:
         advisories.append(_format_unpopulated_symbols_advisory(unpopulated_non_py))
 
 
@@ -1937,14 +2328,19 @@ def merge_harvested_rows_and_hydrate_symbols(
 
 def render_and_lock_purpose_block(
     tier_id: str,
-    existing_purpose_lines: List[str],
+    existing_purpose_lines: Sequence[Union[str, Tuple[int, str]]],
     default_runtime_str: str,
     scope_label: str,
+    advisories: Optional[List[str]] = None,
+    shard_rel_posix: str = "TOKENME.txt",
 ) -> List[str]:
     spec = STATE_TIERS[tier_id]
     out: List[str] = ["# === [PURPOSE] ==="]
 
-    if not existing_purpose_lines or any("[BOOTSTRAP_REQUIRED" in l for l in existing_purpose_lines):
+    if not existing_purpose_lines or any(
+        "[BOOTSTRAP_REQUIRED" in (item[1] if isinstance(item, tuple) else item)
+        for item in existing_purpose_lines
+    ):
         out.append(
             f"# [BOOTSTRAP_REQUIRED: POPULATE_PURPOSE | SCOPE={scope_label} | MAX_BYTES={spec.purpose_max_bytes} | "
             "Write 3 lines: SYSTEM:, BOUNDARY:, RUNTIME: then run `python tokenme-sync.py` to lock [#sig] and self-consume this prompt]"
@@ -1955,17 +2351,26 @@ def render_and_lock_purpose_block(
         out.append("")
         return out
 
-    cleaned: List[str] = []
-    for l in existing_purpose_lines[:3]:
-        cleaned.append(re.sub(r"\s*\[#sig:[0-9a-fA-F]{6}\]\s*$", "", l).strip())
-    joined = "\n".join(cleaned)
+    cleaned, joined, byte_len, expected_ovrd, ovrd_entries, has_valid_ovrd = _extract_purpose_state(
+        existing_purpose_lines
+    )
     sig = short_sig_hex(joined)
-    byte_len = utf8_byte_len(joined)
-    if byte_len > spec.purpose_max_bytes:
-        out.append(f"# [BUDGET_EXCEEDED: PURPOSE block is {byte_len} B > {spec.purpose_max_bytes} B ceiling. Condense prose.]")
+    if ovrd_entries and not has_valid_ovrd:
+        bad_tag = next((t for _, t in ovrd_entries if t != expected_ovrd), ovrd_entries[0][1])
+        if advisories is not None:
+            advisories.append(
+                f"[WARN: INVALID_OVRD_STRIPPED] {shard_rel_posix}:[PURPOSE] had invalid/stale [#ovrd:{bad_tag}]; lock stripped."
+            )
+    if byte_len > spec.purpose_max_bytes and not has_valid_ovrd and advisories is not None:
+        advisories.append(
+            f"[WARN: BUDGET_OVERAGE] {shard_rel_posix}:[PURPOSE] is {byte_len} B > {spec.purpose_max_bytes} B ceiling."
+        )
     for idx, l in enumerate(cleaned):
         if idx == len(cleaned) - 1:
-            out.append(f"{l} [#sig:{sig}]")
+            if has_valid_ovrd:
+                out.append(f"{l} [#sig:{sig}] [#ovrd:{expected_ovrd}]")
+            else:
+                out.append(f"{l} [#sig:{sig}]")
         else:
             out.append(l)
     out.append("")
@@ -1974,15 +2379,22 @@ def render_and_lock_purpose_block(
 
 def validate_and_lock_topology_block(
     tier_id: str,
-    existing_topology_lines: List[str],
+    existing_topology_lines: Sequence[Union[str, Tuple[int, str]]],
     workspace_sig_map: Dict[str, Dict[str, str]],
     scope_label: str,
+    advisories: Optional[List[str]] = None,
+    shard_rel_posix: str = "TOKENME.txt",
 ) -> List[str]:
     spec = STATE_TIERS[tier_id]
     out: List[str] = ["# === [TOPOLOGY] ==="]
 
-    raw_edges = [l for l in existing_topology_lines if not l.startswith("#")]
-    if not raw_edges:
+    raw_edge_entries, ovrd_entries = _parse_topology_block_lines(existing_topology_lines)
+
+    if not raw_edge_entries:
+        if ovrd_entries and advisories is not None:
+            advisories.append(
+                f"[WARN: INVALID_OVRD_STRIPPED] {shard_rel_posix}:[TOPOLOGY] had invalid/stale [#ovrd:{ovrd_entries[0][1]}]; lock stripped."
+            )
         out.append(
             f"# [BOOTSTRAP_REQUIRED: POPULATE_TOPOLOGY | SCOPE={scope_label} | "
             f"TARGET_EDGES={spec.topology_min_edges}..{spec.topology_max_edges} | MAX_BYTES={spec.topology_max_bytes} | "
@@ -1992,11 +2404,12 @@ def validate_and_lock_topology_block(
         return out
 
     valid_rendered: List[str] = []
-    for line in raw_edges:
-        m = RE_TOPOLOGY_EDGE.match(line.strip())
+    bare_edges: List[str] = []
+    for _, line in raw_edge_entries:
+        m = RE_TOPOLOGY_EDGE.match(line)
         if not m:
-            out.append(f"# [STALE_EDGE: Malformed topology edge syntax: {line.strip()}]")
-            out.append(line.strip())
+            out.append(f"# [STALE_EDGE: Malformed topology edge syntax: {line}]")
+            out.append(line)
             continue
 
         src_f, src_s = m.group("src_file"), m.group("src_sym")
@@ -2014,26 +2427,42 @@ def validate_and_lock_topology_block(
         if src_sig is None or dst_sig is None:
             missing = f"{src_f}::{src_s}" if src_sig is None else f"{dst_f}::{dst_s}"
             out.append(f"# [STALE_EDGE: Anchor '{missing}' missing from workspace AST/structure. Update or remove edge.]")
-            out.append(line.strip())
+            out.append(line)
             continue
 
+        bare_edge = f"{src_f}::{src_s} -> {dst_f}::{dst_s} : {mech}"
+        bare_edges.append(bare_edge)
         live_edge_sig = short_sig_hex(f"{src_f}::{src_s}={src_sig}->{dst_f}::{dst_s}={dst_sig}")
         if old_sig and old_sig.lower() != live_edge_sig.lower():
             out.append(
                 f"# [SIG_DRIFT: Structural signature shifted ({old_sig} -> {live_edge_sig}). "
                 "Verify edge accuracy, then run `--ack` or delete [#sig:old] to re-lock.]"
             )
-            valid_rendered.append(f"{src_f}::{src_s} -> {dst_f}::{dst_s} : {mech} [#sig:{old_sig}]")
+            valid_rendered.append(f"{bare_edge} [#sig:{old_sig}]")
         else:
-            valid_rendered.append(f"{src_f}::{src_s} -> {dst_f}::{dst_s} : {mech} [#sig:{live_edge_sig}]")
+            valid_rendered.append(f"{bare_edge} [#sig:{live_edge_sig}]")
 
-    total_bytes = utf8_byte_len("\n".join(valid_rendered))
-    if len(valid_rendered) > spec.topology_max_edges or total_bytes > spec.topology_max_bytes:
-        out.append(
-            f"# [BUDGET_EXCEEDED: TOPOLOGY has {len(valid_rendered)} edges ({total_bytes} B); "
-            f"ceiling is {spec.topology_max_edges} edges ({spec.topology_max_bytes} B).]"
+    _, total_bytes, expected_ovrd, has_valid_ovrd = _extract_topology_ovrd_state(
+        bare_edges, ovrd_entries
+    )
+    if ovrd_entries and not has_valid_ovrd and advisories is not None:
+        bad_tag = next((t for _, t in ovrd_entries if t != expected_ovrd), ovrd_entries[0][1])
+        advisories.append(
+            f"[WARN: INVALID_OVRD_STRIPPED] {shard_rel_posix}:[TOPOLOGY] had invalid/stale [#ovrd:{bad_tag}]; lock stripped."
         )
+
     out.extend(valid_rendered)
+    if has_valid_ovrd:
+        out.append(f"# [#ovrd:{expected_ovrd}]")
+    if (
+        (len(valid_rendered) > spec.topology_max_edges or total_bytes > spec.topology_max_bytes)
+        and not has_valid_ovrd
+        and advisories is not None
+    ):
+        advisories.append(
+            f"[WARN: BUDGET_OVERAGE] {shard_rel_posix}:[TOPOLOGY] has {len(valid_rendered)} edges ({total_bytes} B); "
+            f"ceiling is {spec.topology_max_edges} edges ({spec.topology_max_bytes} B)."
+        )
     out.append("")
     return out
 
@@ -2079,21 +2508,13 @@ def _render_file_table_row(rec: FileRecord) -> str:
     else:
         span_tag = f"[L1-L{rec.line_count}]"
 
-    role_clean = rec.role_summary.replace("|", ";").strip()
-    drift_pair, bare_role = strip_sig_drift_prefix(role_clean)
-    role_bytes = utf8_byte_len(bare_role)
-    if role_bytes > rec.b_hard and not bare_role.startswith("[BUDGET_EXCEEDED"):
-        bare_role = f"[BUDGET_EXCEEDED: {role_bytes}B > {rec.b_hard}B] {bare_role}"
+    drift_pair, bare_role = _strip_role_prefixes(rec.role_summary, sanitize_pipes=True)
     if drift_pair is not None:
         role_clean = f"[SIG_DRIFT: {drift_pair[0]}->{drift_pair[1]}] {bare_role}"
     else:
         role_clean = bare_role
 
-    hash_cell = (
-        f"{rec.content_hash}:{rec.struct_sig}:{rec.overage_lock}"
-        if rec.overage_lock
-        else f"{rec.content_hash}:{rec.struct_sig}"
-    )
+    hash_cell = f"{rec.content_hash}:{rec.struct_sig}"
     ast_clean = sanitize_table_code_cell(rec.ast_signature_str)
     return (
         f"| `{rec.rel_path}` `{span_tag}` | `{rec.archetype}` (<={rec.b_hard} B) | "
@@ -2165,7 +2586,7 @@ def evaluate_subdir_shard_trigger(
 
     if n_opaque >= OPAQUE_SHARD_COUNT_THRESHOLD:
         return True, f"OPAQUE_DENSITY({n_opaque}){overflow_suffix}"
-    if total_syms > SHARD_TRIGGER_SYMBOLS and est_tok >= min_viable_tok:
+    if total_syms > SHARD_TRIGGER_SYMBOLS:
         return True, f"SYMBOL_COUNT({total_syms}){overflow_suffix}"
     if est_tok > parent_split_ceiling and est_tok >= min_viable_tok:
         return True, f"HOP_BUDGET_SPLIT({est_tok}t){overflow_suffix}"
@@ -2183,6 +2604,7 @@ def build_documents(
     root_len: int = DEFAULT_ROOT_HASH_LEN,
     force_single: bool = False,
     compact_mode: bool = False,
+    advisories: Optional[List[str]] = None,
 ) -> Dict[Path, str]:
     runtime_str = ", ".join(runtimes) if runtimes else "Python >= 3.9 (Standard Library Only)"
     outputs: Dict[Path, str] = {}
@@ -2221,7 +2643,7 @@ def build_documents(
             unsharded_row_bytes += sub_row_bytes
             continue
 
-        slug = re.sub(r"[^a-zA-Z0-9_-]", "-", sub_name.lower())
+        slug = _RE_SUBSYSTEM_SLUG.sub("-", sub_name.lower())
         rel_shard_posix = f"{sub_name}/TOKENME.{slug}.txt"
         visited_child_shards.add(rel_shard_posix)
         prev_shard_state = harvested_shards.get(rel_shard_posix)
@@ -2267,7 +2689,7 @@ def build_documents(
                     # Coalesce child shard back into root and preserve cross-module topology edges
                     sub_rec_by_path = {r.rel_path: r for r in sub_recs}
                     mutated_paths: Set[str] = set()
-                    for edge_line in prev_shard_state.topology_lines:
+                    for _, edge_line in prev_shard_state.topology_entries:
                         m_e = RE_TOPOLOGY_EDGE.match(edge_line.strip())
                         if m_e:
                             sf, df, ds = m_e.group("src_file"), m_e.group("dst_file"), m_e.group("dst_sym")
@@ -2276,7 +2698,8 @@ def build_documents(
                             else:
                                 target_rec = sub_rec_by_path.get(sf)
                                 if target_rec is not None and f"-> {df}::{ds}" not in target_rec.role_summary:
-                                    target_rec.role_summary = f"{target_rec.role_summary} [Coupling: -> {df}::{ds}]"
+                                    clean_base = RE_OVRD_TAG.sub("", target_rec.role_summary).strip()
+                                    target_rec.role_summary = f"{clean_base} [Coupling: -> {df}::{ds}]"
                                     mutated_paths.add(sf)
                     for m_path in mutated_paths:
                         updated_row = _render_file_table_row(sub_rec_by_path[m_path])
@@ -2300,17 +2723,21 @@ def build_documents(
         shard_lines.extend(
             render_and_lock_purpose_block(
                 "L2_SHARD",
-                prev_shard_state.purpose_lines if prev_shard_state else [],
+                prev_shard_state.purpose_entries if prev_shard_state else (),
                 runtime_str,
                 scope_label=f"{sub_name}/",
+                advisories=advisories,
+                shard_rel_posix=rel_shard_posix,
             )
         )
         shard_lines.extend(
             validate_and_lock_topology_block(
                 "L2_SHARD",
-                prev_shard_state.topology_lines if prev_shard_state else [],
+                prev_shard_state.topology_entries if prev_shard_state else (),
                 workspace_sig_map,
                 scope_label=f"{sub_name}/",
+                advisories=advisories,
+                shard_rel_posix=rel_shard_posix,
             )
         )
         shard_lines.extend(render_files_table_section(sub_recs, row_cache=row_cache))
@@ -2326,7 +2753,7 @@ def build_documents(
     for rel_shard_posix, prev_st in sorted(harvested_shards.items()):
         if rel_shard_posix == "TOKENME.txt" or rel_shard_posix in visited_child_shards:
             continue
-        for edge_line in prev_st.topology_lines:
+        for _, edge_line in prev_st.topology_entries:
             m_e = RE_TOPOLOGY_EDGE.match(edge_line.strip())
             if not m_e:
                 continue
@@ -2339,8 +2766,8 @@ def build_documents(
 
     # Assemble Root TOKENME.txt (d=0)
     unsharded_records.sort(key=lambda r: r.rel_path)
-    root_tier = "L1_ROOT" if mounted_shards else "L1_MONO"
-    combined_root_edges = list(prev_root.topology_lines if prev_root else [])
+    root_tier = _resolve_shard_tier("TOKENME.txt", bool(mounted_shards))
+    combined_root_edges = [ln for _, ln in prev_root.topology_entries] if prev_root else []
     seen_edges = set(combined_root_edges)
     active_edge_count = sum(1 for l in combined_root_edges if not l.startswith("#"))
     max_root_edges = STATE_TIERS[root_tier].topology_max_edges
@@ -2357,9 +2784,11 @@ def build_documents(
     root_lines.extend(
         render_and_lock_purpose_block(
             root_tier,
-            prev_root.purpose_lines if prev_root else [],
+            prev_root.purpose_entries if prev_root else (),
             runtime_str,
             scope_label="root",
+            advisories=advisories,
+            shard_rel_posix="TOKENME.txt",
         )
     )
     root_lines.extend(
@@ -2368,6 +2797,8 @@ def build_documents(
             combined_root_edges,
             workspace_sig_map,
             scope_label="root",
+            advisories=advisories,
+            shard_rel_posix="TOKENME.txt",
         )
     )
 
@@ -2551,73 +2982,87 @@ def run_triage_dispatcher(
     )
     shard_states, all_rows = harvest_existing_shards(root, shard_paths=discovered_shards)
     disk_map: Dict[str, FileRecord] = {r.rel_path: r for r in records}
-    items: List[TriageItem] = []
+    blocking_items: List[TriageItem] = []
+    advisory_items: List[TriageItem] = []
+    budget_advisory_action = (
+        "Optional advisory (non-blocking): Condense prose within byte ceiling if losslessly compressible; otherwise leave intact."
+    )
+    has_child_shards = any(k != "TOKENME.txt" for k in shard_states)
 
-    # 1. Scan existing shards for contiguous [BOOTSTRAP_REQUIRED], [STALE_EDGE], [SIG_DRIFT], [BUDGET_EXCEEDED]
     for rel_shard, st in sorted(shard_states.items()):
-        lines = st.raw_lines
-        if not lines:
-            continue
-
-        idx = 1
-        n_lines = len(lines)
-        while idx <= n_lines:
-            stripped = lines[idx - 1].strip()
-            if stripped.startswith("# [BOOTSTRAP_REQUIRED:"):
-                start_line = idx
-                end_line = idx
-                block_id = "PURPOSE" if "POPULATE_PURPOSE" in stripped else "TOPOLOGY"
-                while end_line + 1 <= n_lines and lines[end_line].strip() and not lines[end_line].strip().startswith("# === ["):
-                    end_line += 1
-                anchor_str = f"Lines {start_line}-{end_line}" if end_line > start_line else f"Line {start_line}"
-                items.append(
-                    TriageItem(
-                        item_type="UNFILLED_BOOTSTRAP",
-                        target_shard=rel_shard,
-                        line_anchor=anchor_str,
-                        block_id=block_id,
-                        current_text=stripped,
-                        recommended_action=f"Populate {block_id} block at {anchor_str} in {rel_shard} and run `python tokenme-sync.py`.",
-                    )
+        for start_line, end_line, block_id, header_text in st.bootstrap_blocks:
+            anchor_str = f"Lines {start_line}-{end_line}" if end_line > start_line else f"Line {start_line}"
+            blocking_items.append(
+                TriageItem(
+                    item_type="UNFILLED_BOOTSTRAP",
+                    target_shard=rel_shard,
+                    line_anchor=anchor_str,
+                    block_id=block_id,
+                    current_text=header_text,
+                    recommended_action=f"Populate {block_id} block at {anchor_str} in {rel_shard} and run `python tokenme-sync.py`.",
                 )
-                idx = end_line + 1
+            )
+
+        for ln_no, alert_text in st.directive_alerts:
+            blocking_items.append(
+                TriageItem(
+                    item_type="TOPOLOGY_OR_BUDGET_ALERT",
+                    target_shard=rel_shard,
+                    line_anchor=f"Line {ln_no}",
+                    block_id="HEADER_DIRECTIVE",
+                    current_text=alert_text,
+                    recommended_action=f"Resolve directive at Line {ln_no} in {rel_shard} and run `python tokenme-sync.py`.",
+                )
+            )
+
+        legacy_budget_sections: Set[str] = set()
+        for ln_no, sec_name, budget_text in st.legacy_budget_lines:
+            if sec_name:
+                legacy_budget_sections.add(sec_name)
+            advisory_items.append(
+                TriageItem(
+                    item_type="BUDGET_OVERAGE (ADVISORY)",
+                    target_shard=rel_shard,
+                    line_anchor=f"Line {ln_no}",
+                    block_id=sec_name or "HEADER_DIRECTIVE",
+                    current_text=budget_text,
+                    recommended_action=budget_advisory_action,
+                )
+            )
+
+        tier_spec = STATE_TIERS[_resolve_shard_tier(rel_shard, has_child_shards)]
+        block_findings = _inspect_shard_blocks(st, tier_spec)
+        for block_id, ov_ln_no, tag in block_findings.invalid_ovrds:
+            blocking_items.append(
+                TriageItem(
+                    item_type="INVALID_OVRD_LOCK",
+                    target_shard=rel_shard,
+                    line_anchor=f"Line {ov_ln_no}",
+                    block_id=block_id,
+                    current_text=f"[#ovrd:{tag}]",
+                    recommended_action="Run `python tokenme-sync.py --sync` to strip invalid [#ovrd] lock.",
+                )
+            )
+        for block_id, anchor_str, detail in block_findings.budget_overages:
+            if block_id in legacy_budget_sections:
                 continue
-
-            if stripped.startswith("# [STALE_EDGE:") or stripped.startswith("# [SIG_DRIFT:") or stripped.startswith("# [BUDGET_EXCEEDED:"):
-                items.append(
-                    TriageItem(
-                        item_type="TOPOLOGY_OR_BUDGET_ALERT",
-                        target_shard=rel_shard,
-                        line_anchor=f"Line {idx}",
-                        block_id="HEADER_DIRECTIVE",
-                        current_text=stripped,
-                        recommended_action=f"Resolve directive at Line {idx} in {rel_shard} and run `python tokenme-sync.py`.",
-                    )
+            advisory_items.append(
+                TriageItem(
+                    item_type="BUDGET_OVERAGE (ADVISORY)",
+                    target_shard=rel_shard,
+                    line_anchor=anchor_str,
+                    block_id=block_id,
+                    current_text=f"{block_id} {detail}",
+                    recommended_action=budget_advisory_action,
                 )
-            idx += 1
+            )
 
     # 2. Check tracked rows vs. live disk state
-    sorted_rows = sorted(all_rows.items())
-    stale_targets: List[Tuple[str, str, int]] = []
-    prior_drifts: Dict[str, Optional[Tuple[str, str]]] = {}
-    for rel_path, h_row in sorted_rows:
-        rec = disk_map.get(rel_path)
-        if rec is None or any(tok in h_row.role_summary for tok in UNFILLED_ROLE_PLACEHOLDERS):
-            continue
-        prior_drift, _ = strip_sig_drift_prefix(h_row.role_summary)
-        has_live_drift = h_row.content_hash != rec.content_hash and (
-            h_row.struct_sig.lower() != rec.struct_sig.lower() or strict_bytes
-        )
-        if prior_drift is not None or has_live_drift:
-            prior_drifts[rel_path] = prior_drift
-            stale_targets.append((rel_path, h_row.shard_rel_posix, rec.line_count))
-
-    git_metrics_map = _resolve_batched_git_diff_metrics(root, stale_targets)
-
-    for rel_path, h_row in sorted_rows:
+    stale_rows: List[Tuple[str, HarvestedRow, FileRecord, Optional[Tuple[str, str]]]] = []
+    for rel_path, h_row in sorted(all_rows.items()):
         rec = disk_map.get(rel_path)
         if rec is None:
-            items.append(
+            blocking_items.append(
                 TriageItem(
                     item_type="ORPHANED_ENTRY",
                     target_shard=h_row.shard_rel_posix,
@@ -2630,7 +3075,7 @@ def run_triage_dispatcher(
             continue
 
         if any(tok in h_row.role_summary for tok in UNFILLED_ROLE_PLACEHOLDERS):
-            items.append(
+            blocking_items.append(
                 TriageItem(
                     item_type="UNFILLED_BOOTSTRAP",
                     target_shard=h_row.shard_rel_posix,
@@ -2642,8 +3087,47 @@ def run_triage_dispatcher(
             )
             continue
 
-        if rel_path in prior_drifts:
-            prior_drift = prior_drifts[rel_path]
+        prior_drift, prose_only, expected_ovrd, row_ovrds, has_valid_ovrd = _verify_file_role_ovrd(
+            h_row.role_summary
+        )
+        has_live_drift = h_row.content_hash != rec.content_hash and (
+            h_row.struct_sig.lower() != rec.struct_sig.lower() or strict_bytes
+        )
+        if prior_drift is not None or has_live_drift:
+            stale_rows.append((rel_path, h_row, rec, prior_drift))
+
+        if row_ovrds and not has_valid_ovrd:
+            bad_tag = next((t for t in row_ovrds if t != expected_ovrd), row_ovrds[0])
+            blocking_items.append(
+                TriageItem(
+                    item_type="INVALID_OVRD_LOCK",
+                    target_shard=h_row.shard_rel_posix,
+                    line_anchor=f"Line {h_row.line_number}",
+                    tracked_file=rel_path,
+                    current_row=h_row.raw_row,
+                    current_text=f"[#ovrd:{bad_tag}]",
+                    recommended_action="Run `python tokenme-sync.py --sync` to strip invalid [#ovrd] lock.",
+                )
+            )
+        role_bytes = utf8_byte_len(prose_only)
+        if not has_valid_ovrd and role_bytes > rec.b_hard:
+            advisory_items.append(
+                TriageItem(
+                    item_type="BUDGET_OVERAGE (ADVISORY)",
+                    target_shard=h_row.shard_rel_posix,
+                    line_anchor=f"Line {h_row.line_number}",
+                    tracked_file=rel_path,
+                    current_row=h_row.raw_row,
+                    current_text=f"Role summary is {role_bytes} B > {rec.b_hard} B ceiling (target <={rec.b_target} B).",
+                    recommended_action=budget_advisory_action,
+                )
+            )
+
+    if stale_rows:
+        git_metrics_map = _resolve_batched_git_diff_metrics(
+            root, [(rp, hr.shard_rel_posix, rc.line_count) for rp, hr, rc, _ in stale_rows]
+        )
+        for rel_path, h_row, rec, prior_drift in stale_rows:
             added, deleted, ratio, git_cmd = git_metrics_map.get(rel_path, (None, None, None, None))
             if prior_drift is not None:
                 orig_s0, _prev_s1 = prior_drift
@@ -2654,7 +3138,7 @@ def run_triage_dispatcher(
             else:
                 delta_str = f"{h_row.content_hash}:{h_row.struct_sig} (manifest) -> {rec.content_hash}:{rec.struct_sig} (disk)"
             if ratio is not None and ratio <= DIFF_EFFICIENCY_GATE and git_cmd:
-                items.append(
+                blocking_items.append(
                     TriageItem(
                         item_type="STALE_HASH (MINOR_DELTA)",
                         target_shard=h_row.shard_rel_posix,
@@ -2677,7 +3161,7 @@ def run_triage_dispatcher(
                     if added is not None
                     else f"File Total: {rec.line_count} lines | Ratio: {ratio_str}"
                 )
-                items.append(
+                blocking_items.append(
                     TriageItem(
                         item_type="STALE_HASH (MAJOR_DELTA)",
                         target_shard=h_row.shard_rel_posix,
@@ -2693,10 +3177,10 @@ def run_triage_dispatcher(
     # 3. Check for untracked files on disk & route to owning subsystem shard if present (ADR-015 Sec 2.2)
     for rel_path, rec in sorted(disk_map.items()):
         if rel_path not in all_rows:
-            slug = re.sub(r"[^a-zA-Z0-9_-]", "-", rec.subsystem.lower())
+            slug = _RE_SUBSYSTEM_SLUG.sub("-", rec.subsystem.lower())
             candidate_shard = f"{rec.subsystem}/TOKENME.{slug}.txt"
             owning_shard = candidate_shard if candidate_shard in shard_states else "TOKENME.txt"
-            items.append(
+            blocking_items.append(
                 TriageItem(
                     item_type="UNTRACKED_ARTIFACT",
                     target_shard=owning_shard,
@@ -2711,12 +3195,20 @@ def run_triage_dispatcher(
                 )
             )
 
-    if not items:
+    all_items = blocking_items + advisory_items
+    if not blocking_items and not advisory_items:
         print("=== TOKENME MAINTENANCE QUEUE (STATE: CLEAN | ITEMS: 0) ===")
-        return items, 0
+        return all_items, 0
 
-    print(f"=== TOKENME MAINTENANCE QUEUE (STATE: DIRTY | ITEMS: {len(items)}) ===\n")
-    for idx, it in enumerate(items, start=1):
+    if not blocking_items:
+        print(f"=== TOKENME MAINTENANCE QUEUE (STATE: CLEAN | ADVISORIES: {len(advisory_items)}) ===\n")
+    elif not advisory_items:
+        print(f"=== TOKENME MAINTENANCE QUEUE (STATE: DIRTY | ITEMS: {len(blocking_items)}) ===\n")
+    else:
+        print(
+            f"=== TOKENME MAINTENANCE QUEUE (STATE: DIRTY | ITEMS: {len(blocking_items)} | ADVISORIES: {len(advisory_items)}) ===\n"
+        )
+    for idx, it in enumerate(all_items, start=1):
         print(f"[{idx}] TYPE: {it.item_type}")
         print(f"    TARGET_SHARD:       {it.target_shard}")
         print(f"    LINE_ANCHOR:        {it.line_anchor}")
@@ -2737,7 +3229,7 @@ def run_triage_dispatcher(
         if it.git_diff_cmd:
             print(f"    GIT_DIFF_CMD:       {it.git_diff_cmd}")
         print(f"    RECOMMENDED_ACTION: {it.recommended_action}\n")
-    return items, 0
+    return all_items, 0
 
 
 def run_atomic_ack(
@@ -2755,15 +3247,10 @@ def run_atomic_ack(
     """
     normalized_targets: List[str] = []
     for raw_f in ack_files:
-        norm_p = Path(raw_f)
-        if norm_p.is_absolute():
-            try:
-                rel_s = norm_p.resolve().relative_to(root).as_posix()
-            except ValueError:
-                print(f"[ERROR] File outside repository root: {raw_f}", file=sys.stderr)
-                return 2
-        else:
-            rel_s = raw_f.replace("\\", "/").lstrip("./")
+        rel_s = _normalize_repo_rel_path(root, raw_f)
+        if rel_s is None:
+            print(f"[ERROR] File outside repository root: {raw_f}", file=sys.stderr)
+            return 2
         normalized_targets.append(rel_s)
 
     for target in normalized_targets:
@@ -2813,9 +3300,13 @@ def run_atomic_ack(
     )
 
     for st in shard_states.values():
-        cleaned_edges: List[str] = []
-        for edge_line in st.topology_lines:
-            m = RE_TOPOLOGY_EDGE.match(edge_line.strip())
+        cleaned_edges: List[Tuple[int, str]] = []
+        for ln_no, edge_line in st.topology_entries:
+            stripped_edge = edge_line.strip()
+            if RE_TOPOLOGY_OVRD_LINE.match(stripped_edge):
+                cleaned_edges.append((ln_no, stripped_edge))
+                continue
+            m = RE_TOPOLOGY_EDGE.match(stripped_edge)
             if not m:
                 continue
             sf, ss = m.group("src_file"), m.group("src_sym")
@@ -2827,9 +3318,9 @@ def run_atomic_ack(
                         file=sys.stderr,
                     )
                     return 2
-                edge_line = re.sub(r"\s*\[#sig:[0-9a-fA-F]{6}\]\s*$", "", edge_line)
-            cleaned_edges.append(edge_line)
-        st.topology_lines = cleaned_edges
+                stripped_edge = RE_SIG_TAG.sub("", stripped_edge).strip()
+            cleaned_edges.append((ln_no, stripped_edge))
+        st.topology_entries = cleaned_edges
 
     for rec in records:
         if rec.opaque_info and rec.opaque_info.is_l4_demoted:
@@ -2844,7 +3335,10 @@ def run_atomic_ack(
         harvested_shards=shard_states,
         workspace_sig_map=workspace_sig_map,
         root_len=root_len,
+        advisories=advisories,
     )
+    for adv in dict.fromkeys(advisories):
+        print(adv, file=sys.stderr)
     atomic_commit_outputs(
         root,
         outputs,
@@ -2855,16 +3349,304 @@ def run_atomic_ack(
     return 0
 
 
+def _is_interactive_tty() -> bool:
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        print(
+            "[OVERRIDE REJECTED] Exit 2: `--override-budget` requires an interactive human TTY session.",
+            file=sys.stderr,
+        )
+        return False
+    return True
+
+
+def _confirm_interactive_tty_override(
+    target_label: str, metrics_desc: str, expected_sig: str
+) -> bool:
+    if not _is_interactive_tty():
+        return False
+    challenge = "".join(secrets.choice(_CHALLENGE_ALPHABET) for _ in range(4))
+    tty_dev = "CONIN$" if os.name == "nt" else "/dev/tty"
+    prompt = (
+        f"[BUDGET OVERRIDE] Target: {target_label} ({metrics_desc})\n"
+        f"Enter 4-character challenge code [{challenge}] to stamp [#ovrd:{expected_sig}]: "
+    )
+    try:
+        with open(tty_dev, "r", encoding="utf-8") as tty_in:
+            sys.stdout.write(prompt)
+            sys.stdout.flush()
+            resp = tty_in.readline().strip()
+    except OSError as exc:
+        print(
+            f"[OVERRIDE REJECTED] Exit 2: Unable to open controlling terminal ({tty_dev}): {exc}",
+            file=sys.stderr,
+        )
+        return False
+    if resp != challenge:
+        print("[OVERRIDE ABORTED] Exit 2: Challenge code mismatch.", file=sys.stderr)
+        return False
+    return True
+
+
+_DEFAULT_CONFIRM_INTERACTIVE_TTY_OVERRIDE = _confirm_interactive_tty_override
+
+
+def _parse_override_target(
+    root: Path, target_spec: str
+) -> Tuple[Optional[Tuple[str, str, str]], Optional[str]]:
+    spec_clean = target_spec.strip()
+    for block in ("PURPOSE", "TOPOLOGY"):
+        if spec_clean == block:
+            return (block, "TOKENME.txt", ""), None
+        suffix = f":{block}"
+        if spec_clean.endswith(suffix):
+            raw_shard = spec_clean[: -len(suffix)]
+            shard_rel = _normalize_repo_rel_path(root, raw_shard) if raw_shard else "TOKENME.txt"
+            if shard_rel is None:
+                return None, f"[OVERRIDE REJECTED] Exit 2: Shard outside repository root: {target_spec}"
+            return (block, shard_rel or "TOKENME.txt", ""), None
+    file_rel = _normalize_repo_rel_path(root, spec_clean)
+    if file_rel is None:
+        return None, f"[OVERRIDE REJECTED] Exit 2: File outside repository root: {target_spec}"
+    return ("FILE", "TOKENME.txt", file_rel), None
+
+
+def _prepare_purpose_override(
+    shard_rel: str,
+    shard_states: Dict[str, HarvestedShardState],
+    has_child_shards: bool,
+) -> Tuple[Optional[Tuple[str, str, str, Callable[[], None]]], Optional[str]]:
+    st = shard_states.get(shard_rel)
+    if st is None:
+        return None, f"[OVERRIDE REJECTED] Exit 2: Shard `{shard_rel}` not found."
+    if not st.purpose_entries or any("[BOOTSTRAP_REQUIRED" in ln for _, ln in st.purpose_entries):
+        return (
+            None,
+            f"[OVERRIDE REJECTED] Exit 2: `{shard_rel}:[PURPOSE]` is unpopulated (`[BOOTSTRAP_REQUIRED]`).",
+        )
+    cleaned, _, byte_len, expected_sig, _, _ = _extract_purpose_state(
+        st.purpose_entries,
+        compute_expected_always=True,
+    )
+    tier_spec = STATE_TIERS[_resolve_shard_tier(shard_rel, has_child_shards)]
+    target_label = f"{shard_rel}:[PURPOSE]"
+    metrics_desc = f"{byte_len} B / {tier_spec.purpose_max_bytes} B ceiling"
+
+    def _apply() -> None:
+        stamped_purpose = list(cleaned)
+        stamped_purpose[-1] = f"{stamped_purpose[-1]} [#ovrd:{expected_sig}]"
+        st.purpose_entries = [(idx + 1, ln) for idx, ln in enumerate(stamped_purpose)]
+
+    return (target_label, metrics_desc, expected_sig, _apply), None
+
+
+def _prepare_topology_override(
+    shard_rel: str,
+    shard_states: Dict[str, HarvestedShardState],
+    workspace_sig_map: Dict[str, Dict[str, str]],
+    has_child_shards: bool,
+) -> Tuple[Optional[Tuple[str, str, str, Callable[[], None]]], Optional[str]]:
+    st = shard_states.get(shard_rel)
+    if st is None:
+        return None, f"[OVERRIDE REJECTED] Exit 2: Shard `{shard_rel}` not found."
+    if any(ln.strip().startswith("# [STALE_EDGE:") for _, ln in st.topology_entries):
+        return (
+            None,
+            f"[OVERRIDE REJECTED] Exit 2: `{shard_rel}:[TOPOLOGY]` contains `[STALE_EDGE]`; fix topology first.",
+        )
+    raw_edge_entries, _ = _parse_topology_block_lines(st.topology_entries)
+    if not raw_edge_entries:
+        return (
+            None,
+            f"[OVERRIDE REJECTED] Exit 2: `{shard_rel}:[TOPOLOGY]` is unpopulated (`[BOOTSTRAP_REQUIRED]`).",
+        )
+    bare_edges: List[str] = []
+    cleaned_edges: List[Tuple[int, str]] = []
+    for ln_no, edge_line in raw_edge_entries:
+        m = RE_TOPOLOGY_EDGE.match(edge_line)
+        if not m:
+            return (
+                None,
+                f"[OVERRIDE REJECTED] Exit 2: `{shard_rel}:[TOPOLOGY]` contains malformed edge syntax (`[STALE_EDGE]`).",
+            )
+        sf, ss = m.group("src_file"), m.group("src_sym")
+        df, ds = m.group("dst_file"), m.group("dst_sym")
+        mech = m.group("mech").strip()
+        if not (_anchor_exists(sf, ss, workspace_sig_map) and _anchor_exists(df, ds, workspace_sig_map)):
+            return (
+                None,
+                f"[OVERRIDE REJECTED] Exit 2: `{shard_rel}:[TOPOLOGY]` edge `{sf}::{ss} -> {df}::{ds}` references a missing anchor (`[STALE_EDGE]`).",
+            )
+        bare_edges.append(f"{sf}::{ss} -> {df}::{ds} : {mech}")
+        cleaned_edges.append((ln_no, edge_line))
+    _, total_bytes, expected_sig, _ = _extract_topology_ovrd_state(
+        bare_edges, [], compute_expected_always=True
+    )
+    tier_spec = STATE_TIERS[_resolve_shard_tier(shard_rel, has_child_shards)]
+    target_label = f"{shard_rel}:[TOPOLOGY]"
+    metrics_desc = (
+        f"{len(bare_edges)} edges ({total_bytes} B) / "
+        f"{tier_spec.topology_max_edges} edges ({tier_spec.topology_max_bytes} B) ceiling"
+    )
+
+    def _apply() -> None:
+        st.topology_entries = cleaned_edges + [(0, f"# [#ovrd:{expected_sig}]")]
+
+    return (target_label, metrics_desc, expected_sig, _apply), None
+
+
+def _prepare_file_override(
+    file_rel: str,
+    records: List[FileRecord],
+    all_rows: Dict[str, HarvestedRow],
+) -> Tuple[Optional[Tuple[str, str, str, Callable[[], None]]], Optional[str]]:
+    row = all_rows.get(file_rel)
+    rec = next((r for r in records if r.rel_path == file_rel), None)
+    if row is None or rec is None:
+        return (
+            None,
+            f"[OVERRIDE REJECTED] Exit 2: Untracked artifact `{file_rel}`; run `python tokenme-sync.py` first.",
+        )
+    if any(tok in row.role_summary for tok in UNFILLED_ROLE_PLACEHOLDERS):
+        return (
+            None,
+            f"[OVERRIDE REJECTED] Exit 2: Cannot override unfilled `[BOOTSTRAP_REQUIRED]` entry for `{file_rel}`.",
+        )
+    drift_pair, prose_only, expected_sig, _, _ = _verify_file_role_ovrd(
+        rec.role_summary, compute_expected_always=True
+    )
+    role_bytes = utf8_byte_len(prose_only)
+    target_label = rec.rel_path
+    metrics_desc = f"{role_bytes} B / {rec.b_hard} B ceiling (target <={rec.b_target} B)"
+
+    def _apply() -> None:
+        stamped_role = f"{prose_only} [#ovrd:{expected_sig}]"
+        if drift_pair is not None:
+            rec.role_summary = f"[SIG_DRIFT: {drift_pair[0]}->{drift_pair[1]}] {stamped_role}"
+        else:
+            rec.role_summary = stamped_role
+
+    return (target_label, metrics_desc, expected_sig, _apply), None
+
+
+def run_interactive_budget_override(
+    root: Path,
+    target_spec: str,
+    max_size_bytes: int,
+    leaf_len: int,
+    root_len: int,
+    custom_adr_dir: Optional[str] = None,
+) -> int:
+    """Verify TTY and CSPRNG challenge, then stamp a content-bound [#ovrd:xxxxxx] lock and cascade STATE_ROOT."""
+    if _confirm_interactive_tty_override is _DEFAULT_CONFIRM_INTERACTIVE_TTY_OVERRIDE:
+        if not _is_interactive_tty():
+            return 2
+
+    root_tokenme = root / "TOKENME.txt"
+    if not root_tokenme.is_file() or root_tokenme.is_symlink():
+        print(
+            "[OVERRIDE REJECTED] Exit 2: Missing root `TOKENME.txt`; run `python tokenme-sync.py --init` first.",
+            file=sys.stderr,
+        )
+        return 2
+
+    parsed_target, parse_err = _parse_override_target(root, target_spec)
+    if parse_err is not None or parsed_target is None:
+        print(parse_err, file=sys.stderr)
+        return 2
+    mode, shard_rel, file_rel = parsed_target
+
+    if mode == "FILE":
+        target_disk_path = root / file_rel
+        if not file_rel or not target_disk_path.is_file() or target_disk_path.is_symlink():
+            print(
+                f"[OVERRIDE REJECTED] Exit 2: Untracked artifact `{file_rel}`; run `python tokenme-sync.py` first.",
+                file=sys.stderr,
+            )
+            return 2
+    else:
+        shard_disk_path = root / shard_rel
+        if not shard_disk_path.is_file() or shard_disk_path.is_symlink():
+            print(
+                f"[OVERRIDE REJECTED] Exit 2: Shard `{shard_rel}` not found.",
+                file=sys.stderr,
+            )
+            return 2
+
+    try:
+        adr_records = discover_adr_records(
+            root, leaf_len=leaf_len, custom_dir=custom_adr_dir, include_sigs=True
+        )
+    except Exception as exc:
+        print(f"[OVERRIDE REJECTED] Exit 2: ADR discovery failed: {exc}", file=sys.stderr)
+        return 2
+
+    discovered_shards: List[Path] = []
+    records, quarantine_log, runtimes, workspace_sig_map = scan_repository(
+        root,
+        max_size_bytes=max_size_bytes,
+        leaf_len=leaf_len,
+        dry_run=True,
+        adr_records=adr_records,
+        discovered_shards=discovered_shards,
+    )
+    shard_states, all_rows = harvest_existing_shards(root, shard_paths=discovered_shards)
+    merge_harvested_rows_and_hydrate_symbols(records, all_rows, workspace_sig_map, None)
+    has_child_shards = any(k != "TOKENME.txt" for k in shard_states)
+
+    if mode == "PURPOSE":
+        prepared, prep_err = _prepare_purpose_override(shard_rel, shard_states, has_child_shards)
+    elif mode == "TOPOLOGY":
+        prepared, prep_err = _prepare_topology_override(
+            shard_rel, shard_states, workspace_sig_map, has_child_shards
+        )
+    else:
+        prepared, prep_err = _prepare_file_override(file_rel, records, all_rows)
+
+    if prep_err is not None or prepared is None:
+        print(prep_err, file=sys.stderr)
+        return 2
+
+    target_label, metrics_desc, expected_sig, apply_override = prepared
+    if not _confirm_interactive_tty_override(target_label, metrics_desc, expected_sig):
+        return 2
+    apply_override()
+
+    post_advisories: List[str] = []
+    outputs = build_documents(
+        root=root,
+        records=records,
+        adr_records=adr_records,
+        quarantine_log=quarantine_log,
+        runtimes=runtimes,
+        harvested_shards=shard_states,
+        workspace_sig_map=workspace_sig_map,
+        root_len=root_len,
+        advisories=post_advisories,
+    )
+    atomic_commit_outputs(
+        root,
+        outputs,
+        clean_stale_shards=True,
+        known_existing_shards=discovered_shards,
+    )
+    for adv in dict.fromkeys(post_advisories):
+        print(adv, file=sys.stderr)
+    print(f"[OK] Stamped [#ovrd:{expected_sig}] on {target_label} and cascaded Merkle STATE_ROOTs.")
+    return 0
+
+
 # --- ADR-008, ADR-014 & ADR-016 HC-06 Integrity Verification (--check) ---
 
 def run_integrity_check(
     root: Path, leaf_len: int, root_len: int, custom_adr_dir: Optional[str] = None
 ) -> Tuple[int, List[str]]:
     """
+    Verify Merkle STATE_ROOTs, ADR/sidecar hashes, [#ovrd] locks, and structural gates in read-only mode.
+
     Returns (exit_code, errors):
-      0 = Clean
+      0 = Clean (unexempted BUDGET_OVERAGE advisories emit to stderr without blocking)
       2 = Merkle drift, child shard STATE_ROOT drift, ADR-014 AGENTS.md comment violation,
-          unfilled [BOOTSTRAP_REQUIRED], [STALE_EDGE], or [BUDGET_EXCEEDED]
+          unfilled [BOOTSTRAP_REQUIRED], [STALE_EDGE], [SIG_DRIFT:], or invalid/forged [#ovrd:xxxxxx]
     """
     errors: List[str] = []
     root_tokenme = root / "TOKENME.txt"
@@ -2918,39 +3700,22 @@ def run_integrity_check(
         errors.append(f"ADR_COUNT mismatch: `TOKENME.txt` records {m_count.group(1)}, disk has {len(adr_records)}.")
 
     root_lines = root_text.splitlines()
-    root_adr_entries: Set[Tuple[str, str]] = set()
-    root_shard_roots: Dict[str, str] = {}
-    root_sec = ""
-    for raw_line in root_lines:
-        stripped = raw_line.strip()
-        if stripped.startswith("# === [ADRS] ==="):
-            root_sec = "ADRS"
-            continue
-        if stripped.startswith("# === [SHARDS] ==="):
-            root_sec = "SHARDS"
-            continue
-        if stripped.startswith("# === ["):
-            root_sec = "OTHER"
-            continue
-        if stripped.startswith("|") and stripped.endswith("|"):
-            cells = [c.strip() for c in stripped[1:-1].split("|")]
-            if not cells or cells[0].startswith(":---"):
-                continue
-            if root_sec == "ADRS" and len(cells) >= 5:
-                root_adr_entries.add((cells[3], cells[4]))
-            elif root_sec == "SHARDS" and len(cells) >= 6:
-                root_shard_roots[cells[1]] = cells[5]
+    root_scan = _scan_shard_lines(
+        "TOKENME.txt", root_lines, collect_root_tables=True, collect_check_gates=True
+    )
 
     for adr in adr_records:
-        if (f"`{adr.leaf_hash}`", f"`{adr.rel_posix}` `[L1-L{adr.line_count}]`") not in root_adr_entries:
+        if (f"`{adr.leaf_hash}`", f"`{adr.rel_posix}` `[L1-L{adr.line_count}]`") not in root_scan.adr_entries:
             errors.append(f"ADR leaf drift or unindexed ADR: `{adr.rel_posix}` (`{adr.leaf_hash}`).")
 
     shard_paths, sidecar_paths = _find_shards_and_sidecars(root, include_sidecars=True)
     unpopulated_non_py: List[str] = []
+    budget_advisories: List[str] = []
+    has_child_shards = bool(root_scan.shard_roots)
     for shard_path in shard_paths:
         rel_sh = shard_path.relative_to(root).as_posix()
         if rel_sh == "TOKENME.txt":
-            shard_lines = root_lines
+            scan = root_scan
         else:
             txt = shard_path.read_text(encoding="utf-8", errors="ignore").replace("\r\n", "\n").strip()
             m_sr = STATE_ROOT_PATTERN.search(txt)
@@ -2964,40 +3729,56 @@ def run_integrity_check(
                 if rec_sr != exp_sr:
                     errors.append(f"Child shard `{rel_sh}` STATE_ROOT mismatch: recorded `{rec_sr}` != computed `{exp_sr}`.")
                 mount_cell = f"`./{rel_sh}`"
-                if mount_cell in root_shard_roots and root_shard_roots[mount_cell] != f"`{rec_sr}`":
+                if mount_cell in root_scan.shard_roots and root_scan.shard_roots[mount_cell] != f"`{rec_sr}`":
                     errors.append(f"Root `# === [SHARDS] ===` table has stale Child `STATE_ROOT` for `{rel_sh}`.")
-            shard_lines = txt.splitlines()
-        section = ""
-        for line_no, raw_line in enumerate(shard_lines, start=1):
-            stripped = raw_line.strip()
-            if stripped.startswith("# === [FILES] ==="):
-                section = "FILES"
+            scan = _scan_shard_lines(rel_sh, txt.splitlines(), collect_check_gates=True)
+
+        for line_no, marker in scan.check_marker_hits:
+            errors.append(
+                f"Validation gate failed in `{rel_sh}` at Line {line_no}: contains `{marker}`."
+            )
+        for line_no in scan.legacy_budget_any_lines:
+            budget_advisories.append(
+                f"[WARN: LEGACY_BUDGET_TAG] `{rel_sh}` Line {line_no} contains legacy [BUDGET_EXCEEDED]; run 'python tokenme-sync.py --sync' to clean in-band tag."
+            )
+        for line_no in scan.sig_drift_lines:
+            errors.append(
+                f"Validation gate failed in `{rel_sh}` at Line {line_no}: unacknowledged `[SIG_DRIFT:]`."
+            )
+
+        for h_row in scan.file_rows:
+            if h_row.ast_signature == "[AGENT_POPULATE_SYMBOLS]":
+                unpopulated_non_py.append(h_row.rel_path)
+            if any(tok in h_row.role_summary for tok in UNFILLED_ROLE_PLACEHOLDERS):
                 continue
-            if stripped.startswith("# === ["):
-                section = "OTHER"
-                continue
-            for marker in (
-                "# [BOOTSTRAP_REQUIRED",
-                "# [STALE_EDGE:",
-                "# [BUDGET_EXCEEDED:",
-                "| [BOOTSTRAP_REQUIRED] |",
-                "| `[BOOTSTRAP_REQUIRED]` |",
-            ):
-                if marker in raw_line:
+            _, prose_only, expected_ovrd, row_ovrds, has_valid_ovrd = _verify_file_role_ovrd(
+                h_row.role_summary
+            )
+            if row_ovrds and not has_valid_ovrd:
+                bad_tags = [t for t in row_ovrds if t != expected_ovrd] or row_ovrds[1:]
+                for tag in bad_tags:
                     errors.append(
-                        f"Validation gate failed in `{rel_sh}` at Line {line_no}: contains `{marker}`."
+                        f"Validation gate failed in `{rel_sh}` at Line {h_row.line_number}: invalid or forged `[#ovrd:{tag}]`."
                     )
-            if "[SIG_DRIFT:" in raw_line:
-                errors.append(
-                    f"Validation gate failed in `{rel_sh}` at Line {line_no}: unacknowledged `[SIG_DRIFT:]`."
+            role_bytes = utf8_byte_len(prose_only)
+            if h_row.b_hard is not None and not has_valid_ovrd and role_bytes > h_row.b_hard:
+                budget_advisories.append(
+                    f"[WARN: BUDGET_OVERAGE] '{h_row.rel_path}' role summary is {role_bytes} B > {h_row.b_hard} B ceiling."
                 )
-            if section == "FILES" and "[AGENT_POPULATE_SYMBOLS]" in stripped:
-                h_row = parse_files_table_row(stripped, rel_sh, line_no)
-                if h_row is not None and h_row.ast_signature == "[AGENT_POPULATE_SYMBOLS]":
-                    unpopulated_non_py.append(h_row.rel_path)
+
+        tier_spec = STATE_TIERS[_resolve_shard_tier(rel_sh, has_child_shards)]
+        block_findings = _inspect_shard_blocks(scan, tier_spec)
+        for _, ov_ln_no, tag in block_findings.invalid_ovrds:
+            errors.append(
+                f"Validation gate failed in `{rel_sh}` at Line {ov_ln_no}: invalid or forged `[#ovrd:{tag}]`."
+            )
+        for block_id, _, detail in block_findings.budget_overages:
+            budget_advisories.append(f"[WARN: BUDGET_OVERAGE] {rel_sh}:[{block_id}] {detail}")
 
     if unpopulated_non_py:
         print(_format_unpopulated_symbols_advisory(unpopulated_non_py), file=sys.stderr)
+    for adv in dict.fromkeys(budget_advisories):
+        print(adv, file=sys.stderr)
 
     # Verify L4 sidecar source hashes if any .l3.txt files exist
     for sp in sidecar_paths:
@@ -3095,6 +3876,7 @@ def main() -> int:
     parser.add_argument("--adr-dir", type=str, default=None, help="Override ADR directory relative to root.")
     parser.add_argument("--max-size-kb", type=int, default=DEFAULT_MAX_FILE_SIZE_KB, help="Max text file size in KiB.")
     parser.add_argument("--dry-run", action="store_true", help="Compute state in memory without writing files.")
+    parser.add_argument("--override-budget", metavar="TARGET", default=None, help=argparse.SUPPRESS)
 
     args = parser.parse_args()
     if args.force_init:
@@ -3116,7 +3898,7 @@ def main() -> int:
             strict_bytes=args.strict_bytes,
             custom_adr_dir=args.adr_dir,
         )
-        if args.check and items:
+        if args.check and any(it.item_type != "BUDGET_OVERAGE (ADVISORY)" for it in items):
             return 2
         return code
 
@@ -3124,6 +3906,16 @@ def main() -> int:
         return run_atomic_ack(
             root_path,
             ack_files=args.ack,
+            max_size_bytes=max_size_bytes,
+            leaf_len=args.leaf_len,
+            root_len=args.root_len,
+            custom_adr_dir=args.adr_dir,
+        )
+
+    if args.override_budget is not None:
+        return run_interactive_budget_override(
+            root_path,
+            target_spec=args.override_budget,
             max_size_bytes=max_size_bytes,
             leaf_len=args.leaf_len,
             root_len=args.root_len,
@@ -3181,8 +3973,6 @@ def main() -> int:
     if not args.init:
         harvested_shards, all_rows = harvest_existing_shards(root_path, shard_paths=discovered_shards)
         merge_harvested_rows_and_hydrate_symbols(records, all_rows, workspace_sig_map, advisories)
-    for adv in advisories:
-        print(adv, file=sys.stderr)
 
     outputs = build_documents(
         root=root_path,
@@ -3195,7 +3985,10 @@ def main() -> int:
         root_len=args.root_len,
         force_single=args.single,
         compact_mode=args.compact,
+        advisories=advisories,
     )
+    for adv in dict.fromkeys(advisories):
+        print(adv, file=sys.stderr)
 
     if not args.dry_run:
         atomic_commit_outputs(

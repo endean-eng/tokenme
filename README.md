@@ -4,8 +4,8 @@
 **Author:** Elijah N. Dean, BSME  
 **Organization:** Dean Innovative Design LLC  
 **Date:** December 2026  
-**Version:** 2.2 (Polyglot Manifest Registry, Governance Archetype & Stateless Drift Locks — Harmonized via `ADR-018`)  
-**Reference Implementation:** `tokenme-sync.py` (v2.2.0), `test_v2-1-1_tokenme-sync.py`, & `tests/test_v2_2_0_tokenme_sync.py`  
+**Version:** 2.2 (Polyglot Manifest Registry, Governance Archetype, Stateless Drift Locks & Non-Blocking Budget Advisories — Harmonized via `ADR-017` & `ADR-018`)  
+**Reference Implementation:** `tokenme-sync.py` (v2.2.1), `tests/test_v2_1_1_tokenme_sync.py`, `tests/test_v2_2_0_tokenme_sync.py`, & `tests/test_v2_2_1_adr017.py`  
 **License:** Creative Commons Attribution 4.0 International (CC-BY 4.0) / MIT Specification  
 **Canonical Repository:** `https://github.com/endean-eng/tokenme`  
 **Web Mirror:** `https://deaninnovativedesign.com`
@@ -16,7 +16,7 @@
 
 As software and hardware engineering transition from single-turn chat completions to autonomous, multi-agent pipelines, repository context management has become a primary failure bottleneck. Existing conventions address human onboarding (`README.md`), external web-scraper indexing (`llms.txt`), and imperative execution rules (`AGENTS.md`). However, no vendor-neutral convention exists for the **passive declarative epistemic state** of an active codebase: its architectural purpose, directed topology edges, cryptographic decision provenance, multimodal asset summaries, and live `[L1-Ln]` symbol coordinate catalog.
 
-When engineering teams force dynamic codebase maps into `AGENTS.md` or `README.md`, system prompts suffer from severe token bloat, parser/formatter corruption, and degraded instruction-following. This specification introduces **`TOKENME.txt` (v2.2)** and its zero-dependency reference compiler, triage dispatcher, and Merkle verifier (**`tokenme-sync.py` v2.2.0**): a fail-closed repository architecture modelled after computer graphics **Mipmap Pyramids (`L0` $\rightarrow$ `L4`)** for high-density machine ingestion across polyglot and headless multi-agent handoffs.
+When engineering teams force dynamic codebase maps into `AGENTS.md` or `README.md`, system prompts suffer from severe token bloat, parser/formatter corruption, and degraded instruction-following. This specification introduces **`TOKENME.txt` (v2.2)** and its zero-dependency reference compiler, triage dispatcher, and Merkle verifier (**`tokenme-sync.py` v2.2.1**): a fail-closed repository architecture modelled after computer graphics **Mipmap Pyramids (`L0` $\rightarrow$ `L4`)** for high-density machine ingestion across polyglot and headless multi-agent handoffs.
 
 > *Nomenclature Note:* Earlier internal iterations of this architecture referred to this artifact as `llms-dev.txt`. The specification was standardized as `TOKENME.txt` (`ADR-001`) to eliminate ambiguity with public web-crawling indices (`llms.txt`) and establish a direct, self-describing counterpart to `README.md`.
 
@@ -79,13 +79,16 @@ Every `TOKENME` v2.2 state file (`TOKENME.txt` and any mounted `<subdir>/TOKENME
    ```
 7. **`# === [QUARANTINE] ===`:** *(Present only if faulted files exist)* Fail-closed isolation ledger for files with binary null bytes, oversize text ($>1\text{ MiB}$), invalid UTF-8, or Python `SyntaxError` (`ADR-006`).
 
-### 4.2 Self-Consuming Bootstrap Prompts, 9-Archetype Matrix (`GOVERNANCE`), & Non-Python Symbol Registry (`ADR-011`, `ADR-018`)
+### 4.2 Self-Consuming Bootstrap Prompts, 9-Archetype Matrix (`GOVERNANCE`), Non-Blocking Budget Advisories (`ADR-017`), & Non-Python Symbol Registry (`ADR-011`, `ADR-018`)
 * **State $T=0 \rightarrow T=1$ Self-Consumption:** On a cold `--init`, `tokenme-sync.py` injects `# [BOOTSTRAP_REQUIRED: ...]` instructions directly above `[PURPOSE]` and `[TOPOLOGY]`, and sets file summaries to `[BOOTSTRAP_REQUIRED]`. Once an agent populates those slots and runs `python tokenme-sync.py --sync`, the script validates byte budgets, stamps `[#sig:xxxxxx]` locks, and automatically deletes the bootstrap prompt comments (`0` permanent prompt tax).
 * **9-Archetype Logarithmic Byte Budgets (`ADR-011`, `ADR-013`, `ADR-016` HC-05, `ADR-018`):** Every tracked file is classified into one of 9 archetypes (`ORCHESTRATOR`, `DOMAIN_CODE`, `DATA_SCHEMA`, `SPEC_DOC`, `GOVERNANCE`, `BUILD_CONFIG`, `TEST_SUITE`, `BARREL_INIT`, `OPAQUE_ASSET`):
   * **`GOVERNANCE` (`T_base=22`, `k_scale=12`, `T_max=75`):** Routes ignore files (`.gitignore`, `.claspignore`, `.dockerignore`, `.npmignore`, `*.ignore` $\rightarrow$ `ignore_rules=<N>`, sequence-ordered rule hash), legal notices (`LICENSE*`, `COPYING*`, `NOTICE*` $\rightarrow$ `license=[...]`, full normalized text hash), and normative rules (`AGENTS.md`, `CLAUDE.md`, `SECURITY.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md` $\rightarrow$ `secs=[...]`, full normalized text hash with zero silent prose auto-ack).
   * **`SPEC_DOC`:** Narrative Markdown/plaintext docs (`README.md`, non-ADR `*.md`, `.txt`, text-readable `.doc*` stubs) retain `ADR-011` skeleton-only `struct_6hex` so typo/prose edits Zero-Touch Auto-Ack.
   * **Compound JSON Templates (`BUILD_CONFIG`):** `*.json`, `*.jsonc`, and `*.json.*` (`*.json.example`, `*.json.template`, `*.json.sample`) parse via `json.loads()` when valid and fail closed to `config_template` when placeholders prevent JSON parsing.
   * Using $k_{\text{safe}} = 2.8\text{ UTF-8 B/tok}$, `tokenme-sync.py` computes logarithmic target budget $B_{\text{target}}$ and $1.25\times$ hard byte ceiling $B_{\text{hard}}$, pruning Python AST signatures across 3 progressive stages (Stage 0: Full $\rightarrow$ Stage 1: Public API $\rightarrow$ Stage 2: Method Folding `ClassName[Nm]`).
+* **Non-Blocking `BUDGET_OVERAGE` Advisories & Cryptographic Overage Locks (`ADR-017`):**
+  * Byte-ceiling and edge-count overruns across `[PURPOSE]`, `[TOPOLOGY]`, and `[FILES]` Column 5 **never** mutate `TOKENME*.txt` with in-band `[BUDGET_EXCEEDED]` tags and **never** fail `--check` (`Exit 0`). Instead, `tokenme-sync.py` strips system tags (`[#sig:xxxxxx]`, `[#ovrd:xxxxxx]`, and `[SIG_DRIFT: s0->s1]`) prior to measuring prose UTF-8 bytes and emits out-of-band `[WARN: BUDGET_OVERAGE]` diagnostics to `stderr` (and `BUDGET_OVERAGE (ADVISORY)` items in `--triage`, reporting `STATE: CLEAN | ADVISORIES: k` when zero blocking issues exist).
+  * To permanently silence a `BUDGET_OVERAGE` advisory on a genuinely high-entropy artifact without introducing a static token susceptible to LLM few-shot imitation, a human maintainer can stamp a content-bound cryptographic lock `[#ovrd:xxxxxx]` ($\text{SHA256}(\texttt{"TOKENME\_OVRD\_V1:"} \Vert \text{Norm}(S))_{[0:6]}$) via the interactive TTY-gated `--override-budget <target>` command. Any forged or prose-invalidated `[#ovrd:xxxxxx]` fails `--check` (`Exit 2`) and is automatically stripped during `--sync` (`[WARN: INVALID_OVRD_STRIPPED]`).
 * **Manifest-Fed Non-Python `Column 4` Symbol Registry (`ADR-006`, `ADR-018`):** For languages without a registered native extractor in `SYMBOL_EXTRACTORS` (`.gs`, `.mjs`, `.ts`, `.ps1`, `.rs`, `.go`, `.yml`), agents may replace `[AGENT_POPULATE_SYMBOLS]` in Column 4 with `syms=[fnA, Class.method]` or `keys=[k1, k2]`. `--sync` preserves valid Column 4 declarations and injects each identifier into `workspace_sig_map[rel_path]` backed by the file's comment-stripped `struct_6hex`. Unreferenced `[AGENT_POPULATE_SYMBOLS]` stubs emit a non-blocking `[ADVISORY: UNPOPULATED_SYMBOLS]` note on `stderr` and pass `--check` with `Exit 0`.
 
 ### 4.3 String-Safe Comment Stripping, Dual-Hash Auto-Ack, & Stateless `[SIG_DRIFT: s0->s1]` Locks (`ADR-016` HC-02, `ADR-018`)
@@ -184,7 +187,7 @@ All text bytes are CRLF-normalized in memory ($\text{replace}(\text{`\textbacksl
 
 ---
 
-## 7. Deterministic Agent Triage (`--triage`), Atomic `--ack`, & CLI Quickstart (`ADR-015`, `ADR-016`, `ADR-018`)
+## 7. Deterministic Agent Triage (`--triage`), Atomic `--ack`, & CLI Quickstart (`ADR-015`..`ADR-018`)
 
 Instead of forcing a maintenance agent to read every `TOKENME` shard to discover stale entries, `tokenme-sync.py` acts as an active, zero-token work-queue dispatcher:
 
@@ -192,7 +195,7 @@ Instead of forcing a maintenance agent to read every `TOKENME` shard to discover
 # 1. Scaffold a cold repository (creates TOKENME.txt and Profile A AGENTS.md if missing)
 python tokenme-sync.py --init
 
-# 2. Emit the deterministic maintenance work queue (0 LLM tokens when STATE: CLEAN)
+# 2. Emit the deterministic maintenance work queue (0 LLM tokens when STATE: CLEAN; non-blocking ADVISORIES shown separately)
 python tokenme-sync.py --triage
 
 # 3. Synchronize coordinates, auto-ack comment edits, lock [#sig:xxxxxx] tags, and flag [SIG_DRIFT]
@@ -204,12 +207,20 @@ python tokenme-sync.py --ack path/to/modified_file.py
 # 5. Coalesce contracted child shards below the 35% hysteresis floor into parent
 python tokenme-sync.py --sync --compact
 
-# 6. Run fast (<2ms) read-only Merkle, shard, [SIG_DRIFT], sidecar, and ADR-014 verification in CI
+# 6. Run fast (<2ms) read-only Merkle, shard, [SIG_DRIFT], [#ovrd], sidecar, and ADR-014 verification in CI
 python tokenme-sync.py --check
 
 # 7. Run the standard-library verification suites (ADR-001 through ADR-018)
 python -m unittest discover -v
+
+# 8. Human-only interactive budget overage lock (hidden from --help; requires interactive TTY + 4-char CSPRNG challenge)
+python tokenme-sync.py --override-budget path/to/complex_file.py
+python tokenme-sync.py --override-budget PURPOSE
+python tokenme-sync.py --override-budget TOPOLOGY
 ```
+
+> [!NOTE]
+> **Human-Only `--override-budget <target>` Gate (`ADR-017`):** `--override-budget` accepts `<rel_file_path>`, `PURPOSE`, `TOPOLOGY`, `<shard_path>:PURPOSE`, or `<shard_path>:TOPOLOGY`. It is intentionally hidden from `--help` (`argparse.SUPPRESS`), omitted from `AGENTS.md` and `--triage`, requires an interactive TTY (`sys.stdin.isatty() and sys.stdout.isatty()`), and verifies a live 4-character CSPRNG challenge code directly from the controlling terminal (`CONIN$` on Windows, `/dev/tty` on POSIX) before stamping `[#ovrd:xxxxxx]` and cascading `STATE_ROOT`.
 
 ---
 
