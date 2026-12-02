@@ -144,6 +144,7 @@ Deep-dive derivations, enterprise shared-drive schemas, and the complete Merkle-
 | **[`TOKENME v2.2 Specification`](docs/papers/TOKENME_v2_2_Specification.md)** | Normative v2.2 manifest grammar, 9-archetype byte equations, hop-distance sharding math, **Profile B** opportunistic write-back config, and **`SYMBOL_EXTRACTORS`** contributor interface. |
 | **[`Complexity & Token Economics`](docs/papers/Complexity_and_Economics.md)** | Formal retrieval bounds, cumulative $\mathcal{O}(S^2)$ multi-turn billing analysis, and mipmap routing economics. |
 | **[`Enterprise Epistemics White Paper`](docs/papers/Enterprise_Epistemics_v2_0_Whitepaper.md)** | Extending `TOKENME` beyond Git into shared SMB/NTFS engineering drives via `/.tokenme/index.jsonl` and Levels 1–3 compliance. |
+| **[`Contributing Language Extractors`](docs/CONTRIBUTING_EXTRACTORS.md)** | Step-by-step stdlib lexer guide, `NativeExtractionResult` contract, and `unittest` template for adding non-Python `SYMBOL_EXTRACTORS` plugins. |
 | **[`Architecture Decision Records (ADR-001..018)`](docs/decisions/)** | Chronological, leaf-hashed engineering rationale and rejected-alternative postmortems governing every rule in `TOKENME` v2.2. |
 
 ---
@@ -163,7 +164,7 @@ Yes. Non-Python source files automatically get string-literal-safe comment-strip
 
 ## 9. Governance, Contributing & License
 
-* **Open Specification & RFC Process:** `TOKENME.txt` is a vendor-neutral open convention. Proposals for specification refinements or new stdlib `SYMBOL_EXTRACTORS` language plugins start as RFCs in **[GitHub Discussions](https://github.com/endean-eng/tokenme/discussions)** before ratification into `docs/decisions/ADR-*.md`. Bug reports are welcome in **[Issues](https://github.com/endean-eng/tokenme/issues)**.
+* **Open Specification & RFC Process:** `TOKENME.txt` is a vendor-neutral open convention. Proposals for specification refinements or new stdlib [`SYMBOL_EXTRACTORS` language plugins](docs/CONTRIBUTING_EXTRACTORS.md) start as RFCs in **[GitHub Discussions](https://github.com/endean-eng/tokenme/discussions)** before ratification into `docs/decisions/ADR-*.md`. Bug reports are welcome in **[Issues](https://github.com/endean-eng/tokenme/issues)**.
 * **Dual License (`MIT` / `CC-BY 4.0`):**
   * **Executable Code, Tests & Templates (`tokenme-sync.py`, `tests/`):** Licensed under the **[MIT License](./LICENSE)**.
   * **Specification Prose & White Papers (`README.md`, `docs/**`):** Licensed under **[Creative Commons Attribution 4.0 International (CC-BY 4.0)](https://creativecommons.org/licenses/by/4.0/)**.
