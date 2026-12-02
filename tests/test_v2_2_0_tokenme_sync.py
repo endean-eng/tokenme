@@ -239,8 +239,7 @@ class TokenmeSyncV220TestSuite(TokenmeTestCase):
         )
 
         legacy_docs_shard = self.tmp_dir / "docs" / "TOKENME.docs.txt"
-        legacy_docs_shard.write_text(
-            "# TOKENME_VERSION: 2.1\n"
+        legacy_docs_shard.write_bytes(("# TOKENME_VERSION: 2.1\n"
             "# STATE_ROOT: 00000000\n"
             "# ADR_COUNT: 1\n\n"
             "# === [PURPOSE] ===\n"
@@ -251,10 +250,7 @@ class TokenmeSyncV220TestSuite(TokenmeTestCase):
             "docs/decisions/ADR-018_2026-12-01_Test-Record.md::* -> docs/TOKENME.docs.txt::* : Legacy self edge\n\n"
             "# === [FILES] ===\n"
             "| Path & Span | Archetype & Budget | Hash (`content:struct`) | Deterministic AST / Structural Signature | Declarative Role & Invariants |\n"
-            "| :--- | :--- | :--- | :--- | :--- |\n",
-            encoding="utf-8",
-            newline="\n",
-        )
+            "| :--- | :--- | :--- | :--- | :--- |\n").encode('utf-8'))
 
         rc_s4, _, err_s4 = self._run_cli([str(self.tmp_dir), "--sync"])
         self.assertEqual(rc_s4, 0, msg=err_s4)

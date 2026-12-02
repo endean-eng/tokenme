@@ -1,5 +1,5 @@
 # TOKENME_VERSION: 2.2
-# STATE_ROOT: dc35ca93
+# STATE_ROOT: 3e1ed33f
 # ADR_COUNT: 18
 
 # === [PURPOSE] ===
@@ -51,7 +51,7 @@ tokenme-sync.py::run_integrity_check -> AGENTS.md::* : Verifies Single-State Iso
 | `tests/__init__.py` `[L1-L1]` | `BARREL_INIT` (<=43 B) | `1d8f6b7d:eaefe1` | `module_script (no top-level class/def)` | Package marker for TOKENME test suites. |
 | `tests/harness.py` `[L1-L143]` | `TEST_SUITE` (<=99 B) | `4bf2b256:ea5810` | `classes=TokenmeTestCase(.setUp/0,.tearDown/0) ; defs=load_tokenme_sync_modul...` | Shared CLI runner, module loader, and shard hydration helpers for test suites. |
 | `tests/test_v2_1_1_tokenme_sync.py` `[L1-L597]` | `TEST_SUITE` (<=162 B) | `99e3abe9:f28e8a` | `classes=TokenmeSyncV211TestSuite[15m]` | Zero-dependency unittest suite verifying ADR-001 through ADR-016 invariants. |
-| `tests/test_v2_2_0_tokenme_sync.py` `[L1-L656]` | `TEST_SUITE` (<=175 B) | `fd968a2d:324163` | `classes=TokenmeSyncV220TestSuite[9m]` | Zero-dependency unittest suite verifying ADR-018 v2.2 polyglot and drift-lock invariants. |
+| `tests/test_v2_2_0_tokenme_sync.py` `[L1-L652]` | `TEST_SUITE` (<=175 B) | `a38d79ad:324163` | `classes=TokenmeSyncV220TestSuite[9m]` | Zero-dependency unittest suite verifying ADR-018 v2.2 polyglot and drift-lock invariants. |
 | `tests/test_v2_2_1_adr017.py` `[L1-L500]` | `TEST_SUITE` (<=162 B) | `9ced841b:2e0e42` | `classes=TokenmeSyncV221ADR017TestSuite[7m]` | Zero-dependency unittest suite verifying ADR-017 non-blocking budget advisories, [#ovrd:xxxxxx] locks, TTY gating, and ADR-018 [SIG_DRIFT] composition. |
 | `tokenme-sync.py` `[L1-L4015]` | `ORCHESTRATOR` (<=490 B) | `b8fbfb3a:f219c5` | `classes=StateTierSpec:226-231, ArchetypeSpec:242-246, SymbolSpan:408-415, OpaqueAssetInfo:419-430, FileRecord:434-456, ADRRecord:460-468, CompiledIgnoreSpec:472-478, QuarantineEntry:482-484, HarvestedRow:488-498, NativeExtractionResult:502-510, HarvestedShardState:517-533, TriageItem:543-555, PolymorphicPythonScanner[10m] ; defs=utf8_byte_len/1, estimate_tokens/1, hop_split_token_ceilin...` | Reference v2.2.1 epistemic state compiler, polyglot registry, non-blocking budget advisor, [#ovrd] verifier, --triage, --ack, and Merkle verifier. |
 | `tokenme_v2_0_specification.md` `[L1-L290]` | `SPEC_DOC` (<=175 B) | `541da52e:9b79d7` | `secs=TOKENME (.txt) v2.0: Multi-R, Abstract, 1. Introduction: Applied AI , 2. Information-Theoretic Cri, 2.1 Why Traditional File Tag...` | Foundational v2.0 white paper formalizing Mipmap hierarchy and L4 sidecars. |
