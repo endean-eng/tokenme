@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Specification RFCs & Architectural Discussions
+    url: https://github.com/endean-eng/tokenme/discussions
+    about: Propose schema evolutions, benchmark designs, or new language extractor designs in Discussions before opening an ADR/PR.
+  - name: Contributing Native Language Extractors (Guide)
+    url: https://github.com/endean-eng/tokenme/blob/main/docs/CONTRIBUTING_EXTRACTORS.md
+    about: Read the stdlib lexer contract, helper functions, and unittest template for SYMBOL_EXTRACTORS plugins.

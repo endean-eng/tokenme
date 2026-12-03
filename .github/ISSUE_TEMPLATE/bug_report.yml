@@ -1,0 +1,70 @@
+name: Bug Report
+description: Report a reproducible bug, crash, or cross-OS hash/coordinate discrepancy in tokenme-sync.py or the v2.2 spec.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting an edge case. Minimal, reproducible directory trees or file snippets help isolate parser and filesystem bugs quickly.
+
+  - type: input
+    id: version
+    attributes:
+      label: tokenme-sync.py Version or Commit
+      description: Release version (e.g., `v2.2.1`) or output of `git rev-parse --short HEAD`.
+      placeholder: "v2.2.1"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating System
+      options:
+        - Windows (PowerShell / CMD)
+        - Linux (Ubuntu / Debian / Other)
+        - macOS
+        - WSL2 / Container / CI Runner
+    validations:
+      required: true
+
+  - type: input
+    id: python_version
+    attributes:
+      label: Python Version
+      placeholder: "Python 3.12.4"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: workspace_type
+    attributes:
+      label: Workspace Environment
+      options:
+        - Standard Git repository
+        - Shallow Git clone (e.g., CI `fetch-depth: 1`)
+        - Non-Git directory / extracted archive
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Minimal Reproduction & Command Executed
+      description: Exact CLI flags run (`--init`, `--sync`, `--triage`, `--ack`, `--check`, `--compact`) and minimal file layout or content that triggers the issue.
+      placeholder: |
+        1. Create file `...`
+        2. Run `python tokenme-sync.py --sync`
+        3. Run `python tokenme-sync.py --check`
+    validations:
+      required: true
+
+  - type: textarea
+    id: behavior
+    attributes:
+      label: Expected vs. Actual Output
+      description: Paste terminal stdout/stderr, exit code, or malformed `TOKENME.txt` row.
+      render: shell
+    validations:
+      required: true

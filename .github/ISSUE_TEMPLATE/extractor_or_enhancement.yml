@@ -1,0 +1,37 @@
+name: Language Extractor or Scoped CLI Enhancement
+description: Propose a stdlib SYMBOL_EXTRACTORS language plugin or a bounded enhancement to tokenme-sync.py.
+title: "[Enhancement]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        > **Note:** Open-ended specification changes or architectural trade-offs belong in **[GitHub Discussions](https://github.com/endean-eng/tokenme/discussions)** first. Use this form for scoped, actionable CLI improvements or native [`SYMBOL_EXTRACTORS`](https://github.com/endean-eng/tokenme/blob/main/docs/CONTRIBUTING_EXTRACTORS.md) plugins.
+
+  - type: input
+    id: discussion_link
+    attributes:
+      label: Related GitHub Discussion or ADR (if applicable)
+      placeholder: "[https://github.com/endean-eng/tokenme/discussions/](https://github.com/endean-eng/tokenme/discussions/)..."
+    validations:
+      required: false
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: Problem Statement & Proposed Behavior
+      description: What file extension, CLI workflow, or edge case does this address, and what deterministic output should `tokenme-sync.py` produce?
+    validations:
+      required: true
+
+  - type: textarea
+    id: boundaries
+    attributes:
+      label: Architectural & Token-Budget Impact
+      description: Confirm how this fits within Python >= 3.9 stdlib-only execution, OS-invariant hashing, and existing `ARCHETYPES` byte budgets.
+      placeholder: |
+        - Extensions affected: e.g., `.ts`, `.tsx`
+        - Stdlib modules used: `re`, `dataclasses`
+        - Quarantine / fail-closed behavior on malformed syntax: ...
+    validations:
+      required: true
