@@ -2,7 +2,12 @@
 
 * **Status:** Implemented (Amended by ADR-010)
 * **Date:** 2026-11-10
-* **Context:** TOKENME v2.0 Specification & `init_tokenme.py` (v0.0.2)
+* **Author:** Elijah N. Dean, BSME (`endean-eng` / Dean Innovative Design LLC)
+* **Target Specification:** TOKENME v2.0 Specification & `init_tokenme.py` (v0.0.2)
+* **Supersedes / Refines:** None (Foundational)
+* **Touchpoints:** `tokenme-sync.py`, `PolymorphicPythonScanner`, `SymbolSpan`, `BARREL_INIT`, `--sync`
+
+---
 
 ## Context and Problem Statement
 When a repository spans multiple files and subsystem shards, identical or related symbol identifiers frequently appear in multiple locations across three distinct patterns:

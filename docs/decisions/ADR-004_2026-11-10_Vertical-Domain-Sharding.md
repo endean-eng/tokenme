@@ -2,7 +2,12 @@
 
 * **Status:** Implemented (Partially Superseded by ADR-010)
 * **Date:** 2026-11-10
-* **Context:** TOKENME v2.0 Specification & `init_tokenme.py` Bootstrapper
+* **Author:** Elijah N. Dean, BSME (`endean-eng` / Dean Innovative Design LLC)
+* **Target Specification:** TOKENME v2.0 Specification & `init_tokenme.py` Bootstrapper
+* **Supersedes / Refines:** None (Foundational)
+* **Touchpoints:** `TOKENME.txt`, `TOKENME.*.txt`, `SHARD_TRIGGER_SYMBOLS`, `tokenme-sync.py`
+
+---
 
 ## Context and Problem Statement
 L2 symbol coordinates (functions, classes, methods, and their `[Lstart-Lend]` spans) account for 75–85% of the token volume in a `TOKENME` catalog. As a repository grows past small-project bounds, function listings rapidly saturate the root `TOKENME.txt` budget. We must decide whether the primary sharding mechanism should:

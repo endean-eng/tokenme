@@ -5,6 +5,7 @@
 * **Author:** Elijah N. Dean, BSME (`endean-eng` / Dean Innovative Design LLC)
 * **Target Specification:** `TOKENME` v2.3 & `tokenme-sync.py` (v2.3.0)
 * **Supersedes / Refines:** Preserves ADR-001 (Repository Context Triad), ADR-006 (Python >= 3.9 Zero-Dependency Stdlib CLI), and ADR-013 (`k_safe = 2.8` UTF-8 Byte Estimator); Extends ADR-008 (Multi-Tier Merkle `STATE_ROOT`), ADR-009 (Opaque & L4 Demotion Thresholds), ADR-011 (Archetype & State-Tier Budgets), ADR-012 (Hop-Distance Relaxation), ADR-015 (`--triage` & `--ack` Control Gates), ADR-017 (Non-Blocking Budget Advisories), and ADR-018 (Polyglot Manifest & `GOVERNANCE` Rules)
+* **Touchpoints:** `.tokenme/config.json`, `STATE_ROOT`, `classify_archetype()`, `--check`, `--dump-config`
 
 ---
 

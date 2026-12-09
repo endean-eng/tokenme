@@ -1,10 +1,11 @@
 # ADR-008: Multi-Tier Merkle Epistemic State Root and O(1) Verification Cascade
 
-| **Status** | Implemented (Amended by ADR-010)
-| **Date** | `2026-11-11` |
-| **Domain** | `epistemic-state` |
-| **Scope** | `TOKENME.txt`, `AGENTS.md`, `docs/decisions/*.md`, `tokenme-sync.py` |
-| **Dependencies** | `ADR-002` (Plain-Text `.txt` Convention), `ADR-006` (Zero-Dependency Python Sync CLI) |
+* **Status:** Implemented (Amended by ADR-010)
+* **Date:** 2026-11-11
+* **Author:** Elijah N. Dean, BSME (`endean-eng` / Dean Innovative Design LLC)
+* **Target Specification:** `TOKENME.txt`, `AGENTS.md`, `docs/decisions/*.md`, `tokenme-sync.py`
+* **Supersedes / Refines:** Extends ADR-002 (Plain-Text `.txt` Convention) and ADR-006 (Zero-Dependency Python Sync CLI)
+* **Touchpoints:** `TOKENME.txt`, `AGENTS.md`, `STATE_ROOT`, `canonical_bytes()`, `compute_merkle_state_root_from_text()`, `--check`, `--sync`
 
 ---
 

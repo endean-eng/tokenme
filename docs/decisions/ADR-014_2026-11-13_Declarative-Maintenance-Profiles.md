@@ -5,6 +5,7 @@
 * **Author:** Elijah N. Dean, BSME (`endean-eng` / Dean Innovative Design LLC)
 * **Target Specification:** `TOKENME` v2.0
 * **Supersedes / Refines:** Extends ADR-006 (`tokenme-sync.py` Zero-Dependency CLI), ADR-011 (Cryptographic Hash State Taxonomy), and ADR-013 (Byte-Budgeting & Hysteresis Bounds)
+* **Touchpoints:** `AGENTS.md`, `README.md`, `TOKENME.txt`, `tokenme-sync.py`, `--triage`, `--ack`
 
 ---
 

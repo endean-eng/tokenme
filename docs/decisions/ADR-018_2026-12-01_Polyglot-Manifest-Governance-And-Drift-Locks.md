@@ -5,6 +5,7 @@
 * **Author:** Elijah N. Dean, BSME (`endean-eng` / Dean Innovative Design LLC)
 * **Target Specification:** `TOKENME` v2.2 & `tokenme-sync.py` (v2.2.0)
 * **Supersedes / Refines:** Preserves ADR-006 (Zero-Dependency Python AST Boundary) and ADR-010 (`HC-01` Agent-Populated Non-Python Symbols); Amends ADR-008 (`# === [ADRS] ===` Span Ownership), ADR-011 (Archetype Matrix & Polymorphic Signatures), ADR-015 (`--triage` & `--ack`), ADR-016 (`HC-01` & `HC-02` Dual-Hash Sync), and Harmonizes with ADR-017 (Non-Blocking Budget Advisories)
+* **Touchpoints:** `tokenme-sync.py`, `SYMBOL_EXTRACTORS`, `strip_comments_preserving_strings()`, `strip_sig_drift_prefix()`, `GOVERNANCE`, `[SIG_DRIFT]`
 
 ---
 

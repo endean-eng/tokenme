@@ -1,5 +1,5 @@
 # TOKENME_VERSION: 2.2
-# STATE_ROOT: b9d8322c
+# STATE_ROOT: d0f62267
 # ADR_COUNT: 20
 
 # === [PURPOSE] ===
@@ -17,25 +17,25 @@ tokenme-sync.py::run_integrity_check -> AGENTS.md::* : Verifies Single-State Iso
 # === [ADRS] ===
 | Record ID | Date | Status & Supersession | Leaf Hash | Decision Artifact (`[RecordID]_[ISODate]_[TitleSlug].md`) |
 | :--- | :--- | :--- | :--- | :--- |
-| `ADR-001` | 2026-11-08 | Implemented | `d63d14` | `docs/decisions/ADR-001_2026-11-08_Separation-Context-Triad.md` `[L1-L21]` |
-| `ADR-002` | 2026-11-08 | Implemented | `b5d158` | `docs/decisions/ADR-002_2026-11-08_Plain-Text-Coordinate.md` `[L1-L32]` |
-| `ADR-003` | 2026-11-09 | Implemented (Amended by ADR-010) | `62ee1e` | `docs/decisions/ADR-003_2026-11-09_Hierarchical-Mimap-Sharding.md` `[L1-L26]` |
-| `ADR-004` | 2026-11-10 | Implemented (Partially Superseded by ADR-010) | `876196` | `docs/decisions/ADR-004_2026-11-10_Vertical-Domain-Sharding.md` `[L1-L26]` |
-| `ADR-005` | 2026-11-10 | Implemented (Amended by ADR-010) | `9c0f03` | `docs/decisions/ADR-005_2026-11-10_Canonical-Symbol-Ownership.md` `[L1-L31]` |
-| `ADR-006` | 2026-11-10 | Implemented (Amended by ADR-010) | `ffa9a8` | `docs/decisions/ADR-006_2026-11-10_Scaffolder-Functional-Boundaries.md` `[L1-L48]` |
-| `ADR-007` | 2026-11-11 | Implemented (Amended by ADR-010) | `b73012` | `docs/decisions/ADR-007_2026-11-11_Hierarchical-Delimiter-Taxonomy.md` `[L1-L54]` |
-| `ADR-008` | 2026-11-11 | Implemented (Amended by ADR-010) | `ec4a1b` | `docs/decisions/ADR-008_2026-11-11_Multi-Tier-Merkle.md` `[L1-L180]` |
-| `ADR-009` | 2026-11-11 | Implemented (Amended by ADR-010) | `4747bb` | `docs/decisions/ADR-009_2026-11-11_Opaque-L4-Sidecars.md` `[L1-L225]` |
-| `ADR-010` | 2026-11-11 | Implemented | `7e0396` | `docs/decisions/ADR-010_2026-11-11_Ledger-Harmonization-Supersession.md` `[L1-L102]` |
-| `ADR-011` | 2026-11-12 | Implemented (Ammended by ADR-016) | `f5eaa9` | `docs/decisions/ADR-011_2026-11-12_Bootstrap-Prompts-Polymorphic.md` `[L1-L202]` |
-| `ADR-012` | 2026-11-13 | Implemented (Ammended by ADR-016) | `070e14` | `docs/decisions/ADR-012_2026-11-13_Hop-Relaxation-Cascade.md` `[L1-L228]` |
-| `ADR-013` | 2026-11-13 | Implemented (Ammended by ADR-016) | `20bba3` | `docs/decisions/ADR-013_2026-11-13_Hysteresis-Compaction-Guardbands.md` `[L1-L141]` |
-| `ADR-014` | 2026-11-13 | Implemented (Ammended by ADR-016) | `dce5ae` | `docs/decisions/ADR-014_2026-11-13_Declarative-Maintenance-Profiles.md` `[L1-L173]` |
-| `ADR-015` | 2026-11-13 | Implemented (Ammended by ADR-016) | `5b55cb` | `docs/decisions/ADR-015_2026-11-13_Deterministic-Agent-Triage.md` `[L1-L200]` |
-| `ADR-016` | 2026-11-13 | Implemented | `3b7235` | `docs/decisions/ADR-016_2026-11-13_Spec-Harmony-Triage.md` `[L1-L2313]` |
-| `ADR-017` | 2026-11-13 | Implemented | `0ad8e2` | `docs/decisions/ADR-017_2026-11-13_Non-Blocking-Budget-Advisories-And-Cryptographic-Overage-Locks.md` `[L1-L159]` |
-| `ADR-018` | 2026-12-01 | Implemented | `8dc627` | `docs/decisions/ADR-018_2026-12-01_Polyglot-Manifest-Governance-And-Drift-Locks.md` `[L1-L126]` |
-| `ADR-019` | 2026-12-09 | Proposed | `ea17cc` | `docs/decisions/ADR-019_2026-12-09_Control-Plane-and-Config.md` `[L1-L276]` |
+| `ADR-001` | 2026-11-08 | Implemented | `efff5e` | `docs/decisions/ADR-001_2026-11-08_Separation-Context-Triad.md` `[L1-L26]` |
+| `ADR-002` | 2026-11-08 | Implemented | `c31b97` | `docs/decisions/ADR-002_2026-11-08_Plain-Text-Coordinate.md` `[L1-L37]` |
+| `ADR-003` | 2026-11-09 | Implemented (Amended by ADR-010) | `78744d` | `docs/decisions/ADR-003_2026-11-09_Hierarchical-Mimap-Sharding.md` `[L1-L31]` |
+| `ADR-004` | 2026-11-10 | Implemented (Partially Superseded by ADR-010) | `fe4650` | `docs/decisions/ADR-004_2026-11-10_Vertical-Domain-Sharding.md` `[L1-L31]` |
+| `ADR-005` | 2026-11-10 | Implemented (Amended by ADR-010) | `ab9ca8` | `docs/decisions/ADR-005_2026-11-10_Canonical-Symbol-Ownership.md` `[L1-L36]` |
+| `ADR-006` | 2026-11-10 | Implemented (Amended by ADR-010) | `bcea6b` | `docs/decisions/ADR-006_2026-11-10_Scaffolder-Functional-Boundaries.md` `[L1-L50]` |
+| `ADR-007` | 2026-11-11 | Implemented (Amended by ADR-010) | `5339c4` | `docs/decisions/ADR-007_2026-11-11_Hierarchical-Delimiter-Taxonomy.md` `[L1-L59]` |
+| `ADR-008` | 2026-11-11 | Implemented (Amended by ADR-010) | `3a2a01` | `docs/decisions/ADR-008_2026-11-11_Multi-Tier-Merkle.md` `[L1-L181]` |
+| `ADR-009` | 2026-11-11 | Implemented (Amended by ADR-010) | `64ae66` | `docs/decisions/ADR-009_2026-11-11_Opaque-L4-Sidecars.md` `[L1-L226]` |
+| `ADR-010` | 2026-11-11 | Implemented | `f14372` | `docs/decisions/ADR-010_2026-11-11_Ledger-Harmonization-Supersession.md` `[L1-L103]` |
+| `ADR-011` | 2026-11-12 | Implemented (Ammended by ADR-016) | `13e962` | `docs/decisions/ADR-011_2026-11-12_Bootstrap-Prompts-Polymorphic.md` `[L1-L203]` |
+| `ADR-012` | 2026-11-13 | Implemented (Ammended by ADR-016) | `e1c539` | `docs/decisions/ADR-012_2026-11-13_Hop-Relaxation-Cascade.md` `[L1-L217]` |
+| `ADR-013` | 2026-11-13 | Implemented (Ammended by ADR-016) | `75a263` | `docs/decisions/ADR-013_2026-11-13_Hysteresis-Compaction-Guardbands.md` `[L1-L141]` |
+| `ADR-014` | 2026-11-13 | Implemented (Ammended by ADR-016) | `d8c909` | `docs/decisions/ADR-014_2026-11-13_Declarative-Maintenance-Profiles.md` `[L1-L174]` |
+| `ADR-015` | 2026-11-13 | Implemented (Ammended by ADR-016) | `73dc5d` | `docs/decisions/ADR-015_2026-11-13_Deterministic-Agent-Triage.md` `[L1-L201]` |
+| `ADR-016` | 2026-11-13 | Implemented | `036276` | `docs/decisions/ADR-016_2026-11-13_Spec-Harmony-Triage.md` `[L1-L2314]` |
+| `ADR-017` | 2026-11-13 | Implemented | `41753a` | `docs/decisions/ADR-017_2026-11-13_Non-Blocking-Budget-Advisories-And-Cryptographic-Overage-Locks.md` `[L1-L160]` |
+| `ADR-018` | 2026-12-01 | Implemented | `ecb966` | `docs/decisions/ADR-018_2026-12-01_Polyglot-Manifest-Governance-And-Drift-Locks.md` `[L1-L127]` |
+| `ADR-019` | 2026-12-09 | Proposed | `edf1b5` | `docs/decisions/ADR-019_2026-12-09_Control-Plane-and-Config.md` `[L1-L277]` |
 | `ADR-020` | 2026-12-09 | Proposed | `2a8d98` | `docs/decisions/ADR-020_2026-12-09_ADR-Blast-Radius-Indexing.md` `[L1-L208]` |
 
 # === [FILES] ===

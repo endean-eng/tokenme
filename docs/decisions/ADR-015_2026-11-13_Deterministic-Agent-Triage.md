@@ -5,6 +5,7 @@
 * **Author:** Elijah N. Dean, BSME (`endean-eng` / Dean Innovative Design LLC)
 * **Target Specification:** `TOKENME` v2.0
 * **Supersedes / Refines:** Extends ADR-006 (`tokenme-sync.py` Zero-Dependency CLI), ADR-011 (Tiered Token Budgets & File-Level SHA-256 Hash Tracking), and ADR-012 (Hop-Distance Hierarchical Sharding)
+* **Touchpoints:** `tokenme-sync.py`, `run_triage_dispatcher()`, `run_atomic_ack()`, `TriageItem`, `--triage`, `--ack`
 
 ---
 
