@@ -1,5 +1,5 @@
 # TOKENME_VERSION: 2.2
-# STATE_ROOT: 108effc4
+# STATE_ROOT: e55607b5
 # ADR_COUNT: 19
 
 # === [PURPOSE] ===
@@ -35,7 +35,7 @@ tokenme-sync.py::run_integrity_check -> AGENTS.md::* : Verifies Single-State Iso
 | `ADR-016` | 2026-11-13 | Implemented | `3b7235` | `docs/decisions/ADR-016_2026-11-13_Spec-Harmony-Triage.md` `[L1-L2313]` |
 | `ADR-017` | 2026-11-13 | Implemented | `0ad8e2` | `docs/decisions/ADR-017_2026-11-13_Non-Blocking-Budget-Advisories-And-Cryptographic-Overage-Locks.md` `[L1-L159]` |
 | `ADR-018` | 2026-12-01 | Implemented | `8dc627` | `docs/decisions/ADR-018_2026-12-01_Polyglot-Manifest-Governance-And-Drift-Locks.md` `[L1-L126]` |
-| `ADR-019` | 2026-12-09 | Proposed | `de14e8` | `docs/decisions/ADR-019_2026-12-09_Control-Plane-and-Config.md` `[L1-L250]` |
+| `ADR-019` | 2026-12-09 | Proposed | `ea17cc` | `docs/decisions/ADR-019_2026-12-09_Control-Plane-and-Config.md` `[L1-L276]` |
 
 # === [FILES] ===
 | Path & Span | Archetype & Budget | Hash (`content:struct`) | Deterministic AST / Structural Signature | Declarative Role & Invariants |
