@@ -1,10 +1,11 @@
 # Agent-Hardened Architecture Decision Records (AADR v1.0)
 
-* **Document Type:** Companion Architectural Grammar & Reference Standard
+* **Document Type:** Standalone Architectural Grammar & Reference Standard
 * **Version:** `1.0.0`
 * **Date:** `2026-12-09`
 * **Author:** Elijah N. Dean, BSME (`endean-eng` / Dean Innovative Design LLC)
-* **Ecosystem Scope:** Reference Tier-1 Decision Record Grammar for `TOKENME` (v2.3+) and Autonomous Coding Pipelines
+* **License:** Creative Commons Attribution 4.0 International (`CC-BY-4.0`)
+* **Ecosystem Scope:** Standalone Decision Record Grammar for Autonomous Coding Pipelines & Native Tier-1 Reference Standard for `TOKENME` (v2.3+)
 
 ---
 
@@ -15,13 +16,13 @@ Conventional Architecture Decision Record (ADR) formats—most notably Michael N
 **Agent-Hardened ADR (`AADR v1.0`)** defines a deterministic, zero-dependency Markdown grammar engineered for both human architectural review and machine-routed agent governance. By combining a 3-tuple hierarchical filename, a line-anchored 6-bullet preamble separating **blast-radius noun coordinates** from **normative rule prose**, mandatory **Technical Postmortem ("Tombstone")** sections, and strict **Public/Private Incentive Bifurcation (`ADR` vs. `IDR`)**, `AADR v1.0` transforms passive historical memos into verifiable boundary contracts that parse in sub-millisecond Python standard-library passes and render cleanly across GitHub and Obsidian.
 
 > [!NOTE]
-> **Non-Invasive Interoperability With Legacy Repositories:** `AADR v1.0` serves as the native zero-LLM (**Tier 1**) reference grammar for greenfield and agent-hardened codebases. Within the `TOKENME` ecosystem, existing repositories containing legacy Nygard, MADR, or freeform Markdown ADRs remain fully supported without historical file rewrites via hash-locked (**Tier 2**) coordinate hydration. All numeric indexer budgets, byte ceilings, and sharding thresholds remain governed exclusively by the active `TOKENME` specification rather than this grammar standard.
+> **Standalone Portability & Legacy Repository Interoperability:** `AADR v1.0` requires zero external CLI tooling to adopt in any repository governed by `AGENTS.md` or `CLAUDE.md`, while serving as the native zero-LLM (**Tier 1**) reference grammar within the `TOKENME` ecosystem. Existing `TOKENME` repositories containing legacy Nygard, MADR, or freeform Markdown ADRs remain fully supported without historical file rewrites via hash-locked (**Tier 2**) coordinate hydration. All numeric indexer budgets, byte ceilings, and sharding thresholds remain governed exclusively by the active `TOKENME` specification rather than this grammar standard.
 
 ---
 
 ## 1. Epistemic Failure Modes of Human-Era ADRs Under Autonomous Agents
 
-Human software teams read ADRs episodically—typically during onboarding, design reviews, or major refactors—and bring persistent institutional memory to fill gaps between documents. Autonomous coding agents operate under fundamentally different constraints: every cold session begins in an zero-memory state ($S_0$), context-window tokens compete directly with working reasoning capacity, and agent harnesses systematically minimize file-read tool calls to reduce latency.
+Human software teams read ADRs episodically—typically during onboarding, design reviews, or major refactors—and bring persistent institutional memory to fill gaps between documents. Autonomous coding agents operate under fundamentally different constraints: every cold session begins in a zero-memory state ($S_0$), context-window tokens compete directly with working reasoning capacity, and agent harnesses systematically minimize file-read tool calls to reduce latency.
 
 Evaluating legacy ADR conventions under autonomous execution exposes four structural vulnerabilities:
 
@@ -31,7 +32,7 @@ As a repository accumulates $N$ architectural decisions with mean full-text toke
 
 1. **Turn-1 Context Exhaustion Under Blind Ingestion:** Normative engineering ADRs are already compressed down to boundary conditions, schemas, and mathematical invariants. Reading every ADR on Turn 1 scales linearly with repository age:
 
-$$T_{\mathrm{blind}}(N) = \sum_{i=1}^{N} T_{\mathrm{adr}}(i) \approx N \cdot \bar{T}_{\mathrm{adr}}$$
+   $$T_{\mathrm{blind}}(N) = \sum_{i=1}^{N} T_{\mathrm{adr}}(i) \approx N \cdot \bar{T}_{\mathrm{adr}}$$
 
    Once a codebase exceeds `15` to `25` substantive ADRs, blind ingestion routinely consumes tens of thousands of tokens before the agent inspects a single line of source code—diluting multi-needle attention across superseded or unrelated rules.
 
@@ -55,7 +56,7 @@ The table below compares typical structural characteristics across the three est
 
 | Architectural Dimension | Classic Nygard (`2011`) | MADR (`v3 / v4`) | Y-Statements (`Zimmermann`) | `AADR v1.0` (This Standard) |
 | :--- | :--- | :--- | :--- | :--- |
-| **Filename Convention** | `0001-record-decisions.md` | `0001-use-markdown.md` | Unspecified / inline table | `<Prefix>-<NNN>_<YYYY-MM-DD>_<Title-Case-Slug>.md` |
+| **Filename Convention** | `0001-record-decisions.md` | `0001-use-markdown.md` | Unspecified / inline table | `<Prefix>-<NNN>_<YYYY-MM-DD>_<Slug>.md` |
 | **Metadata Serialization** | Freeform `## Status` prose | YAML `---` frontmatter | Embedded prose clauses | 6 line-anchored bold Markdown bullets above `---` |
 | **Zero-Dependency Stdlib Parsing** | Moderate (prose regex) | Low-Moderate (no stdlib `yaml`) | Low (NLP / clause splitting) | High (single-pass `re` line match in `< 0.1 ms`) |
 | **Cross-Cutting Blast-Radius Index** | None (slug only) | Optional freeform tags | Single `context` noun phrase | Mandatory noun-only `Touchpoints` + directed lineage |
@@ -80,13 +81,14 @@ KebabSlug  := Word { "-" Word } ;
 Word       := UpperAlnum { Alnum } ;
 ```
 
-### 2.2 Two-Level Delimiter Invariants
+### 2.2 Two-Level Delimiter & Directory Invariants
 
 1. **Level 1 — Major Tuple Delimiter (`_` Underscore):** Reserved exclusively for separating the three top-level filename fields (`RecordID`, `ISODate`, `KebabSlug`). Underscores MUST NOT appear inside any individual field. Executing `filename.removesuffix(".md").split("_")` MUST deterministically yield a 3-element array:
    * `ADR-019_2026-12-09_Control-Plane-Directory-and-Config.md` -> `["ADR-019", "2026-12-09", "Control-Plane-Directory-and-Config"]`
 2. **Level 2 — Intra-Field Delimiter (`-` ASCII Hyphen):** Reserved exclusively for separating sub-tokens inside each tuple field (`ADR-019`, `2026-12-09`, `Control-Plane-Directory-and-Config`).
-3. **Canonical Directory Placement:**
-   * **Public / Engineering ADRs (`ADR-*`):** Stored in version-controlled `docs/decisions/` (or `docs/adr/`).
+3. **Trunk Sequence Allocation & Distributed Worktree Tolerance:** Trunk decision records MUST use monotonically increasing, zero-padded numeric identifiers (`001`–`999+`) so standard ASCII directory sorting preserves chronological creation order and `max(id) + 1` allocation remains deterministic. In multi-agent parallel worktrees or uncoordinated feature branches, indexers MAY tolerate an optional trailing ASCII branch character or 3-to-6 character alphanumeric token (such as `ADR-042a`) prior to trunk merge harmonization.
+4. **Canonical Directory Placement:**
+   * **Public / Engineering ADRs (`ADR-*`):** Stored in version-controlled `docs/adr/` or `docs/decisions/` (reference indexers scan `docs/adr/` first and fall back automatically to `docs/decisions/` when `docs/adr/` is absent, unless overridden via `--adr-dir`).
    * **Internal Strategic / Operational IDRs (`IDR-*`):** Stored strictly in gitignored `.agents/decisions-internal/` (`Section 5`).
 
 ---
@@ -114,12 +116,12 @@ Every preamble line conforms to the single standard-library regular expression `
 
 ### 3.2 Lifecycle State Machine (`Status`)
 
-The `Status` field MUST resolve to a single canonical lifecycle token (optionally followed by a supersession target pointer when retired):
+The `Status` field MUST begin with one of five canonical lifecycle tokens—optionally followed by a parenthetical amendment qualifier on active records (for example, `Accepted (Amended by ADR-010)` or `Implemented (Partially Superseded by ADR-016)`) to preserve append-only historical prose when a subsequent ADR refines specific clauses, or by a target pointer when retired (`Superseded by ADR-<NNN>`):
 
 * **`Proposed` (Mandatory Creation Default):** Assigned when an ADR is drafted or introduced in a feature branch/brief prior to system-wide architectural ratification.
 * **`Accepted`:** Assigned once architectural review passes and the decision governs repository design, prior to full production verification.
 * **`Implemented`:** Assigned only when production code and automated verification checks enforcing the decision exist in the repository.
-* **`Superseded` (Terminal Inactive):** Assigned when a subsequent ratified ADR replaces the decision (written as `Superseded by ADR-<NNN>`), permitting indexers to collapse obsolete routing coordinates.
+* **`Superseded` (Terminal Inactive):** Assigned when a subsequent ratified ADR replaces the decision in full (written as `Superseded by ADR-<NNN>`), permitting indexers to collapse obsolete routing coordinates.
 * **`Deprecated` (Terminal Inactive):** Assigned when a feature or subsystem is retired without a 1-to-1 replacement ADR.
 
 ### 3.3 Directed Decision-Graph Lineage (`Supersedes / Refines`)
@@ -135,7 +137,7 @@ Rather than treating ADRs as an unstructured chronological list, `Supersedes / R
 The 6th metadata bullet (`* **Touchpoints:**`) resolves the Routing Trilemma (`Section 1.1`) by enforcing strict **Epistemic Coordinate Separation**: it enumerates *where* the ADR governs the repository without stating *what* the ADR concludes.
 
 1. **Permitted Coordinate Classes (Repository Nouns Only):**
-   * Repository-relative file paths or directory prefixes (`.tokenme/config.json`, `src/auth/jwt.py`, `docs/decisions/`)
+   * Repository-relative file paths or directory prefixes (`.tokenme/config.json`, `src/auth/jwt.py`, `docs/adr/`, `docs/decisions/`)
    * Function, class, constant, or schema identifiers (`classify_archetype()`, `STATE_ROOT`, `ARCHETYPES`)
    * CLI flags, environment variables, or manifest section headers (`--check`, `--triage`, `# === [ADRS] ===`)
    * Named protocol subsystems or mathematical contracts (`L4_demotion`, `Merkle_preimage`)
@@ -159,7 +161,7 @@ $$H_{\mathrm{adr}} = \mathrm{SHA256}\left(B_{\mathrm{strip}}\right)$$
 
 ## 4. Four-Section Normative Body & Adversarial Tombstone Architecture
 
-Below the preamble `---` divider, every `AADR v1.0` record MUST contain exactly four top-level numbered `##` (H2) sections in fixed order (`###` H3 subheadings may be used freely within Sections 2 and 4):
+Below the preamble `---` divider, every `AADR v1.0` record MUST contain exactly four top-level numbered `##` (H2) sections in fixed order (`###` H3 subheadings may be used freely within Sections 2 and 4, and top-level `##` sections MAY optionally be separated by `---` horizontal rules for visual scanability):
 
 ### 4.1 Fixed Section Sequence
 
@@ -188,7 +190,7 @@ Because ADRs serve simultaneously as in-repo developer references on GitHub, loc
 
 Engineering repositories audited by external contributors, enterprise clients, or open-source peers require authoritative technical governance unpolluted by private commercial or personal metadata. `AADR v1.0` enforces a strict structural firewall between two companion record classes sharing the identical 3-tuple filename grammar:
 
-1. **Engineering Architecture Decision Record (`docs/decisions/ADR-<NNN>_<YYYY-MM-DD>_<Slug>.md`):**
+1. **Engineering Architecture Decision Record (`docs/adr/ADR-<NNN>_<YYYY-MM-DD>_<Slug>.md` or `docs/decisions/...`):**
    * **Visibility:** Tracked in Git; public or team-wide.
    * **Permitted Content:** Strictly physical, mathematical, algorithmic, security, portability, and systems-engineering rationale.
    * **Prohibited Content:** Personal hourly labor valuations, individual skill/fluency boundaries, commercial pricing funnels, marketing/reputation objectives, or unfiled patent strategy.
@@ -204,7 +206,7 @@ Engineering repositories audited by external contributors, enterprise clients, o
 ## 6. Agent Execution Loop & Reference Templates
 
 ```mermaid
-%%{init: {'theme': 'base', 'flowchart': {'wrappingWidth': 380, 'nodeSpacing': 35, 'rankSpacing': 42, 'curve': 'basis'}, 'themeVariables': { 'primaryColor': '#1e293b', 'primaryTextColor': '#f8fafc', 'primaryBorderColor': '#64748b', 'lineColor': '#94a3b8', 'edgeLabelBackground': '#1e293b', 'fontFamily': 'Consolas, monospace', 'fontSize': '15px'}}}%%
+%%{init: {'theme': 'base', 'flowchart': {'wrappingWidth': 380, 'nodeSpacing': 35, 'rankSpacing': 42, 'curve': 'basis'}, 'themeVariables': { 'primaryColor': '#1e293b', 'primaryTextColor': '#f8fafc', 'primaryBorderColor': '#64748b', 'lineColor': '#94a3b8', 'textColor': '#f8fafc', 'tertiaryColor': '#1e293b', 'tertiaryTextColor': '#f8fafc', 'edgeLabelBackground': '#1e293b', 'fontFamily': 'Consolas, monospace', 'fontSize': '15px'}}}%%
 flowchart TB
     Task(["Agent Receives Coding or Refactoring Task"]) --> ReadIndex["Inspect Blast-Radius Index (# === [ADRS] ===)<br/>Status | Lineage | Noun Touchpoints"]
 
@@ -216,7 +218,7 @@ flowchart TB
     ForcedRead --> CheckTombstones{"Proposed Design Collides With<br/>Section 2 Bounds or Section 3 Tombstones?"}
 
     CheckTombstones -- "YES (Constraint Violation)" --> HaltPivot(["Halt Rejected Path & Conform to ADR<br/>(or Escalate Human Proposal ADR-NNN+1)"])
-    CheckTombstones -- "NO (Compliant Mutation)" --> Execute(["Implement Change & Verify via --check"])
+    CheckTombstones -- "NO (Compliant Mutation)" --> Execute(["Implement Change & Verify (CI / --check)"])
     ProceedDirect --> Execute
 
     style Task fill:#0f172a,stroke:#38bdf8,stroke-width:2px,color:#f8fafc
@@ -279,7 +281,7 @@ flowchart TB
 * **Status:** Proposed
 * **Date:** YYYY-MM-DD
 * **Author:** [Author Name / Organization]
-* **Linked Engineering ADR:** `docs/decisions/ADR-NNN_YYYY-MM-DD_Title-Case-Kebab-Slug.md`
+* **Linked Engineering ADR:** `docs/adr/ADR-NNN_YYYY-MM-DD_Title-Case-Kebab-Slug.md` (or `docs/decisions/...`)
 * **Visibility:** Internal / Private Only (Verify `.agents/decisions-internal/` is in `.gitignore`)
 
 ---
