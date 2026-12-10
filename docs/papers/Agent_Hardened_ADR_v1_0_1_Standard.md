@@ -1,10 +1,11 @@
-# Agent-Hardened Architecture Decision Records (AADR v1.0)
+# Agent-Hardened Architecture Decision Records (AADR v1.0.1)
 
 * **Document Type:** Standalone Architectural Grammar & Reference Standard
-* **Version:** `1.0.0`
+* **Version:** `1.0.1`
 * **Date:** `2026-12-09`
 * **Author:** Elijah N. Dean, BSME (`endean-eng` / Dean Innovative Design LLC)
 * **License:** Creative Commons Attribution 4.0 International (`CC-BY-4.0`)
+* **DOI:** 10.5281/zenodo.25050918
 * **Ecosystem Scope:** Standalone Decision Record Grammar for Autonomous Coding Pipelines & Native Tier-1 Reference Standard for `TOKENME` (v2.3+)
 
 ---
