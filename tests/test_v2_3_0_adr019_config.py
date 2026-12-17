@@ -314,7 +314,7 @@ class TokenmeSyncV230ADR019ConfigTestSuite(TokenmeTestCase):
         self.assertIn("`SPEC_DOC`", qmd_row_before)
         self.assertIn("`GOVERNANCE`", pol_row_before)
 
-        self.assertIn("`ADR-001`", tok_text)
+        self.assertIn("ADR-001_2026-12-01_Sample.md", tok_text)
         self.assertEqual(
             self._find_file_row(tok_text, "docs/decisions/ADR-001_2026-12-01_Sample.md", required=False),
             "",
@@ -469,9 +469,9 @@ class TokenmeSyncV230ADR019ConfigTestSuite(TokenmeTestCase):
         rc_ci, _, err_ci = self._run_cli([str(cli_repo), "--init"])
         self.assertEqual(rc_ci, 0, msg=err_ci)
         ci_txt = (cli_repo / "TOKENME.txt").read_text(encoding="utf-8")
-        self.assertIn("`ADR-001`", ci_txt)
-        self.assertIn("`ADR-002`", ci_txt)
-        self.assertNotIn("`ADR-003`", ci_txt)
+        self.assertIn("ADR-001_2026-12-01_Arch.md", ci_txt)
+        self.assertIn("ADR-002_2026-12-02_Sec.md", ci_txt)
+        self.assertNotIn("ADR-003_2026-12-03_Alt.md", ci_txt)
         self.assertNotEqual(self._find_file_row(ci_txt, "medium.txt", required=False), "")
 
         delta_before = ts.load_repo_config(cli_repo).delta_cfg
@@ -480,8 +480,8 @@ class TokenmeSyncV230ADR019ConfigTestSuite(TokenmeTestCase):
         )
         self.assertEqual(rc_co, 0, msg=err_co)
         co_txt = (cli_repo / "TOKENME.txt").read_text(encoding="utf-8")
-        self.assertIn("`ADR-003`", co_txt)
-        self.assertNotIn("`ADR-001`", co_txt)
+        self.assertIn("ADR-003_2026-12-03_Alt.md", co_txt)
+        self.assertNotIn("ADR-001_2026-12-01_Arch.md", co_txt)
         self.assertEqual(self._find_file_row(co_txt, "medium.txt", required=False), "")
         self.assertIn("OversizeText", co_txt)
         self.assertEqual(ts.load_repo_config(cli_repo).delta_cfg, delta_before)
@@ -503,8 +503,8 @@ class TokenmeSyncV230ADR019ConfigTestSuite(TokenmeTestCase):
         rc_da, _, err_da = self._run_cli([str(def_adr_repo), "--init"])
         self.assertEqual(rc_da, 0, msg=err_da)
         da_txt = (def_adr_repo / "TOKENME.txt").read_text(encoding="utf-8")
-        self.assertIn("`ADR-001`", da_txt)
-        self.assertNotIn("`ADR-002`", da_txt)
+        self.assertIn("ADR-001_2026-12-01_Primary.md", da_txt)
+        self.assertNotIn("ADR-002_2026-12-02_Fallback.md", da_txt)
 
     def test_07_semantic_delta_state_root_drift_detection(self) -> None:
         norm_repo = self.tmp_dir / "mb_norm_repo"

@@ -1,10 +1,11 @@
 # ADR-020: Hybrid ADR Blast-Radius Indexing and Hash-Locked Hydration Fallback
 
-* **Status:** Proposed
+* **Status:** Implemented
 * **Date:** 2026-12-09
 * **Author:** Elijah N. Dean, BSME (`endean-eng` / Dean Innovative Design LLC)
 * **Target Specification:** `TOKENME` v2.4 & `tokenme-sync.py` (v2.4.0)
 * **Supersedes / Refines:** Preserves ADR-001 (Repository Context Triad), ADR-006 (Python >= 3.9 Zero-Dependency Stdlib CLI), and ADR-013 (`k_safe = 2.8` UTF-8 Byte Estimator); Extends ADR-008 (Multi-Tier Merkle `STATE_ROOT`), ADR-011 (Archetype & State-Tier Budgets), ADR-015 (`--triage` & `--ack` Control Gates), ADR-017 (Non-Blocking Budget Advisories), ADR-018 (Polyglot Manifest & `GOVERNANCE` Rules), and ADR-019 (Declarative `.tokenme/config.json` Control-Plane Schema)
+* **Touchpoints:** `# === [ADRS] ===`, `TOKENME.decisions.txt`, `discover_adr_records()`, `--triage`, `--check`
 
 ---
 
@@ -189,6 +190,10 @@ docs/adr/0003-initial-cookie-sessions.md | 31d08a44 | Superseded | SupBy:0007 | 
   * *Postmortem:* Reusing `SPEC_DOC` Markdown heading-skeleton hashes allows substantive mutations inside an existing ADR section—such as changing an inequality bound, exit code, or Tombstone postmortem—to Zero-Touch Auto-Ack without flagging `--triage` on agent-hydrated rows. Normalized full-text hashing (with only the `Touchpoints` declaration line stripped) catches every substantive governance edit while keeping header tag tuning churn-free.
 * **Rejected Option 4 (Auto-Injecting Hydrated `Touchpoints` Back Into `.md` Source Files or Manifest-Over-Header Precedence):**
   * *Postmortem:* Having `tokenme-sync.py` or `/hydrate` mutate third-party `.md` ADR files on disk to insert metadata headers violates non-destructive indexer boundaries and contaminates `git blame` history on ratified decision logs. Conversely, allowing cached manifest cells to override newly added `.md` header tags causes split-brain divergence. Enforcing read-only `.md` scraping with strict `Header > Cached Manifest > Hydration Stub` precedence preserves source immutability and deterministic multi-machine convergence.
+* **Rejected Option 5 (Coupling Sidecar `--leaf-len` Default `6` Into `discover_adr_records()`):**
+  * *Postmortem:* `DEFAULT_LEAF_HASH_LEN = 6` governs `.l3.txt` sidecars and is passed explicitly by callers verifying 6-hex sidecars alongside 8-hex CLI-synced ADR rows. Coupling the `6`-hex sidecar default into `discover_adr_records()` truncates `hash_8hex` or causes `6`-vs-`8` mismatch errors during `--check`. Decoupling `DEFAULT_ADR_HASH_LEN = 8` from `DEFAULT_LEAF_HASH_LEN = 6` via `_resolve_adr_hash_len()` preserves both contracts.
+* **Rejected Option 6 (H2-Only Preamble Boundary & Fatal-Marker Bootstrap Routing):**
+  * *Postmortem:* Historical ADRs such as `ADR-007` open Section 1 with an H3 heading (`### 1.`) rather than `## 1.`, so an H2-only boundary leaks body lines into the preamble window. Similarly, routing `# [BOOTSTRAP_REQUIRED: ADR_TOUCHPOINTS` through the fatal `Exit 2` marker scanner swallows the `# === [ADRS] ===` table and returns `Exit 2` instead of `Exit 1`. Scoping the preamble to `^#{2,3}\s+(?!Status\b)` and short-circuiting `ADR_TOUCHPOINTS` to `Exit 1` (`UNFILLED_ADR_TOUCHPOINTS`) resolves both traps.
 
 ---
 

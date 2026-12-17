@@ -232,6 +232,7 @@ class TokenmeSyncV220TestSuite(TokenmeTestCase):
         adr_file.write_text(
             "# ADR-018: Test Record\n"
             "**Status:** Implemented\n"
+            "* **Touchpoints:** `TOKENME.txt`\n"
             "\n"
             "## Context\n"
             "Verifies single-table ADR ownership.\n",
@@ -263,7 +264,7 @@ class TokenmeSyncV220TestSuite(TokenmeTestCase):
         self.assertIn("Bootstraps control plane with retries.", final_boot_row)
 
         self.assertIn(
-            "`docs/decisions/ADR-018_2026-12-01_Test-Record.md` `[L1-L5]`",
+            "docs/decisions/ADR-018_2026-12-01_Test-Record.md |",
             final_txt,
         )
         files_section = final_txt.split("# === [FILES] ===", 1)[1]

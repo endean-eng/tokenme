@@ -6,6 +6,7 @@ import contextlib
 import importlib.util
 import io
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -59,7 +60,9 @@ def hydrate_all_shards(
     root: Path,
     topology_edge: Optional[str] = None,
     role_text: str = "Core deterministic module enforcing domain invariants.",
+    hydrate_adr_touchpoints: bool = True,
 ) -> None:
+    """Hydrate bootstrap placeholders across TOKENME shards, optionally filling ADR touchpoint stubs."""
     if topology_edge is None:
         first_py_file = None
         for p in sorted(root.rglob("*.py")):
@@ -88,8 +91,13 @@ def hydrate_all_shards(
                 new_lines.append(edge_line)
                 i += 1
                 continue
+            if hydrate_adr_touchpoints and line.strip().startswith("# [BOOTSTRAP_REQUIRED: ADR_TOUCHPOINTS"):
+                i += 1
+                continue
             if "| [BOOTSTRAP_REQUIRED] |" in line:
                 line = line.replace("| [BOOTSTRAP_REQUIRED] |", f"| {role_text} |")
+            if hydrate_adr_touchpoints and "[AGENT_POPULATE_TOUCHPOINTS]" in line:
+                line = line.replace("[AGENT_POPULATE_TOUCHPOINTS]", "TOKENME.txt")
             new_lines.append(line)
             i += 1
         shard.write_bytes(("\n".join(new_lines) + "\n").encode('utf-8'))
@@ -126,13 +134,46 @@ class TokenmeTestCase(unittest.TestCase):
         root: Path,
         topology_edge: Optional[str] = None,
         role_text: Optional[str] = None,
+        hydrate_adr_touchpoints: bool = True,
     ) -> None:
         hydrate_all_shards(
             self.ts_mod or load_tokenme_sync_module(),
             root,
             topology_edge=topology_edge,
             role_text=self.default_role_text if role_text is None else role_text,
+            hydrate_adr_touchpoints=hydrate_adr_touchpoints,
         )
+
+    def _write_config(self, repo_dir: Path, raw: bytes) -> Path:
+        cfg_dir = repo_dir / ".tokenme"
+        cfg_dir.mkdir(parents=True, exist_ok=True)
+        cfg_path = cfg_dir / "config.json"
+        cfg_path.write_bytes(raw)
+        return cfg_path
+
+    def _git(
+        self, cwd: Path, args: List[str], check: bool = True
+    ) -> subprocess.CompletedProcess:
+        proc = subprocess.run(
+            ["git"] + args,
+            cwd=str(cwd),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+        )
+        if check and proc.returncode != 0:
+            self.fail(
+                f"git {' '.join(args)} failed ({proc.returncode}): {proc.stderr or proc.stdout}"
+            )
+        return proc
+
+    def _init_git_repo(self, repo_dir: Path) -> None:
+        self._git(repo_dir, ["init"])
+        self._git(repo_dir, ["config", "user.email", "test@tokenme.local"])
+        self._git(repo_dir, ["config", "user.name", "Tokenme Test"])
+        self._git(repo_dir, ["config", "core.autocrlf", "false"])
 
     def _find_file_row(
         self, tokenme_text: str, rel_path: str, required: bool = True

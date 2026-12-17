@@ -35,7 +35,7 @@ flowchart TB
         Config[".tokenme/config.json (Optional v1 JSONC)"]
         Source["Source Tree, ADRs & Opaque Assets"]
     end
-    subgraph Engine["Stdlib Compiler & Verification Pipeline (tokenme-sync.py v2.3.0)"]
+    subgraph Engine["Stdlib Compiler & Verification Pipeline (tokenme-sync.py v2.4.0)"]
         direction LR
         Sync["--init / --sync / --compact"]
         Triage["--triage / --ack"]
@@ -45,7 +45,7 @@ flowchart TB
     Source --> Sync
     Config -.->|"Validated Tier A/B + Delta_cfg"| Sync
     Agents -->|"Coupled Merkle Preimage"| Sync
-    Sync --> Manifests["TOKENME.txt + Child Shards + .l3.txt Sidecars"]
+    Sync --> Manifests["TOKENME.txt + Child/Decisions Shards + .l3.txt Sidecars"]
     Manifests --> Triage
     Manifests --> Check
 ```
@@ -57,9 +57,9 @@ flowchart TB
 `TOKENME.txt` combines a Merkle integrity header, a 3-line system purpose block, hash-locked `<File::Anchor>` topology edges, a decision-record ledger, and a 5-column symbol coordinate table:
 
 ```markdown
-# TOKENME_VERSION: 2.3
+# TOKENME_VERSION: 2.4
 # STATE_ROOT: 3ff2a096
-# ADR_COUNT: 19
+# ADR_COUNT: 20
 
 # === [PURPOSE] ===
 SYSTEM: Deterministic epistemic state compiler, triage dispatcher, and Merkle verifier for multi-agent repos.
@@ -71,15 +71,15 @@ tokenme-sync.py::scan_repository -> tokenme-sync.py::build_documents : Feeds AST
 AGENTS.md::* -> tokenme-sync.py::compute_merkle_state_root_from_text : Couples imperative governance bytes into STATE_ROOT [#sig:462c7a]
 
 # === [ADRS] ===
-| Record ID | Date | Status & Supersession | Leaf Hash | Decision Artifact (`[RecordID]_[ISODate]_[TitleSlug].md`) |
-| :--- | :--- | :--- | :--- | :--- |
-| `ADR-001` | 2026-11-08 | Implemented | `8a1f3c` | `docs/decisions/ADR-001_2026-11-08_Separation-Context-Triad.md` `[L1-L42]` |
+# path | hash_8hex | status | lineage | touchpoints
+docs/decisions/ADR-020_2026-12-09_ADR-Blast-Radius-Indexing.md | 4e81c9b2 | Implemented | Ext:008,011,015,017,018,019;Pres:001,006,013 | # === [ADRS] ===, TOKENME.decisions.txt, discover_adr_records(), --triage, --check
+docs/decisions/ADR-019_2026-12-09_Control-Plane-and-Config.md | a94f1c02 | Implemented | Ext:008,009,011,012,015,017,018;Pres:001,006,013 | .tokenme/config.json, STATE_ROOT, classify_archetype(), --check, --dump-config
 
 # === [FILES] ===
 | Path & Span | Archetype & Budget | Hash (`content:struct`) | Deterministic AST / Structural Signature | Declarative Role & Invariants |
 | :--- | :--- | :--- | :--- | :--- |
-| `AGENTS.md` `[L1-L58]` | `GOVERNANCE` (<=78 B) | `003cf908:6b8110` | `secs=1. Context Triad, 2. Epistemic State...` | Imperative agent governance rules and active Profile A sync laws. |
-| `tokenme-sync.py` `[L1-L5200]` | `ORCHESTRATOR` (<=490 B) | `b29f501a:6ed4b6` | `classes=FileRecord:434-456... ; defs=main/0...` | Reference v2.3.0 state compiler, JSONC control-plane validator, triage dispatcher, and Merkle verifier. |
+| `AGENTS.md` `[L1-L65]` | `GOVERNANCE` (<=78 B) | `003cf908:6b8110` | `secs=1. Context Triad, 2. Epistemic State...` | Imperative governance, Forced-Read [ADRS] law, and read-only .tokenme/. |
+| `tokenme-sync.py` `[L1-L6500]` | `ORCHESTRATOR` (<=490 B) | `b29f501a:6ed4b6` | `classes=FileRecord... ; defs=main/0...` | Reference v2.4.0 state compiler, hybrid [ADRS] blast-radius indexer, JSONC control-plane validator, triage dispatcher, and Merkle verifier. |
 ```
 
 ---
@@ -111,11 +111,11 @@ Once populated, `--sync` self-consumes the bootstrap comments (`0` permanent pro
 | :--- | :--- | :--- |
 | `python tokenme-sync.py --init` | Cold-start scaffold (`TOKENME.txt` + default `AGENTS.md`) | Human (Day 1) |
 | `python tokenme-sync.py --triage` | Zero-token maintenance work queue (`CLEAN` vs. `DIRTY` / `ADVISORIES`) | Agent / Pre-Commit |
-| `python tokenme-sync.py --sync` | Refresh `[L1-Ln]` spans, auto-ack comment edits, flag `[SIG_DRIFT]`, & re-stamp `STATE_ROOT` | Agent / Git Hook |
-| `python tokenme-sync.py --ack <file>` | Acknowledge internal code edits when a file's role summary remains valid | Agent / Human |
-| `python tokenme-sync.py --check` | Read-only `< 2.0 ms` Merkle `STATE_ROOT`, shard, sidecar, & lock verification (`Exit 2` on drift) | CI Pipeline |
-| `python tokenme-sync.py --check --staged` | Pre-commit Git index vs. `TOKENME` manifest & working-tree parity gate (`Exit 2` on split/drift) | Pre-Commit Hook |
-| `python tokenme-sync.py --sync --compact` | Coalesce shrunk subdirectory shards ($\le 35\%$ capacity) back into parent | Maintainer |
+| `python tokenme-sync.py --sync` | Refresh `[L1-Ln]` spans, scrape `[ADRS]` blast-radius headers, flag `[SIG_DRIFT]`/`[ADR_DRIFT]`, & re-stamp `STATE_ROOT` | Agent / Git Hook |
+| `python tokenme-sync.py --ack <file>` | Acknowledge internal code or Tier-2 ADR edits when role summary / blast radius remains valid | Agent / Human |
+| `python tokenme-sync.py --check` | Read-only `< 2.0 ms` Merkle `STATE_ROOT`, `[ADRS]` coordinate gate, shard, & lock verification (`Exit 1`/`2`) | CI Pipeline |
+| `python tokenme-sync.py --check --staged` | Pre-commit Git index vs. `TOKENME` manifest & working-tree parity gate (`Exit 1`/`2` on split/drift) | Pre-Commit Hook |
+| `python tokenme-sync.py --sync --compact` | Coalesce shrunk subdirectory shards ($\le 35\%$) and `TOKENME.decisions.txt` ($\le 65\%$ merge floor) into parent | Maintainer |
 | `python tokenme-sync.py --dump-config` | Print canonical `config_version: 1` JSONC catalog for optional `.tokenme/config.json` overrides | Maintainer |
 | `python tokenme-sync.py --override-budget <target>` | Stamp human-only `[#ovrd:xxxxxx]` lock via interactive TTY + 4-char CSPRNG challenge | Human Only |
 
@@ -163,6 +163,7 @@ Repositories work out of the box with zero configuration. When you need custom s
 * **Non-Blocking Byte Budgets & Unforgeable `[#ovrd]` Locks:** Archetype-calibrated byte budgets emit out-of-band `stderr` advisories (`[WARN: BUDGET_OVERAGE]`) rather than failing `--check` or polluting manifests. Complex entries can be exempted by a human via TTY-gated `--override-budget`, stamping `SHA256("TOKENME_OVRD_V1:" + Norm(S))[:6]`.
 * **Hop-Distance Sharding & Opaque `.l3.txt` Sidecars:** Large subdirectories automatically spawn `<subdir>/TOKENME.<slug>.txt` shards with hysteresis retention against thrashing, while heavy PDFs and schematics (`[L4_DEMOTED]`) receive adjacent `<file>.l3.txt` text surrogates so agents never ingest multi-megabyte binaries whole.
 * **Declarative `.tokenme/config.json` Control Plane (`ADR-019`):** Optional stdlib double-quote JSONC configuration tunes Tier A/B sharding curves, `L4` demotion limits, additive ignores, and longest-suffix `extension_map` routing (coupling byte budgets and `SPEC_DOC`/`GOVERNANCE` `struct_6hex` modalities) with fail-closed `Exit 2` deadband checks and semantic-delta ($\Delta_{\mathrm{cfg}}$) `# STATE_ROOT` binding.
+* **Hybrid `# === [ADRS] ===` Blast-Radius Indexing & `TOKENME.decisions.txt` Sharding (`ADR-020`):** Separates decision routing coordinates (`touchpoints`) and directed lineage (`Ext:`, `Pres:`, `Sup:`, `SupBy:`) from normative rule prose via Tier-1 multi-dialect stdlib header scraping (`* **Touchpoints:**`, YAML frontmatter, Nygard `## Status`) and Tier-2 hash-locked fallback, backed by touchpoint-stripped full-text hashing ($B_{\mathrm{strip}}$), `Exit 1` lexical anti-prose coordinate checks, inactive compaction, and hysteresis-gated `TOKENME.decisions.txt` ejection ($> 20$ ADRs).
 
 ---
 
@@ -188,7 +189,7 @@ Deep-dive derivations, enterprise shared-drive schemas, and the complete Merkle-
 | **[`Complexity & Token Economics`](docs/papers/Complexity_and_Economics.md)** | Formal retrieval bounds, cumulative $\mathcal{O}(S^2)$ multi-turn billing analysis, and mipmap routing economics. |
 | **[`Enterprise Epistemics White Paper`](docs/papers/Enterprise_Epistemics_v2_0_Whitepaper.md)** | Extending `TOKENME` beyond Git into shared SMB/NTFS engineering drives via `/.tokenme/index.jsonl` and Levels 1–3 compliance. |
 | **[`Contributing Language Extractors`](docs/CONTRIBUTING_EXTRACTORS.md)** | Step-by-step stdlib lexer guide, `NativeExtractionResult` contract, and `unittest` template for adding non-Python `SYMBOL_EXTRACTORS` plugins. |
-| **[`Architecture Decision Records (ADR-001..019)`](docs/decisions/)** | Chronological, leaf-hashed engineering rationale and rejected-alternative postmortems governing every rule in `TOKENME` v2.2–v2.3. |
+| **[`Architecture Decision Records (ADR-001..020)`](docs/decisions/)** | Chronological, leaf-hashed engineering rationale and rejected-alternative postmortems governing every rule in `TOKENME` v2.2–v2.4. |
 
 ---
 

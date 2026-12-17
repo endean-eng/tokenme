@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """
-tokenme-sync.py (v2.3.0)
+tokenme-sync.py (v2.4.0)
 Zero-dependency, fail-closed structural reference scaffolder, polymorphic AST/polyglot
 signature locker, hop-distance sharding & hysteresis engine, deterministic agent triage
-dispatcher, and Multi-Tier Merkle state synchronizer for the TOKENME (v2.3) specification.
+dispatcher, and Multi-Tier Merkle state synchronizer for the TOKENME (v2.4) specification.
 
 Implements & Harmonizes:
   - ADR-001..010: Context Triad, .txt Coordinate Grammar, Mipmap Shards, AST & Opaque L4 Sidecars
@@ -16,6 +16,13 @@ Implements & Harmonizes:
   - ADR-017: Non-Blocking UTF-8 Byte Budget Advisories & Cryptographic Overage Locks
   - ADR-018: Polyglot Manifest Registry, GOVERNANCE Archetype, Single-Table ADRs & [SIG_DRIFT] Locks
   - ADR-019: Declarative .tokenme/config.json Control Plane, 3-Tier Guardbands & Semantic STATE_ROOT
+  - ADR-020: Hybrid # === [ADRS] === Blast-Radius Indexing, Multi-Dialect Scraping & TOKENME.decisions.txt Sharding
+
+Changelog (v2.4.0):
+  - Replaced legacy ADR slug/span rows with 5-column # === [ADRS] === blast-radius index (path | hash_8hex | status | lineage | touchpoints).
+  - Added Tier-1 multi-dialect stdlib header scraping (AADR v1.0 bullets/tables, YAML/MADR frontmatter, Nygard ## Status) and B_strip touchpoint-stripped hashing.
+  - Added Tier-2 [AGENT_POPULATE_TOUCHPOINTS] hydration, stateless [ADR_DRIFT] triage/--ack lifecycle, and Exit 1 lexical anti-prose --check validation.
+  - Added hysteresis-gated TOKENME.decisions.txt modality ejection, Proposed/pinned_adrs root pinning, and config_version: 1 ADR keys.
 
 Changelog (v2.3.0):
   - Added opt-in double-quote JSONC .tokenme/config.json control-plane loader and fail-closed 3-tier schema validator.
@@ -73,8 +80,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Dict, FrozenSet, List, Optional, Sequence, Set, Tuple, Union
 
-VERSION = "2.3.0"
-SPEC_VERSION = "2.3"
+VERSION = "2.4.0"
+SPEC_VERSION = "2.4"
 
 # --- ADR-013 & ADR-016 HC-03 Conservative UTF-8 Byte-to-Token Divisor ---
 BYTES_PER_TOKEN_SAFE = 2.8             # k_safe = 2.8 UTF-8 bytes per token (Zero tiktoken)
@@ -121,9 +128,25 @@ RASTER_CAD_BYTE_LIMIT = 10 * 1024 * 1024     # 10 MB
 
 # --- ADR-008, ADR-011 & ADR-016 Merkle & Signature Constants ---
 DEFAULT_LEAF_HASH_LEN = 6
+DEFAULT_ADR_HASH_LEN = 8
 DEFAULT_ROOT_HASH_LEN = 8
 FILE_CONTENT_HASH_LEN = 8
 STRUCT_SIG_HASH_LEN = 6
+ADR_SHARD_COUNT_THRESHOLD = 20
+ADR_HYSTERESIS_MERGE_RATIO = 0.65
+ADR_ROOT_PRESSURE_RATIO = 0.30
+DEFAULT_ADR_TOUCHPOINTS_MAX_BYTES = 140
+ADR_TOUCHPOINT_ITEM_MAX_BYTES = 48
+ADR_TOUCHPOINT_ITEM_MAX_TOKENS = 3
+ADR_TOUCHPOINT_MAX_ITEMS = 8
+ADR_PINNED_MAX_COUNT = 5
+DECISIONS_SHARD_FILENAME = "TOKENME.decisions.txt"
+ADR_UNFILLED_TOUCHPOINTS_STUB = "[AGENT_POPULATE_TOUCHPOINTS]"
+LINEAGE_BUCKET_ORDER: Tuple[str, ...] = ("Sup", "SupBy", "Ext", "Pres", "AmBy")
+FORBIDDEN_ADR_SUMMARY_VERBS: FrozenSet[str] = frozenset({
+    "adds", "uses", "defines", "enforces", "replaces", "implements",
+    "allows", "prevents", "requires", "introduces", "removes", "updates",
+})
 
 STATE_ROOT_PATTERN = re.compile(
     r"^(#\s*STATE_ROOT:\s*)([0-9a-fA-F]{6,64}|PENDING|MASKED_STATE_ROOT)(\s*)$",
@@ -172,6 +195,36 @@ _RE_SVG_TEXT = re.compile(r"<text[^>]*>(.*?)</text>", re.IGNORECASE | re.DOTALL)
 _RE_SVG_TAG = re.compile(r"<[^>]+>")
 _RE_PDF_PAGE = re.compile(rb"/Type\s*/Page\b")
 _RE_PDF_ASCII = re.compile(rb"\(([\x20-\x7e]{4,200})\)")
+_RE_PINNED_ADR_ID = re.compile(r"^(?:ADR|IDR|DEC)-[A-Za-z0-9]{1,8}$", re.IGNORECASE)
+_RE_PREAMBLE_BODY_HEADING = re.compile(r"^#{2,3}\s+(?!Status\b)", re.IGNORECASE)
+_RE_NYGARD_STATUS_HEADING = re.compile(r"^#{2,3}\s+Status\s*$", re.IGNORECASE)
+_RE_ANY_MD_HEADING = re.compile(r"^#{1,6}\s+")
+_RE_YAML_TP_KEY = re.compile(r"^[ \t]*(?:touchpoints|applies[-_]to)\s*:(.*)$", re.IGNORECASE)
+_RE_YAML_LIST_ITEM = re.compile(r"^[ \t]+-\s+(.*)$")
+_RE_YAML_KV = re.compile(r"^[ \t]*([A-Za-z0-9_-]+)\s*:\s*(.*)$")
+_RE_MD_TP_LINE = re.compile(
+    r"^(?:(?:[*-]\s+)?\*\*(?:Touchpoints|Applies[-_ ]To):\*\*[ \t]*(.*)|\|\s*(?:\*\*)?(?:Touchpoints|Applies[-_ ]To)(?:\*\*)?\s*\|\s*([^|]*)\|?)\s*$",
+    re.IGNORECASE,
+)
+_RE_MD_META_BULLET = re.compile(r"^(?:[*-]\s+)?\*\*([^*:]+):\*\*[ \t]*(.+)$")
+_RE_MD_META_TABLE_ROW = re.compile(r"^\|\s*\*\*([^*|]+)\*\*\s*\|\s*([^|]+?)\s*\|?\s*$")
+_RE_LEADING_ALPHA = re.compile(r"^([A-Za-z]+)")
+_RE_NYGARD_SUPERSEDED_LINE = re.compile(r"^(?:superseded|replaced|obsoleted)\b", re.IGNORECASE)
+_RE_LINEAGE_TOKEN = re.compile(
+    r"(?P<verb>partially\s+superseded\s+by|superseded\s+by|replaced\s+by|amended\s+by|ammended\s+by|supersedes|preserves|harmonizes(?:\s+with)?|extends|refines|amends|dependencies)"
+    r"|\b(?:(?P<prefix>ADR|IDR)-?(?P<id1>[0-9]{1,6}[A-Za-z]?)|DEC-(?P<id2>[0-9]{1,6}[A-Za-z]?))\b",
+    re.IGNORECASE,
+)
+_RE_SELF_ADR_DIGITS = re.compile(r"^(?:(?:ADR|IDR|DEC)-?)?([0-9]{1,6}[A-Za-z]?)(?:$|[-_])", re.IGNORECASE)
+_RE_BARE_ID_TOKEN = re.compile(r"^([0-9]{1,6}[A-Za-z]?)$")
+_RE_INACTIVE_TP = re.compile(r"^\[INACTIVE(?:\s*->\s*(?:ADR|IDR|DEC)-[A-Za-z0-9]{1,8})?\]$")
+_RE_INLINE_ADR_DRIFT = re.compile(r"^\[ADR_DRIFT:\s*([0-9a-fA-F]{6,64})->([0-9a-fA-F]{6,64})\]\s*")
+_RE_SECTION_BANNER_TOKEN = re.compile(r"^#\s*===\s*\[[A-Za-z0-9_-]+\]\s*===$")
+_RE_L2_DECISIONS_PTR = re.compile(
+    r"^#\s*L2_DECISIONS_SHARD:\s*\./TOKENME\.decisions\.txt\s*\(total=(\d+),\s*active=(\d+)\)\s*$"
+)
+_RE_ADR_HEX_HASH = re.compile(r"^[0-9a-fA-F]{6,64}$")
+_RE_ADR_COUNT_HDR = re.compile(r"^#\s*ADR_COUNT:\s*(\d+)", re.MULTILINE)
 
 UNFILLED_ROLE_PLACEHOLDERS: Tuple[str, ...] = (
     "[BOOTSTRAP_REQUIRED",
@@ -184,8 +237,9 @@ UNFILLED_PLACEHOLDER_PATTERNS: Tuple[str, ...] = UNFILLED_ROLE_PLACEHOLDERS
 
 DEFAULT_AGENTS_MD_TEMPLATE = """# AGENTS.md — Agentic Governance & Epistemic Routing Laws
 
-### Epistemic State & Declarative Sync (`TOKENME` v2.3)
+### Epistemic State & Declarative Sync (`TOKENME` v2.4)
 - Read `./TOKENME.txt` (and any mounted child shards relevant to your scope) BEFORE executing broad directory searches (`grep`, `find`) or full-file reads. Use `[Lstart-Lend]` coordinates for surgical L3 reads.
+- Treat `# === [ADRS] ===` (and `./TOKENME.decisions.txt` when mounted) strictly as a blast-radius routing index: whenever a task touches a file, symbol, CLI flag, section, or parent ADR listed in an active (`Proposed`, `Accepted`, or `Implemented`) row's `touchpoints` or `lineage`, read that full ADR `.md` file before proposing or writing mutations. Keep ADR `touchpoints` strictly noun-only (zero summary verbs or sentence punctuation).
 - Run `python tokenme-sync.py --triage` to locate `[BOOTSTRAP_REQUIRED]`, `[STALE_EDGE]`, `[SIG_DRIFT]` (including inline `[SIG_DRIFT: s0->s1]` in `[FILES]` Column 5), or `STALE_HASH` items across shards without reading clean manifests.
 - Resolve `[SIG_DRIFT: s0->s1]` in `[FILES]` Column 5 by updating or verifying the declarative summary and deleting the `[SIG_DRIFT: ...]` prefix (or run `python tokenme-sync.py --ack <path>` when shell execution is permitted and the contract is unchanged).
 - For non-Python files referenced by `[TOPOLOGY]` anchors, replace `[AGENT_POPULATE_SYMBOLS]` in `[FILES]` Column 4 with `syms=[fnA, Class.method]` or `keys=[k1, k2]`; unreferenced `[AGENT_POPULATE_SYMBOLS]` stubs are non-blocking advisories.
@@ -299,6 +353,7 @@ class ShardingConfig:
     shard_trigger_symbols: int = SHARD_TRIGGER_SYMBOLS
     opaque_shard_count_threshold: int = OPAQUE_SHARD_COUNT_THRESHOLD
     opaque_lines_per_asset: int = OPAQUE_LINES_PER_ASSET
+    adr_shard_count_threshold: int = ADR_SHARD_COUNT_THRESHOLD
 
 
 @dataclass(frozen=True)
@@ -322,6 +377,8 @@ class DiscoveryConfig:
     adr_dirs_overridden: bool = False
     extra_ignore_dirs: Tuple[str, ...] = ()
     extra_ignore_patterns: Tuple[str, ...] = ()
+    adr_touchpoints_max_bytes: int = DEFAULT_ADR_TOUCHPOINTS_MAX_BYTES
+    pinned_adrs: Tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -362,7 +419,8 @@ DUMP_CONFIG_TEMPLATE: str = """{
     "dir_projected_line_ceiling": 100,     // valid: >= 25
     "shard_trigger_symbols": 75,           // valid: >= 10
     "opaque_shard_count_threshold": 8,     // valid: >= 1
-    "opaque_lines_per_asset": 5            // valid: >= 1
+    "opaque_lines_per_asset": 5,           // valid: >= 1
+    "adr_shard_count_threshold": 20        // valid: 5..100
   },
 
   // Tier B: Coupled Hysteresis, Guardband & Triage Efficiency Ratios
@@ -384,7 +442,9 @@ DUMP_CONFIG_TEMPLATE: str = """{
     "l4_raster_max_mb": 10,                // valid: >= 1
     "adr_dirs": ["docs/adr", "docs/decisions"], // valid: non-empty list of relative POSIX paths
     "extra_ignore_dirs": [],               // additive directory names unioned with built-in defaults
-    "extra_ignore_patterns": []            // additive fnmatch globs unioned with built-in defaults
+    "extra_ignore_patterns": [],           // additive fnmatch globs unioned with built-in defaults
+    "adr_touchpoints_max_bytes": 140,      // valid: 48..280
+    "pinned_adrs": []                      // optional up to 5 ADR IDs pinned inline when sharded
   },
 
   // Custom Extension-to-Archetype Routing & Optional Budget Overrides
@@ -426,6 +486,7 @@ _SHARDING_CONFIG_KEYS: FrozenSet[str] = frozenset(
         "shard_trigger_symbols",
         "opaque_shard_count_threshold",
         "opaque_lines_per_asset",
+        "adr_shard_count_threshold",
     }
 )
 _CONTROL_LOOP_CONFIG_KEYS: FrozenSet[str] = frozenset(
@@ -448,6 +509,8 @@ _DISCOVERY_CONFIG_KEYS: FrozenSet[str] = frozenset(
         "adr_dirs",
         "extra_ignore_dirs",
         "extra_ignore_patterns",
+        "adr_touchpoints_max_bytes",
+        "pinned_adrs",
     }
 )
 _ARCHETYPES_CONFIG_KEYS: FrozenSet[str] = frozenset(
@@ -571,6 +634,7 @@ def _validate_sharding_section(raw_sec: Dict[str, object]) -> Tuple[ShardingConf
     trig_syms = _require_cfg_int(raw_sec["shard_trigger_symbols"], "sharding.shard_trigger_symbols") if "shard_trigger_symbols" in raw_sec else defs.shard_trigger_symbols
     opaque_cnt = _require_cfg_int(raw_sec["opaque_shard_count_threshold"], "sharding.opaque_shard_count_threshold") if "opaque_shard_count_threshold" in raw_sec else defs.opaque_shard_count_threshold
     opaque_lines = _require_cfg_int(raw_sec["opaque_lines_per_asset"], "sharding.opaque_lines_per_asset") if "opaque_lines_per_asset" in raw_sec else defs.opaque_lines_per_asset
+    adr_shard_cnt = _require_cfg_int(raw_sec["adr_shard_count_threshold"], "sharding.adr_shard_count_threshold") if "adr_shard_count_threshold" in raw_sec else defs.adr_shard_count_threshold
 
     if hop0 < 500:
         raise ConfigValidationError("sharding.hop0_split_tokens must be >= 500.")
@@ -596,6 +660,8 @@ def _validate_sharding_section(raw_sec: Dict[str, object]) -> Tuple[ShardingConf
         raise ConfigValidationError("sharding.opaque_shard_count_threshold must be >= 1.")
     if opaque_lines < 1:
         raise ConfigValidationError("sharding.opaque_lines_per_asset must be >= 1.")
+    if not (5 <= adr_shard_cnt <= 100):
+        raise ConfigValidationError("sharding.adr_shard_count_threshold must be within 5..100.")
 
     eff = ShardingConfig(
         hop0_split_tokens=hop0,
@@ -610,6 +676,7 @@ def _validate_sharding_section(raw_sec: Dict[str, object]) -> Tuple[ShardingConf
         shard_trigger_symbols=trig_syms,
         opaque_shard_count_threshold=opaque_cnt,
         opaque_lines_per_asset=opaque_lines,
+        adr_shard_count_threshold=adr_shard_cnt,
     )
     delta: Dict[str, object] = {}
     for k in sorted(_SHARDING_CONFIG_KEYS):
@@ -664,6 +731,7 @@ def _validate_discovery_section(
     nat_p = _require_cfg_int(raw_sec["l4_native_pdf_max_pages"], "discovery.l4_native_pdf_max_pages") if "l4_native_pdf_max_pages" in raw_sec else defs.l4_native_pdf_max_pages
     nat_mb = _normalize_mb_value(raw_sec["l4_native_pdf_max_mb"], "discovery.l4_native_pdf_max_mb") if "l4_native_pdf_max_mb" in raw_sec else defs.l4_native_pdf_max_mb
     rast_mb = _normalize_mb_value(raw_sec["l4_raster_max_mb"], "discovery.l4_raster_max_mb") if "l4_raster_max_mb" in raw_sec else defs.l4_raster_max_mb
+    adr_tp_max = _require_cfg_int(raw_sec["adr_touchpoints_max_bytes"], "discovery.adr_touchpoints_max_bytes") if "adr_touchpoints_max_bytes" in raw_sec else defs.adr_touchpoints_max_bytes
 
     if max_kb < 16:
         raise ConfigValidationError("discovery.max_file_size_kb must be >= 16.")
@@ -673,6 +741,8 @@ def _validate_discovery_section(
         raise ConfigValidationError("discovery.l4_flat_pdf_max_pages must be >= 1.")
     if nat_p < 1:
         raise ConfigValidationError("discovery.l4_native_pdf_max_pages must be >= 1.")
+    if not (48 <= adr_tp_max <= 280):
+        raise ConfigValidationError("discovery.adr_touchpoints_max_bytes must be within 48..280.")
 
     if "adr_dirs" in raw_sec:
         raw_adrs = raw_sec["adr_dirs"]
@@ -726,6 +796,23 @@ def _validate_discovery_section(
     else:
         extra_pats_tuple = ()
 
+    if "pinned_adrs" in raw_sec:
+        raw_pinned = raw_sec["pinned_adrs"]
+        if not isinstance(raw_pinned, list):
+            raise ConfigValidationError("discovery.pinned_adrs must be a list of ADR IDs.")
+        if len(raw_pinned) > ADR_PINNED_MAX_COUNT:
+            raise ConfigValidationError(
+                f"discovery.pinned_adrs must contain at most {ADR_PINNED_MAX_COUNT} entries."
+            )
+        cleaned_pinned: List[str] = []
+        for entry in raw_pinned:
+            if not isinstance(entry, str) or entry != entry.strip() or not _RE_PINNED_ADR_ID.fullmatch(entry):
+                raise ConfigValidationError(f"Invalid ADR ID in discovery.pinned_adrs: '{entry}'.")
+            cleaned_pinned.append(entry.upper())
+        pinned_tuple = tuple(dict.fromkeys(cleaned_pinned))
+    else:
+        pinned_tuple = ()
+
     eff = DiscoveryConfig(
         max_file_size_kb=max_kb,
         opaque_icon_min_px=min_px,
@@ -738,6 +825,8 @@ def _validate_discovery_section(
         adr_dirs_overridden=adr_dirs_overridden,
         extra_ignore_dirs=extra_dirs_tuple,
         extra_ignore_patterns=extra_pats_tuple,
+        adr_touchpoints_max_bytes=adr_tp_max,
+        pinned_adrs=pinned_tuple,
     )
     delta: Dict[str, object] = {}
     for k in (
@@ -748,6 +837,7 @@ def _validate_discovery_section(
         "l4_native_pdf_max_pages",
         "l4_native_pdf_max_mb",
         "l4_raster_max_mb",
+        "adr_touchpoints_max_bytes",
     ):
         val = getattr(eff, k)
         if val != getattr(defs, k):
@@ -758,6 +848,8 @@ def _validate_discovery_section(
         delta["extra_ignore_dirs"] = list(extra_dirs_tuple)
     if extra_pats_tuple:
         delta["extra_ignore_patterns"] = list(extra_pats_tuple)
+    if pinned_tuple:
+        delta["pinned_adrs"] = list(pinned_tuple)
     return eff, delta
 
 
@@ -1239,6 +1331,25 @@ class ADRRecord:
     leaf_hash: str
     line_count: int = 1
     anchor_sigs: Dict[str, str] = field(default_factory=dict)
+    canonical_status: str = "Unknown"
+    lineage: str = "-"
+    scraped_touchpoints: Optional[str] = None
+    superseded_by: Optional[str] = None
+    effective_touchpoints: str = ADR_UNFILLED_TOUCHPOINTS_STUB
+    has_tier1_touchpoints: bool = False
+    has_adr_drift: bool = False
+
+
+@dataclass
+class HarvestedADRRow:
+    rel_posix: str
+    hash_8hex: str
+    status: str
+    lineage: str
+    touchpoints: str
+    shard_rel_posix: str
+    line_number: int
+    raw_row: str
 
 
 @dataclass(frozen=True)
@@ -1303,6 +1414,10 @@ class HarvestedShardState:
     check_marker_hits: List[Tuple[int, str]] = field(default_factory=list)
     sig_drift_lines: List[int] = field(default_factory=list)
     adr_entries: Set[Tuple[str, str]] = field(default_factory=set)
+    adr_rows: List[HarvestedADRRow] = field(default_factory=list)
+    adr_row_map: Dict[str, HarvestedADRRow] = field(default_factory=dict)
+    l2_decisions_ptr: Optional[Tuple[int, int]] = None
+    has_adr_bootstrap_header: bool = False
     shard_roots: Dict[str, str] = field(default_factory=dict)
     file_rows: List[HarvestedRow] = field(default_factory=list)
 
@@ -2119,6 +2234,154 @@ def resolve_decisions_dirs(
     return [fallback] if fallback.is_dir() else []
 
 
+_MD_LINEAGE_KEY_MAP: Dict[str, str] = {
+    "supersedes / refines": "Ext",
+    "supersedes": "Sup",
+    "superseded by": "SupBy",
+    "extends": "Ext",
+    "refines": "Ext",
+    "amends": "Ext",
+    "preserves": "Pres",
+    "dependencies": "Ext",
+}
+_YAML_LINEAGE_KEY_MAP: Dict[str, str] = {
+    "supersedes": "Sup",
+    "superseded-by": "SupBy",
+    "superseded_by": "SupBy",
+    "extends": "Ext",
+    "refines": "Ext",
+    "amends": "Ext",
+    "dependencies": "Ext",
+    "preserves": "Pres",
+}
+_STATUS_CANONICAL_MAP: Dict[str, str] = {
+    "proposed": "Proposed",
+    "draft": "Proposed",
+    "pending": "Proposed",
+    "accepted": "Accepted",
+    "approved": "Accepted",
+    "active": "Accepted",
+    "implemented": "Implemented",
+    "ratified": "Implemented",
+    "superseded": "Superseded",
+    "replaced": "Superseded",
+    "obsoleted": "Superseded",
+    "deprecated": "Deprecated",
+    "retired": "Deprecated",
+    "rejected": "Deprecated",
+}
+_VALID_CANONICAL_ADR_STATUSES: FrozenSet[str] = frozenset(
+    {"Proposed", "Accepted", "Implemented", "Superseded", "Deprecated"}
+)
+
+
+def _resolve_adr_hash_len(leaf_len: int, adr_hash_len: Optional[int]) -> int:
+    """Resolve the ADR digest length while keeping sidecar DEFAULT_LEAF_HASH_LEN (6) decoupled."""
+    # Why: Sidecar callers pass leaf_len=6 explicitly; ADR rows default to 8 hex chars unless overridden.
+    if adr_hash_len is not None:
+        return adr_hash_len
+    return leaf_len if leaf_len != DEFAULT_LEAF_HASH_LEN else DEFAULT_ADR_HASH_LEN
+
+
+def _clean_tp_item(raw: str) -> str:
+    item = raw.strip()
+    while len(item) >= 2 and item[0] == item[-1] and item[0] in ("`", '"', "'"):
+        item = item[1:-1].strip()
+    return item.replace("|", ";").strip()
+
+
+def _parse_touchpoint_inline_items(raw_val: str) -> List[str]:
+    s = raw_val.strip()
+    if len(s) >= 2 and s.startswith("[") and s.endswith("]"):
+        s = s[1:-1].strip()
+    if not s:
+        return []
+    out: List[str] = []
+    for part in s.split(","):
+        cleaned = _clean_tp_item(part)
+        if cleaned:
+            out.append(cleaned)
+    return out
+
+
+def _normalize_canonical_adr_status(raw_status: Optional[str]) -> str:
+    if not raw_status:
+        return "Unknown"
+    cleaned = raw_status.strip().lstrip("`\"'* ")
+    m = _RE_LEADING_ALPHA.match(cleaned)
+    if not m:
+        return "Unknown"
+    return _STATUS_CANONICAL_MAP.get(m.group(1).lower(), "Unknown")
+
+
+def _lineage_sort_key(tok: str) -> Tuple[int, str, str]:
+    if tok and tok[-1].isalpha():
+        return (int(tok[:-1]), tok[-1].upper(), tok)
+    return (int(tok), "", tok)
+
+
+def _extract_adr_lineage(
+    record_id: str,
+    canonical_status: str,
+    clauses: Sequence[Tuple[str, str]],
+) -> Tuple[str, Optional[str]]:
+    m_self = _RE_SELF_ADR_DIGITS.match(record_id.strip())
+    self_norm = (m_self.group(1).lstrip("0") or "0").upper() if m_self else None
+    buckets: Dict[str, Dict[str, str]] = {b: {} for b in LINEAGE_BUCKET_ORDER}
+
+    for default_bucket, clause_text in clauses:
+        if not clause_text:
+            continue
+        cur = default_bucket
+        for m in _RE_LINEAGE_TOKEN.finditer(clause_text):
+            verb = m.group("verb")
+            if verb is not None:
+                v_low = " ".join(verb.lower().split())
+                if v_low == "partially superseded by":
+                    cur = "SupBy" if canonical_status == "Superseded" else "AmBy"
+                elif v_low in ("superseded by", "replaced by"):
+                    cur = "SupBy"
+                elif v_low in ("amended by", "ammended by"):
+                    cur = "SupBy" if canonical_status == "Superseded" else "AmBy"
+                elif v_low == "supersedes":
+                    cur = "Sup"
+                elif v_low == "preserves":
+                    cur = "Pres"
+                else:
+                    cur = "Ext"
+                continue
+            tok = m.group("id1") or m.group("id2")
+            if not tok:
+                continue
+            norm_k = (tok.lstrip("0") or "0").upper()
+            if self_norm is not None and norm_k == self_norm:
+                continue
+            bmap = buckets[cur]
+            prev = bmap.get(norm_k)
+            if prev is None or len(tok) > len(prev):
+                bmap[norm_k] = tok
+
+    ordered_buckets: Dict[str, List[str]] = {
+        b: sorted(buckets[b].values(), key=_lineage_sort_key) for b in LINEAGE_BUCKET_ORDER
+    }
+    superseded_by = ordered_buckets["SupBy"][0] if ordered_buckets["SupBy"] else None
+    lineage_parts = [f"{b}:{','.join(ordered_buckets[b])}" for b in LINEAGE_BUCKET_ORDER if ordered_buckets[b]]
+    return (";".join(lineage_parts) if lineage_parts else "-"), superseded_by
+
+
+def _normalize_yaml_lineage_clause(raw_items: Sequence[str]) -> str:
+    tokens: List[str] = []
+    for raw in raw_items:
+        cleaned = _clean_tp_item(raw)
+        if not cleaned:
+            continue
+        if _RE_BARE_ID_TOKEN.fullmatch(cleaned):
+            tokens.append(f"ADR-{cleaned}")
+        else:
+            tokens.append(cleaned)
+    return ", ".join(tokens)
+
+
 def parse_adr_metadata(
     adr_path: Path, root: Path, leaf_len: int, include_sigs: bool = True
 ) -> ADRRecord:
@@ -2134,7 +2397,13 @@ def parse_adr_metadata(
         iso_date = "N/A"
         title_slug = adr_path.stem[len(rec_id) + 1 :] if m_adv else adr_path.stem
 
-    status_val = "Proposed"
+    status_val = "Unknown"
+    canonical_status = "Unknown"
+    lineage = "-"
+    scraped_tp: Optional[str] = None
+    superseded_by: Optional[str] = None
+    effective_tp = ADR_UNFILLED_TOUCHPOINTS_STUB
+    has_tier1_tp = False
     line_count = 1
     anchor_sigs: Dict[str, str] = {}
     raw_bytes = b""
@@ -2143,25 +2412,211 @@ def parse_adr_metadata(
     except OSError:
         pass
 
-    norm_bytes = raw_bytes.replace(b"\r\n", b"\n").strip()
-    digest = hashlib.sha256(norm_bytes).hexdigest()[:leaf_len]
-    if raw_bytes:
-        text = raw_bytes.decode("utf-8", errors="ignore")
-        if "\r" in text:
-            text = text.replace("\r\n", "\n").replace("\r", "\n")
-        lines = text.splitlines()
-        line_count = max(1, len(lines))
-        m_stat = _RE_ADR_STATUS.search(text)
-        if m_stat:
-            status_val = m_stat.group(1).strip().strip("`").strip()
-        if iso_date == "N/A":
-            m_date = _RE_ADR_ISO_DATE.search(text)
-            if m_date:
-                iso_date = m_date.group(1)
-        if include_sigs:
-            anchor_sigs, _ = scan_non_python_structural_sigs(
-                rel_posix, text, archetype="SPEC_DOC", precomputed_lines=lines
-            )
+    if not raw_bytes:
+        digest = hashlib.sha256(b"").hexdigest()[:leaf_len]
+        return ADRRecord(
+            rel_posix=rel_posix,
+            record_id=rec_id,
+            iso_date=iso_date,
+            title_slug=title_slug,
+            status=status_val,
+            leaf_hash=digest,
+            line_count=line_count,
+            anchor_sigs=anchor_sigs,
+            canonical_status=canonical_status,
+            lineage=lineage,
+            scraped_touchpoints=scraped_tp,
+            superseded_by=superseded_by,
+            effective_touchpoints=effective_tp,
+            has_tier1_touchpoints=has_tier1_tp,
+            has_adr_drift=False,
+        )
+
+    text = raw_bytes.decode("utf-8", errors="ignore")
+    if "\r" in text:
+        text = text.replace("\r\n", "\n").replace("\r", "\n")
+    lines = text.splitlines()
+    line_count = max(1, len(lines))
+
+    has_yaml = False
+    yaml_end = 0
+    if lines and lines[0].strip() == "---":
+        for idx in range(1, min(len(lines), 60)):
+            if lines[idx].strip() in ("---", "..."):
+                has_yaml = True
+                yaml_end = idx
+                break
+
+    md_start = yaml_end + 1 if has_yaml else 0
+    first_body_heading_idx = len(lines)
+    # Why: Stop preamble scraping at the first non-Status H2/H3 heading so body examples (e.g. ADR-007 H3) never strip from B_strip.
+    for idx in range(md_start, len(lines)):
+        if _RE_PREAMBLE_BODY_HEADING.match(lines[idx].strip()):
+            first_body_heading_idx = idx
+            break
+    md_preamble_end = min(len(lines), 60, first_body_heading_idx)
+
+    omitted_indices: Set[int] = set()
+    yaml_status: Optional[str] = None
+    yaml_tp_items: List[str] = []
+    yaml_lineage_clauses: List[Tuple[str, str]] = []
+
+    if has_yaml:
+        idx = 1
+        while idx < yaml_end:
+            ln = lines[idx]
+            m_ytp = _RE_YAML_TP_KEY.match(ln)
+            if m_ytp:
+                omitted_indices.add(idx)
+                inline_val = m_ytp.group(1).strip()
+                if inline_val:
+                    yaml_tp_items.extend(_parse_touchpoint_inline_items(inline_val))
+                    idx += 1
+                    continue
+                j = idx + 1
+                while j < yaml_end:
+                    m_li = _RE_YAML_LIST_ITEM.match(lines[j])
+                    if m_li:
+                        omitted_indices.add(j)
+                        cleaned = _clean_tp_item(m_li.group(1))
+                        if cleaned:
+                            yaml_tp_items.append(cleaned)
+                        j += 1
+                    elif not lines[j].strip():
+                        k = j + 1
+                        while k < yaml_end and not lines[k].strip():
+                            k += 1
+                        if k < yaml_end and _RE_YAML_LIST_ITEM.match(lines[k]):
+                            j += 1
+                        else:
+                            break
+                    else:
+                        break
+                idx = j
+                continue
+
+            m_ykv = _RE_YAML_KV.match(ln)
+            if m_ykv:
+                yk = m_ykv.group(1).strip().lower()
+                yv = m_ykv.group(2).strip()
+                if yk == "status" and yv and yaml_status is None:
+                    yaml_status = _clean_tp_item(yv)
+                    idx += 1
+                    continue
+                if yk in _YAML_LINEAGE_KEY_MAP:
+                    bkt = _YAML_LINEAGE_KEY_MAP[yk]
+                    raw_l_items: List[str] = []
+                    if yv:
+                        if len(yv) >= 2 and yv.startswith("[") and yv.endswith("]"):
+                            raw_l_items.extend(p.strip() for p in yv[1:-1].split(",") if p.strip())
+                        else:
+                            raw_l_items.append(yv)
+                        idx += 1
+                    else:
+                        j = idx + 1
+                        while j < yaml_end:
+                            m_li = _RE_YAML_LIST_ITEM.match(lines[j])
+                            if m_li:
+                                raw_l_items.append(m_li.group(1).strip())
+                                j += 1
+                            elif not lines[j].strip():
+                                k = j + 1
+                                while k < yaml_end and not lines[k].strip():
+                                    k += 1
+                                if k < yaml_end and _RE_YAML_LIST_ITEM.match(lines[k]):
+                                    j += 1
+                                else:
+                                    break
+                            else:
+                                break
+                        idx = j
+                    clause_s = _normalize_yaml_lineage_clause(raw_l_items)
+                    if clause_s:
+                        yaml_lineage_clauses.append((bkt, clause_s))
+                    continue
+            idx += 1
+
+    md_status: Optional[str] = None
+    md_tp_items: List[str] = []
+    md_lineage_clauses: List[Tuple[str, str]] = []
+    for idx in range(md_start, md_preamble_end):
+        s_ln = lines[idx].strip()
+        m_mtp = _RE_MD_TP_LINE.match(s_ln)
+        if m_mtp:
+            omitted_indices.add(idx)
+            raw_tp = (m_mtp.group(1) if m_mtp.group(1) is not None else (m_mtp.group(2) or "")).strip()
+            md_tp_items.extend(_parse_touchpoint_inline_items(raw_tp))
+            continue
+        m_mb = _RE_MD_META_BULLET.match(s_ln)
+        m_mt = _RE_MD_META_TABLE_ROW.match(s_ln) if not m_mb else None
+        if m_mb or m_mt:
+            raw_k = (m_mb.group(1) if m_mb else m_mt.group(1)).strip().lower()
+            raw_v = (m_mb.group(2) if m_mb else m_mt.group(2)).strip()
+            norm_k = " ".join(raw_k.split())
+            if norm_k == "status" and md_status is None:
+                md_status = raw_v.strip().strip("`").strip()
+            elif norm_k in _MD_LINEAGE_KEY_MAP:
+                md_lineage_clauses.append((_MD_LINEAGE_KEY_MAP[norm_k], raw_v))
+
+    nygard_status: Optional[str] = None
+    nygard_superseded_override = False
+    nygard_lines: List[str] = []
+    for idx in range(md_start, min(len(lines), 80)):
+        if _RE_NYGARD_STATUS_HEADING.match(lines[idx].strip()):
+            for j in range(idx + 1, len(lines)):
+                s_j = lines[j].strip()
+                if _RE_ANY_MD_HEADING.match(s_j) or s_j in ("---", "***", "___"):
+                    break
+                if s_j:
+                    if nygard_status is None:
+                        nygard_status = s_j
+                    if _RE_NYGARD_SUPERSEDED_LINE.match(s_j):
+                        nygard_superseded_override = True
+                    nygard_lines.append(s_j)
+            break
+
+    stripped_text = "\n".join(
+        ln.rstrip(" \t") for idx, ln in enumerate(lines) if idx not in omitted_indices
+    ).strip()
+    digest = hashlib.sha256(stripped_text.encode("utf-8")).hexdigest()[:leaf_len]
+
+    raw_status = md_status if md_status is not None else (yaml_status if yaml_status is not None else nygard_status)
+    status_val = raw_status if raw_status else "Unknown"
+    canonical_status = _normalize_canonical_adr_status(raw_status)
+    if md_status is None and yaml_status is None and nygard_superseded_override:
+        canonical_status = "Superseded"
+
+    lineage_clauses: List[Tuple[str, str]] = []
+    if raw_status:
+        lineage_clauses.append(("SupBy" if canonical_status == "Superseded" else "AmBy", raw_status))
+    lineage_clauses.extend(md_lineage_clauses)
+    lineage_clauses.extend(yaml_lineage_clauses)
+    if nygard_lines:
+        ny_bkt = "SupBy" if nygard_superseded_override else "Ext"
+        for ny_ln in nygard_lines:
+            lineage_clauses.append((ny_bkt, ny_ln))
+    lineage, superseded_by = _extract_adr_lineage(rec_id, canonical_status, lineage_clauses)
+
+    final_tp_items = md_tp_items if md_tp_items else yaml_tp_items
+    if final_tp_items:
+        scraped_tp = ", ".join(final_tp_items)
+        has_tier1_tp = True
+
+    if canonical_status in ("Superseded", "Deprecated"):
+        effective_tp = f"[INACTIVE -> ADR-{superseded_by}]" if superseded_by else "[INACTIVE]"
+    elif has_tier1_tp and scraped_tp is not None:
+        effective_tp = scraped_tp
+    else:
+        effective_tp = ADR_UNFILLED_TOUCHPOINTS_STUB
+
+    if iso_date == "N/A":
+        m_date = _RE_ADR_ISO_DATE.search(text)
+        if m_date:
+            iso_date = m_date.group(1)
+    if include_sigs:
+        anchor_sigs, _ = scan_non_python_structural_sigs(
+            rel_posix, text, archetype="SPEC_DOC", precomputed_lines=lines
+        )
 
     return ADRRecord(
         rel_posix=rel_posix,
@@ -2172,12 +2627,19 @@ def parse_adr_metadata(
         leaf_hash=digest,
         line_count=line_count,
         anchor_sigs=anchor_sigs,
+        canonical_status=canonical_status,
+        lineage=lineage,
+        scraped_touchpoints=scraped_tp,
+        superseded_by=superseded_by,
+        effective_touchpoints=effective_tp,
+        has_tier1_touchpoints=has_tier1_tp,
+        has_adr_drift=False,
     )
 
 
 def discover_adr_records(
     root: Path,
-    leaf_len: int = DEFAULT_LEAF_HASH_LEN,
+    leaf_len: int = DEFAULT_ADR_HASH_LEN,
     custom_dir: Optional[str] = None,
     include_sigs: bool = True,
     ignore_ctx: Optional[_WorkspaceIgnoreContext] = None,
@@ -3248,6 +3710,210 @@ _CHECK_FATAL_MARKERS: Tuple[str, ...] = (
 )
 
 
+def parse_adr_table_row(
+    stripped: str, rel_shard: str, line_no: int
+) -> Optional[HarvestedADRRow]:
+    if not stripped or stripped.startswith("#"):
+        return None
+    if stripped.startswith("|") and stripped.endswith("|"):
+        candidate = stripped[1:-1].strip()
+    else:
+        candidate = stripped
+    parts = [c.strip() for c in candidate.split("|", 4)]
+    if len(parts) < 5:
+        return None
+    for i in range(4):
+        if len(parts[i]) >= 2 and parts[i].startswith("`") and parts[i].endswith("`"):
+            parts[i] = parts[i][1:-1].strip()
+    if (
+        not parts[0]
+        or parts[0].startswith(":---")
+        or parts[0].lower() in ("path", "record id")
+        or not parts[0].lower().endswith(".md")
+    ):
+        return None
+    if not _RE_ADR_HEX_HASH.fullmatch(parts[1]):
+        return None
+    return HarvestedADRRow(
+        rel_posix=parts[0],
+        hash_8hex=parts[1].lower(),
+        status=parts[2],
+        lineage=parts[3],
+        touchpoints=parts[4],
+        shard_rel_posix=rel_shard,
+        line_number=line_no,
+        raw_row=stripped,
+    )
+
+
+def strip_adr_drift_prefix(tp: str) -> Tuple[Optional[Tuple[str, str]], str]:
+    s = tp.strip()
+    if not s.startswith("[ADR_DRIFT:"):
+        return None, s
+    m = _RE_INLINE_ADR_DRIFT.match(s)
+    if not m:
+        return None, s
+    return (m.group(1).lower(), m.group(2).lower()), s[m.end() :].strip()
+
+
+def _collect_harvested_adr_map(
+    shard_states: Dict[str, HarvestedShardState],
+) -> Dict[str, HarvestedADRRow]:
+    prior_adrs: Dict[str, HarvestedADRRow] = {}
+    dec_st = shard_states.get(DECISIONS_SHARD_FILENAME)
+    if dec_st is not None:
+        prior_adrs.update(dec_st.adr_row_map)
+    root_st = shard_states.get("TOKENME.txt")
+    if root_st is not None:
+        for rel_posix, h_row in root_st.adr_row_map.items():
+            existing = prior_adrs.get(rel_posix)
+            if existing is None:
+                prior_adrs[rel_posix] = h_row
+            else:
+                ex_unfilled = (
+                    ADR_UNFILLED_TOUCHPOINTS_STUB in existing.touchpoints
+                    or "[ADR_DRIFT:" in existing.touchpoints
+                )
+                rt_clean = (
+                    ADR_UNFILLED_TOUCHPOINTS_STUB not in h_row.touchpoints
+                    and "[ADR_DRIFT:" not in h_row.touchpoints
+                )
+                if ex_unfilled and rt_clean:
+                    prior_adrs[rel_posix] = h_row
+    return prior_adrs
+
+
+def merge_harvested_adr_rows(
+    adr_records: Sequence[ADRRecord],
+    shard_states: Dict[str, HarvestedShardState],
+    ack_targets: Optional[Set[str]] = None,
+) -> None:
+    """Merge Tier-1 ADR metadata with cached manifest touchpoints and lock [ADR_DRIFT] on body edits."""
+    prior_adrs = _collect_harvested_adr_map(shard_states)
+    for adr in adr_records:
+        if adr.canonical_status in ("Superseded", "Deprecated"):
+            adr.has_adr_drift = False
+            continue
+        if adr.has_tier1_touchpoints and adr.scraped_touchpoints is not None:
+            adr.effective_touchpoints = adr.scraped_touchpoints
+            adr.has_adr_drift = False
+            continue
+        prior = prior_adrs.get(adr.rel_posix)
+        if prior is None:
+            adr.effective_touchpoints = ADR_UNFILLED_TOUCHPOINTS_STUB
+            adr.has_adr_drift = False
+            continue
+        prior_drift, bare_tp = strip_adr_drift_prefix(prior.touchpoints)
+        if adr.canonical_status == "Unknown" and prior.status in _VALID_CANONICAL_ADR_STATUSES:
+            adr.canonical_status = prior.status
+            if adr.canonical_status in ("Superseded", "Deprecated"):
+                adr.effective_touchpoints = (
+                    f"[INACTIVE -> ADR-{adr.superseded_by}]" if adr.superseded_by else "[INACTIVE]"
+                )
+                adr.has_adr_drift = False
+                continue
+        if adr.lineage == "-" and prior.lineage and prior.lineage != "-":
+            adr.lineage = prior.lineage
+        if (
+            not bare_tp
+            or bare_tp == "-"
+            or ADR_UNFILLED_TOUCHPOINTS_STUB in bare_tp
+            or bare_tp.startswith("[INACTIVE")
+            or any(tok in bare_tp for tok in UNFILLED_ROLE_PLACEHOLDERS)
+        ):
+            adr.effective_touchpoints = ADR_UNFILLED_TOUCHPOINTS_STUB
+            adr.has_adr_drift = False
+            continue
+        if ack_targets and adr.rel_posix in ack_targets:
+            adr.effective_touchpoints = bare_tp
+            adr.has_adr_drift = False
+            continue
+        live_h = adr.leaf_hash.lower()
+        prior_h = prior.hash_8hex.lower()
+        if prior_h == live_h:
+            if prior_drift is not None:
+                adr.effective_touchpoints = f"[ADR_DRIFT: {prior_drift[0]}->{live_h}] {bare_tp}"
+                adr.has_adr_drift = True
+            else:
+                adr.effective_touchpoints = bare_tp
+                adr.has_adr_drift = False
+        else:
+            orig_h = prior_drift[0].lower() if prior_drift is not None else prior_h
+            if live_h == orig_h:
+                adr.effective_touchpoints = bare_tp
+                adr.has_adr_drift = False
+            else:
+                adr.effective_touchpoints = f"[ADR_DRIFT: {orig_h}->{live_h}] {bare_tp}"
+                adr.has_adr_drift = True
+
+
+def validate_adr_touchpoints_cell(
+    rel_posix: str,
+    status: str,
+    raw_touchpoints: str,
+    max_bytes: int = DEFAULT_ADR_TOUCHPOINTS_MAX_BYTES,
+) -> Optional[Tuple[str, str]]:
+    """Enforce noun-only ADR touchpoint coordinates, arity/byte bounds, and inactive compaction rules."""
+    tp = raw_touchpoints.strip()
+    if status in ("Superseded", "Deprecated"):
+        if _RE_INACTIVE_TP.fullmatch(tp):
+            return None
+        return (
+            "ADR_TOUCHPOINT_GRAMMAR",
+            f"Inactive ADR `{rel_posix}` must carry `[INACTIVE]` or `[INACTIVE -> ADR-NNN]`, got `{tp}`.",
+        )
+    if tp.startswith("[ADR_DRIFT:") or "[ADR_DRIFT:" in tp:
+        return ("ADR_DRIFT", f"Unacknowledged `[ADR_DRIFT]` on `{rel_posix}`: `{tp}`.")
+    if (
+        not tp
+        or tp == "-"
+        or ADR_UNFILLED_TOUCHPOINTS_STUB in tp
+        or any(tok in tp for tok in UNFILLED_ROLE_PLACEHOLDERS)
+    ):
+        return (
+            "UNFILLED_ADR_TOUCHPOINTS",
+            f"Active ADR `{rel_posix}` has unfilled touchpoints `{tp or '-'}`.",
+        )
+    if ";" in tp or ":" in tp or ". " in tp or tp.endswith("."):
+        return (
+            "ADR_TOUCHPOINT_GRAMMAR",
+            f"Forbidden sentence punctuation (`. `, trailing `.`, `:`, or `;`) in `{rel_posix}` touchpoints `{tp}`.",
+        )
+    tp_bytes = utf8_byte_len(tp)
+    if tp_bytes > max_bytes:
+        return (
+            "ADR_TOUCHPOINT_GRAMMAR",
+            f"`{rel_posix}` touchpoints length ({tp_bytes} B) exceeds {max_bytes} B ceiling.",
+        )
+    raw_items = tp.split(",")
+    if not (1 <= len(raw_items) <= ADR_TOUCHPOINT_MAX_ITEMS) or any(not seg.strip() for seg in raw_items):
+        return (
+            "ADR_TOUCHPOINT_GRAMMAR",
+            f"`{rel_posix}` touchpoints must contain 1..{ADR_TOUCHPOINT_MAX_ITEMS} non-empty comma-separated coordinates.",
+        )
+    for seg in raw_items:
+        item = seg.strip()
+        if len(item) >= 2 and item.startswith("`") and item.endswith("`"):
+            item = item[1:-1].strip()
+        if not item or utf8_byte_len(item) > ADR_TOUCHPOINT_ITEM_MAX_BYTES:
+            return (
+                "ADR_TOUCHPOINT_GRAMMAR",
+                f"`{rel_posix}` touchpoint item `{item}` exceeds {ADR_TOUCHPOINT_ITEM_MAX_BYTES} B limit.",
+            )
+        words = item.split()
+        if len(words) >= 2 and words[0].lower().rstrip(".,;:") in FORBIDDEN_ADR_SUMMARY_VERBS:
+            return (
+                "ADR_TOUCHPOINT_PROSE_DETECTED",
+                f"`{rel_posix}` touchpoint `{item}` begins with prohibited summary verb `{words[0]}`.",
+            )
+        if not _RE_SECTION_BANNER_TOKEN.fullmatch(item) and len(words) > ADR_TOUCHPOINT_ITEM_MAX_TOKENS:
+            return (
+                "ADR_TOUCHPOINT_GRAMMAR",
+                f"`{rel_posix}` touchpoint `{item}` has {len(words)} whitespace tokens (max {ADR_TOUCHPOINT_ITEM_MAX_TOKENS}).",
+            )
+    return None
+
+
 def _scan_shard_lines(
     rel_shard: str,
     lines: Sequence[str],
@@ -3268,12 +3934,17 @@ def _scan_shard_lines(
                 section = "TOPOLOGY"
             elif stripped.startswith("# === [FILES] ==="):
                 section = "FILES"
-            elif collect_root_tables and stripped.startswith("# === [ADRS] ==="):
+            elif stripped.startswith("# === [ADRS] ==="):
                 section = "ADRS"
             elif collect_root_tables and stripped.startswith("# === [SHARDS] ==="):
                 section = "SHARDS"
             else:
                 section = "OTHER"
+            continue
+
+        # Why: Short-circuit ADR_TOUCHPOINTS bootstrap comments so they route to Exit 1 instead of Exit 2 TOPOLOGY fatal markers.
+        if stripped.startswith("# [BOOTSTRAP_REQUIRED") and "ADR_TOUCHPOINTS" in stripped:
+            st.has_adr_bootstrap_header = True
             continue
 
         if collect_check_gates:
@@ -3324,13 +3995,25 @@ def _scan_shard_lines(
                     st.file_rows.append(h_row)
                 else:
                     st.rows[h_row.rel_path] = h_row
-        elif collect_root_tables and section in ("ADRS", "SHARDS"):
+        elif section == "ADRS":
+            if stripped.startswith("#"):
+                m_ptr = _RE_L2_DECISIONS_PTR.match(stripped)
+                if m_ptr:
+                    st.l2_decisions_ptr = (int(m_ptr.group(1)), int(m_ptr.group(2)))
+                continue
+            h_adr = parse_adr_table_row(stripped, rel_shard, idx)
+            if h_adr is not None:
+                st.adr_rows.append(h_adr)
+                st.adr_row_map[h_adr.rel_posix] = h_adr
+            elif collect_root_tables and stripped.startswith("|") and stripped.endswith("|"):
+                cells = [c.strip() for c in stripped[1:-1].split("|")]
+                if len(cells) >= 5 and cells[0] and not cells[0].startswith(":---") and cells[0].lower() != "record id":
+                    st.adr_entries.add((cells[3], cells[4]))
+        elif collect_root_tables and section == "SHARDS":
             if stripped.startswith("|") and stripped.endswith("|"):
                 cells = [c.strip() for c in stripped[1:-1].split("|")]
                 if cells and not cells[0].startswith(":---"):
-                    if section == "ADRS" and len(cells) >= 5:
-                        st.adr_entries.add((cells[3], cells[4]))
-                    elif section == "SHARDS" and len(cells) >= 6 and cells[1].startswith("`./"):
+                    if len(cells) >= 6 and cells[1].startswith("`./"):
                         st.shard_roots[cells[1]] = cells[5]
 
     return st
@@ -3827,18 +4510,44 @@ def render_merkle_header_block(adr_count: int, state_root: str = "PENDING") -> L
     ]
 
 
-def render_adr_section(adr_records: List[ADRRecord]) -> List[str]:
+def _render_adr_row(adr: ADRRecord) -> str:
+    return (
+        f"{adr.rel_posix} | {adr.leaf_hash} | {adr.canonical_status} | "
+        f"{adr.lineage} | {adr.effective_touchpoints}"
+    )
+
+
+def _is_pinned_adr(adr: ADRRecord, pinned_set: FrozenSet[str]) -> bool:
+    if adr.canonical_status == "Proposed":
+        return True
+    if not pinned_set:
+        return False
+    if adr.record_id.upper() in pinned_set:
+        return True
+    m = _RE_SELF_ADR_DIGITS.match(adr.record_id.strip())
+    if m and f"ADR-{m.group(1).upper()}" in pinned_set:
+        return True
+    return False
+
+
+def render_adr_section(
+    adr_records: Sequence[ADRRecord],
+    max_tp_bytes: int = DEFAULT_ADR_TOUCHPOINTS_MAX_BYTES,
+) -> List[str]:
     if not adr_records:
         return []
-    out: List[str] = [
-        "# === [ADRS] ===",
-        "| Record ID | Date | Status & Supersession | Leaf Hash | Decision Artifact (`[RecordID]_[ISODate]_[TitleSlug].md`) |",
-        "| :--- | :--- | :--- | :--- | :--- |",
-    ]
-    for adr in adr_records:
+    out: List[str] = ["# === [ADRS] ==="]
+    if any(
+        a.canonical_status not in ("Superseded", "Deprecated")
+        and a.effective_touchpoints == ADR_UNFILLED_TOUCHPOINTS_STUB
+        for a in adr_records
+    ):
         out.append(
-            f"| `{adr.record_id}` | {adr.iso_date} | {adr.status} | `{adr.leaf_hash}` | `{adr.rel_posix}` `[L1-L{adr.line_count}]` |"
+            f"# [BOOTSTRAP_REQUIRED: ADR_TOUCHPOINTS | Populate noun-only coordinates (1..8 comma-separated items, <={max_tp_bytes} B, <=3 tokens/item, zero prose verbs) for [AGENT_POPULATE_TOUCHPOINTS] rows, then run 'python tokenme-sync.py --sync']"
         )
+    out.append("# path | hash_8hex | status | lineage | touchpoints")
+    for adr in adr_records:
+        out.append(_render_adr_row(adr))
     out.append("")
     return out
 
@@ -4257,6 +4966,75 @@ def build_documents(
             )
         )
 
+    n_adrs = len(adr_records)
+    n_split = sh.adr_shard_count_threshold
+    n_merge = math.floor(ADR_HYSTERESIS_MERGE_RATIO * n_split)
+    prev_decisions_exists = DECISIONS_SHARD_FILENAME in harvested_shards
+    has_unfilled_adr = any(
+        a.canonical_status not in ("Superseded", "Deprecated")
+        and a.effective_touchpoints == ADR_UNFILLED_TOUCHPOINTS_STUB
+        for a in adr_records
+    )
+    full_adr_lines = (2 + n_adrs + (1 if has_unfilled_adr else 0)) if n_adrs > 0 else 0
+    proj_inline_root_lines = _estimate_root_manifest_lines(
+        len(unsharded_records),
+        n_adrs,
+        len(sharded_candidates),
+        len(quarantine_log),
+        n_root_topo,
+        root_atomic_monolith,
+    )
+    should_eject_adrs = False
+    adr_reason = ""
+    if n_adrs > 0 and not force_single and not root_atomic_monolith:
+        if n_adrs > n_split:
+            should_eject_adrs = True
+            adr_reason = f"ADR_COUNT({n_adrs}>{n_split})"
+        elif (
+            full_adr_lines > math.floor(ADR_ROOT_PRESSURE_RATIO * sh.root_line_ceiling)
+            and proj_inline_root_lines > sh.root_line_ceiling
+        ):
+            should_eject_adrs = True
+            adr_reason = f"ADR_ROOT_LINE_PRESSURE({full_adr_lines}L)"
+        elif prev_decisions_exists:
+            if n_adrs <= n_merge:
+                if not compact_mode:
+                    print(
+                        f"[WARN: COMPACT_ELIGIBLE] Shard '{DECISIONS_SHARD_FILENAME}' has {n_adrs} ADR(s) (<= {n_merge} merge floor). Run with '--compact' to coalesce.",
+                        file=sys.stderr,
+                    )
+                    should_eject_adrs = True
+                    adr_reason = f"HYSTERESIS_RETENTION({n_adrs}<={n_merge})"
+                else:
+                    should_eject_adrs = False
+            else:
+                should_eject_adrs = True
+                adr_reason = f"HYSTERESIS_RETENTION({n_adrs}>{n_merge})"
+
+    if should_eject_adrs:
+        visited_child_shards.add(DECISIONS_SHARD_FILENAME)
+        dec_lines = render_merkle_header_block(adr_count=n_adrs, state_root="PENDING")
+        dec_lines.extend(
+            render_adr_section(
+                adr_records, max_tp_bytes=active_cfg.discovery.adr_touchpoints_max_bytes
+            )
+        )
+        raw_dec_text = "\n".join(dec_lines).rstrip() + "\n"
+        stamped_dec_text, dec_root = stamp_state_root_in_text(
+            raw_dec_text, root / "AGENTS.md", root_len=root_len, config_delta_bytes=None
+        )
+        outputs[root / DECISIONS_SHARD_FILENAME] = stamped_dec_text
+        mounted_shards.append(
+            (
+                "decisions",
+                DECISIONS_SHARD_FILENAME,
+                adr_reason,
+                n_adrs,
+                estimate_tokens(stamped_dec_text),
+                dec_root,
+            )
+        )
+
     for rel_shard_posix, prev_st in sorted(harvested_shards.items()):
         if rel_shard_posix == "TOKENME.txt" or rel_shard_posix in visited_child_shards:
             continue
@@ -4321,7 +5099,27 @@ def build_documents(
             root_lines.append(f"| `{sc}` | `./{rel_sh}` | `{rsn}` | {f_cnt} | ~{tok_cnt}t | `{c_root}` |")
         root_lines.append("")
 
-    root_lines.extend(render_adr_section(adr_records))
+    if should_eject_adrs:
+        active_count = sum(
+            1 for a in adr_records if a.canonical_status not in ("Superseded", "Deprecated")
+        )
+        pinned_set = frozenset(active_cfg.discovery.pinned_adrs)
+        pinned_records = [a for a in adr_records if _is_pinned_adr(a, pinned_set)]
+        root_lines.append("# === [ADRS] ===")
+        root_lines.append(
+            f"# L2_DECISIONS_SHARD: ./{DECISIONS_SHARD_FILENAME} (total={n_adrs}, active={active_count})"
+        )
+        if pinned_records:
+            root_lines.append("# path | hash_8hex | status | lineage | touchpoints")
+            for a in pinned_records:
+                root_lines.append(_render_adr_row(a))
+        root_lines.append("")
+    else:
+        root_lines.extend(
+            render_adr_section(
+                adr_records, max_tp_bytes=active_cfg.discovery.adr_touchpoints_max_bytes
+            )
+        )
     root_lines.extend(render_files_table_section(unsharded_records, row_cache=row_cache))
     root_lines.extend(render_quarantine_section(quarantine_log))
 
@@ -4501,16 +5299,18 @@ def run_triage_dispatcher(
     strict_bytes: bool = False,
     custom_adr_dir: Optional[str] = None,
     cfg: Optional[EffectiveConfig] = None,
+    adr_hash_len: Optional[int] = None,
 ) -> Tuple[List[TriageItem], int]:
     """
     ADR-015 & ADR-016: Scans all shards and disk files in memory, emitting the deterministic
     maintenance queue without requiring the LLM agent to read clean manifests.
     """
     active_cfg = cfg if cfg is not None else DEFAULT_EFFECTIVE_CONFIG
+    eff_adr_len = _resolve_adr_hash_len(leaf_len, adr_hash_len)
     ignore_ctx = _build_workspace_ignore_context(root, cfg=active_cfg)
     adr_records = discover_adr_records(
         root,
-        leaf_len=leaf_len,
+        leaf_len=eff_adr_len,
         custom_dir=custom_adr_dir,
         include_sigs=False,
         ignore_ctx=ignore_ctx,
@@ -4671,60 +5471,202 @@ def run_triage_dispatcher(
                 )
             )
 
-    if stale_rows:
-        git_metrics_map = _resolve_batched_git_diff_metrics(
-            root,
-            [(rp, hr.shard_rel_posix, rc.line_count) for rp, hr, rc, _ in stale_rows],
-            preloaded_porcelain=porcelain_state,
-        )
-        for rel_path, h_row, rec, prior_drift in stale_rows:
-            added, deleted, ratio, git_cmd = git_metrics_map.get(rel_path, (None, None, None, None))
-            if prior_drift is not None:
-                orig_s0, _prev_s1 = prior_drift
-                delta_str = (
-                    f"{orig_s0} -> {rec.struct_sig} "
-                    f"({h_row.content_hash}:{h_row.struct_sig} manifest -> {rec.content_hash}:{rec.struct_sig} disk)"
+    auth_adr_shard = DECISIONS_SHARD_FILENAME if DECISIONS_SHARD_FILENAME in shard_states else "TOKENME.txt"
+    harvested_adrs = shard_states[auth_adr_shard].adr_row_map if auth_adr_shard in shard_states else {}
+    live_adr_map: Dict[str, ADRRecord] = {a.rel_posix: a for a in adr_records}
+    stale_adrs: List[Tuple[str, HarvestedADRRow, ADRRecord, Optional[Tuple[str, str]]]] = []
+    adr_blocking_items: List[TriageItem] = []
+
+    for rel_adr, h_adr in sorted(harvested_adrs.items()):
+        if rel_adr not in live_adr_map:
+            adr_blocking_items.append(
+                TriageItem(
+                    item_type="ORPHANED_ENTRY",
+                    target_shard=h_adr.shard_rel_posix,
+                    line_anchor=f"Line {h_adr.line_number}",
+                    tracked_file=rel_adr,
+                    current_row=h_adr.raw_row,
+                    recommended_action=f"Run `python tokenme-sync.py --sync` to prune deleted ADR {rel_adr} from {h_adr.shard_rel_posix}.",
+                )
+            )
+
+    for rel_adr, live_adr in sorted(live_adr_map.items()):
+        if rel_adr not in harvested_adrs:
+            adr_blocking_items.append(
+                TriageItem(
+                    item_type="UNTRACKED_ARTIFACT",
+                    target_shard=auth_adr_shard,
+                    line_anchor="APPEND_ROW",
+                    tracked_file=rel_adr,
+                    disk_hash=live_adr.leaf_hash,
+                    hash_delta=f"NONE -> {live_adr.leaf_hash}",
+                    recommended_action=f"Run `python tokenme-sync.py --sync` to index ADR {rel_adr} into {auth_adr_shard}.",
+                )
+            )
+            continue
+
+        h_adr = harvested_adrs[rel_adr]
+        if live_adr.canonical_status in ("Superseded", "Deprecated"):
+            if not _RE_INACTIVE_TP.fullmatch(h_adr.touchpoints.strip()) or h_adr.status not in (
+                "Superseded",
+                "Deprecated",
+            ):
+                adr_blocking_items.append(
+                    TriageItem(
+                        item_type="ADR_DRIFT",
+                        target_shard=h_adr.shard_rel_posix,
+                        line_anchor=f"Line {h_adr.line_number}",
+                        tracked_file=rel_adr,
+                        hash_delta=f"{h_adr.hash_8hex} -> {live_adr.leaf_hash}",
+                        current_row=h_adr.raw_row,
+                        recommended_action=f"Run `python tokenme-sync.py --sync` to compact inactive ADR {rel_adr}.",
+                    )
+                )
+            continue
+
+        drift_pair, bare_tp = strip_adr_drift_prefix(h_adr.touchpoints)
+        if (
+            not bare_tp
+            or bare_tp == "-"
+            or ADR_UNFILLED_TOUCHPOINTS_STUB in bare_tp
+            or any(tok in bare_tp for tok in UNFILLED_ROLE_PLACEHOLDERS)
+        ):
+            if live_adr.has_tier1_touchpoints:
+                adr_blocking_items.append(
+                    TriageItem(
+                        item_type="ADR_DRIFT",
+                        target_shard=h_adr.shard_rel_posix,
+                        line_anchor=f"Line {h_adr.line_number}",
+                        tracked_file=rel_adr,
+                        hash_delta=f"{h_adr.hash_8hex} -> {live_adr.leaf_hash}",
+                        current_row=h_adr.raw_row,
+                        recommended_action=f"Run `python tokenme-sync.py --sync` to ingest Tier-1 Touchpoints header for {rel_adr}.",
+                    )
                 )
             else:
-                delta_str = f"{h_row.content_hash}:{h_row.struct_sig} (manifest) -> {rec.content_hash}:{rec.struct_sig} (disk)"
-            diff_gate = active_cfg.control_loop.diff_efficiency_gate
-            diff_gate_str = f"{diff_gate:.2f}"
-            if ratio is not None and ratio <= diff_gate and git_cmd:
-                blocking_items.append(
+                adr_blocking_items.append(
                     TriageItem(
-                        item_type="STALE_HASH (MINOR_DELTA)",
-                        target_shard=h_row.shard_rel_posix,
-                        line_anchor=f"Line {h_row.line_number}",
-                        tracked_file=rel_path,
-                        hash_delta=delta_str,
-                        diff_metrics=f"+{added} / -{deleted} lines (File Total: {rec.line_count} lines | Ratio: {ratio:.2f} <= {diff_gate_str})",
-                        current_row=h_row.raw_row,
-                        git_diff_cmd=git_cmd,
+                        item_type="UNFILLED_BOOTSTRAP",
+                        target_shard=h_adr.shard_rel_posix,
+                        line_anchor=f"Line {h_adr.line_number}",
+                        tracked_file=rel_adr,
+                        block_id="ADRS",
+                        current_row=h_adr.raw_row,
                         recommended_action=(
-                            f"Run GIT_DIFF_CMD. If CURRENT_ROW blurb remains accurate, run "
-                            f"`python tokenme-sync.py --ack {rel_path}`. Otherwise update Line {h_row.line_number} in {h_row.shard_rel_posix}."
+                            f"Read {rel_adr} and populate 1..{ADR_TOUCHPOINT_MAX_ITEMS} noun-only coordinates "
+                            f"(<={active_cfg.discovery.adr_touchpoints_max_bytes} B) at Line {h_adr.line_number} "
+                            f"in {h_adr.shard_rel_posix}, then run `python tokenme-sync.py --sync`."
                         ),
                     )
                 )
-            else:
-                ratio_str = f"{ratio:.2f} > {diff_gate_str}" if ratio is not None else "N/A (no git baseline)"
-                metrics_str = (
-                    f"+{added} / -{deleted} lines (File Total: {rec.line_count} lines | Ratio: {ratio_str})"
-                    if added is not None
-                    else f"File Total: {rec.line_count} lines | Ratio: {ratio_str}"
+            continue
+
+        v_err = validate_adr_touchpoints_cell(
+            rel_adr,
+            live_adr.canonical_status,
+            bare_tp,
+            max_bytes=active_cfg.discovery.adr_touchpoints_max_bytes,
+        )
+        if v_err is not None:
+            adr_blocking_items.append(
+                TriageItem(
+                    item_type="ADR_TOUCHPOINT_INVALID",
+                    target_shard=h_adr.shard_rel_posix,
+                    line_anchor=f"Line {h_adr.line_number}",
+                    tracked_file=rel_adr,
+                    current_text=f"[{v_err[0]}] {v_err[1]}",
+                    current_row=h_adr.raw_row,
+                    recommended_action=(
+                        f"Fix touchpoints grammar at Line {h_adr.line_number} in {h_adr.shard_rel_posix} "
+                        f"and run `python tokenme-sync.py --sync`."
+                    ),
                 )
-                blocking_items.append(
-                    TriageItem(
-                        item_type="STALE_HASH (MAJOR_DELTA)",
-                        target_shard=h_row.shard_rel_posix,
-                        line_anchor=f"Line {h_row.line_number}",
-                        tracked_file=rel_path,
-                        hash_delta=delta_str,
-                        diff_metrics=metrics_str,
-                        current_row=h_row.raw_row,
-                        recommended_action=f"READ_FILE_DIRECTLY. Inspect {rel_path} and update Line {h_row.line_number} in {h_row.shard_rel_posix}.",
-                    )
+            )
+
+        if not live_adr.has_tier1_touchpoints and (
+            drift_pair is not None or h_adr.hash_8hex.lower() != live_adr.leaf_hash.lower()
+        ):
+            stale_adrs.append((rel_adr, h_adr, live_adr, drift_pair))
+        elif live_adr.has_tier1_touchpoints and (
+            h_adr.hash_8hex.lower() != live_adr.leaf_hash.lower()
+            or h_adr.touchpoints.strip() != live_adr.effective_touchpoints
+        ):
+            adr_blocking_items.append(
+                TriageItem(
+                    item_type="ADR_DRIFT",
+                    target_shard=h_adr.shard_rel_posix,
+                    line_anchor=f"Line {h_adr.line_number}",
+                    tracked_file=rel_adr,
+                    hash_delta=f"{h_adr.hash_8hex} (manifest) -> {live_adr.leaf_hash} (disk)",
+                    current_row=h_adr.raw_row,
+                    recommended_action=f"Run `python tokenme-sync.py --sync` to sync deterministic Tier-1 ADR header/hash for {rel_adr}.",
                 )
+            )
+
+    combined_stale_targets: List[Tuple[str, str, int]] = [
+        (rp, hr.shard_rel_posix, rc.line_count) for rp, hr, rc, _ in stale_rows
+    ]
+    combined_stale_targets.extend(
+        (rp, ha.shard_rel_posix, la.line_count) for rp, ha, la, _ in stale_adrs
+    )
+    git_metrics_map = (
+        _resolve_batched_git_diff_metrics(
+            root,
+            combined_stale_targets,
+            preloaded_porcelain=porcelain_state,
+        )
+        if combined_stale_targets
+        else {}
+    )
+    diff_gate = active_cfg.control_loop.diff_efficiency_gate
+    diff_gate_str = f"{diff_gate:.2f}"
+
+    for rel_path, h_row, rec, prior_drift in stale_rows:
+        added, deleted, ratio, git_cmd = git_metrics_map.get(rel_path, (None, None, None, None))
+        if prior_drift is not None:
+            orig_s0, _prev_s1 = prior_drift
+            delta_str = (
+                f"{orig_s0} -> {rec.struct_sig} "
+                f"({h_row.content_hash}:{h_row.struct_sig} manifest -> {rec.content_hash}:{rec.struct_sig} disk)"
+            )
+        else:
+            delta_str = f"{h_row.content_hash}:{h_row.struct_sig} (manifest) -> {rec.content_hash}:{rec.struct_sig} (disk)"
+        if ratio is not None and ratio <= diff_gate and git_cmd:
+            blocking_items.append(
+                TriageItem(
+                    item_type="STALE_HASH (MINOR_DELTA)",
+                    target_shard=h_row.shard_rel_posix,
+                    line_anchor=f"Line {h_row.line_number}",
+                    tracked_file=rel_path,
+                    hash_delta=delta_str,
+                    diff_metrics=f"+{added} / -{deleted} lines (File Total: {rec.line_count} lines | Ratio: {ratio:.2f} <= {diff_gate_str})",
+                    current_row=h_row.raw_row,
+                    git_diff_cmd=git_cmd,
+                    recommended_action=(
+                        f"Run GIT_DIFF_CMD. If CURRENT_ROW blurb remains accurate, run "
+                        f"`python tokenme-sync.py --ack {rel_path}`. Otherwise update Line {h_row.line_number} in {h_row.shard_rel_posix}."
+                    ),
+                )
+            )
+        else:
+            ratio_str = f"{ratio:.2f} > {diff_gate_str}" if ratio is not None else "N/A (no git baseline)"
+            metrics_str = (
+                f"+{added} / -{deleted} lines (File Total: {rec.line_count} lines | Ratio: {ratio_str})"
+                if added is not None
+                else f"File Total: {rec.line_count} lines | Ratio: {ratio_str}"
+            )
+            blocking_items.append(
+                TriageItem(
+                    item_type="STALE_HASH (MAJOR_DELTA)",
+                    target_shard=h_row.shard_rel_posix,
+                    line_anchor=f"Line {h_row.line_number}",
+                    tracked_file=rel_path,
+                    hash_delta=delta_str,
+                    diff_metrics=metrics_str,
+                    current_row=h_row.raw_row,
+                    recommended_action=f"READ_FILE_DIRECTLY. Inspect {rel_path} and update Line {h_row.line_number} in {h_row.shard_rel_posix}.",
+                )
+            )
 
     # 3. Check for untracked files on disk & route to owning subsystem shard if present (ADR-015 Sec 2.2)
     for rel_path, rec in sorted(disk_map.items()):
@@ -4746,6 +5688,39 @@ def run_triage_dispatcher(
                     ),
                 )
             )
+
+    blocking_items.extend(adr_blocking_items)
+
+    for rel_adr, h_adr, live_adr, drift_pair in stale_adrs:
+        added, deleted, ratio, git_cmd = git_metrics_map.get(rel_adr, (None, None, None, None))
+        if drift_pair is not None:
+            delta_str = f"{drift_pair[0]} -> {live_adr.leaf_hash}"
+        else:
+            delta_str = f"{h_adr.hash_8hex} (manifest) -> {live_adr.leaf_hash} (disk)"
+        if ratio is not None and added is not None:
+            cmp_op = "<=" if ratio <= diff_gate else ">"
+            metrics_str = (
+                f"+{added} / -{deleted} lines (File Total: {live_adr.line_count} lines | "
+                f"Ratio: {ratio:.2f} {cmp_op} {diff_gate_str})"
+            )
+        else:
+            metrics_str = f"File Total: {live_adr.line_count} lines | Ratio: N/A (no git baseline)"
+        blocking_items.append(
+            TriageItem(
+                item_type="ADR_DRIFT",
+                target_shard=h_adr.shard_rel_posix,
+                line_anchor=f"Line {h_adr.line_number}",
+                tracked_file=rel_adr,
+                hash_delta=delta_str,
+                diff_metrics=metrics_str,
+                current_row=h_adr.raw_row,
+                git_diff_cmd=git_cmd,
+                recommended_action=(
+                    f"Inspect {rel_adr}. Update noun-only touchpoints (removing `[ADR_DRIFT: ...]`) at Line {h_adr.line_number} "
+                    f"in {h_adr.shard_rel_posix}, or run `python tokenme-sync.py --ack {rel_adr}` if blast radius is unchanged."
+                ),
+            )
+        )
 
     if porcelain_state is not None:
         indexed_untracked = _collect_untracked_indexed_paths(records, adr_records, porcelain_state[1])
@@ -4819,6 +5794,7 @@ def run_atomic_ack(
     root_len: int,
     custom_adr_dir: Optional[str] = None,
     cfg: Optional[EffectiveConfig] = None,
+    adr_hash_len: Optional[int] = None,
 ) -> int:
     """
     ADR-015 Sec 2.4 & ADR-016 HC-02:
@@ -4826,6 +5802,7 @@ def run_atomic_ack(
     then updates their hashes, re-locks [TOPOLOGY] [#sig] tags, and recomputes STATE_ROOTs.
     """
     active_cfg = cfg if cfg is not None else DEFAULT_EFFECTIVE_CONFIG
+    eff_adr_len = _resolve_adr_hash_len(leaf_len, adr_hash_len)
     normalized_targets: List[str] = []
     for raw_f in ack_files:
         rel_s = _normalize_repo_rel_path(root, raw_f)
@@ -4844,7 +5821,7 @@ def run_atomic_ack(
 
     ignore_ctx = _build_workspace_ignore_context(root, cfg=active_cfg)
     adr_records = discover_adr_records(
-        root, leaf_len=leaf_len, custom_dir=custom_adr_dir, ignore_ctx=ignore_ctx, cfg=active_cfg
+        root, leaf_len=eff_adr_len, custom_dir=custom_adr_dir, ignore_ctx=ignore_ctx, cfg=active_cfg
     )
     discovered_shards: List[Path] = []
     records, quarantine_log, runtimes, workspace_sig_map = scan_repository(
@@ -4859,8 +5836,32 @@ def run_atomic_ack(
     )
     shard_states, all_rows = harvest_existing_shards(root, shard_paths=discovered_shards)
     rec_map = {r.rel_path: r for r in records}
+    adr_map = {a.rel_posix: a for a in adr_records}
+    all_adr_rows = _collect_harvested_adr_map(shard_states)
 
     for target in normalized_targets:
+        if target in adr_map:
+            if target not in all_adr_rows:
+                print(
+                    f"[ACK REJECTED] Exit 2: Cannot acknowledge untracked artifact `{target}`; run `tokenme-sync.py` first.",
+                    file=sys.stderr,
+                )
+                return 2
+            _, bare_tp = strip_adr_drift_prefix(all_adr_rows[target].touchpoints)
+            v_err = validate_adr_touchpoints_cell(
+                target,
+                adr_map[target].canonical_status,
+                bare_tp,
+                max_bytes=active_cfg.discovery.adr_touchpoints_max_bytes,
+            )
+            if ADR_UNFILLED_TOUCHPOINTS_STUB in bare_tp or v_err is not None:
+                detail = v_err[1] if v_err is not None else f"Unfilled touchpoints on `{target}`."
+                print(
+                    f"[ACK REJECTED] Exit 2: Cannot acknowledge invalid or unfilled ADR `{target}`: {detail}",
+                    file=sys.stderr,
+                )
+                return 2
+            continue
         if target not in all_rows or target not in rec_map:
             print(
                 f"[ACK REJECTED] Exit 2: Cannot acknowledge untracked artifact `{target}`; run `tokenme-sync.py` first.",
@@ -4884,6 +5885,7 @@ def run_atomic_ack(
         advisories,
         ack_targets=ack_target_set,
     )
+    merge_harvested_adr_rows(adr_records, shard_states, ack_targets=ack_target_set)
 
     for st in shard_states.values():
         cleaned_edges: List[Tuple[int, str]] = []
@@ -5127,9 +6129,11 @@ def run_interactive_budget_override(
     root_len: int,
     custom_adr_dir: Optional[str] = None,
     cfg: Optional[EffectiveConfig] = None,
+    adr_hash_len: Optional[int] = None,
 ) -> int:
     """Verify TTY and CSPRNG challenge, then stamp a content-bound [#ovrd:xxxxxx] lock and cascade STATE_ROOT."""
     active_cfg = cfg if cfg is not None else DEFAULT_EFFECTIVE_CONFIG
+    eff_adr_len = _resolve_adr_hash_len(leaf_len, adr_hash_len)
     if _confirm_interactive_tty_override is _DEFAULT_CONFIRM_INTERACTIVE_TTY_OVERRIDE:
         if not _is_interactive_tty():
             return 2
@@ -5169,7 +6173,7 @@ def run_interactive_budget_override(
     try:
         adr_records = discover_adr_records(
             root,
-            leaf_len=leaf_len,
+            leaf_len=eff_adr_len,
             custom_dir=custom_adr_dir,
             include_sigs=True,
             ignore_ctx=ignore_ctx,
@@ -5192,6 +6196,7 @@ def run_interactive_budget_override(
     )
     shard_states, all_rows = harvest_existing_shards(root, shard_paths=discovered_shards)
     merge_harvested_rows_and_hydrate_symbols(records, all_rows, workspace_sig_map, None)
+    merge_harvested_adr_rows(adr_records, shard_states)
     has_child_shards = any(k != "TOKENME.txt" for k in shard_states)
 
     if mode == "PURPOSE":
@@ -5249,6 +6254,7 @@ def _run_integrity_check_with_state(
     ignore_ctx: Optional[_WorkspaceIgnoreContext] = None,
     cfg: Optional[EffectiveConfig] = None,
     preloaded_config_tracked: Optional[bool] = None,
+    adr_hash_len: Optional[int] = None,
 ) -> Tuple[
     int,
     List[str],
@@ -5266,7 +6272,9 @@ def _run_integrity_check_with_state(
     else:
         active_cfg = cfg
 
-    errors: List[str] = []
+    eff_adr_len = _resolve_adr_hash_len(leaf_len, adr_hash_len)
+    errors_exit2: List[str] = []
+    errors_exit1: List[str] = []
     root_tokenme = root / "TOKENME.txt"
     if not root_tokenme.is_file():
         return 2, ["Missing root `TOKENME.txt`."], [], [], {}, [], {}
@@ -5311,7 +6319,7 @@ def _run_integrity_check_with_state(
         try:
             agents_raw = agents_file.read_bytes()
             if b"<!--" in agents_raw:
-                errors.append(
+                errors_exit2.append(
                     "ADR-014 Single-State Isolation violation in `AGENTS.md`: Dormant HTML comments (`<!-- ... -->`) "
                     "are prohibited to prevent BPE token waste and semantic priming."
                 )
@@ -5321,7 +6329,7 @@ def _run_integrity_check_with_state(
 
     m_root = STATE_ROOT_PATTERN.search(root_text)
     if not m_root:
-        errors.append("Root `TOKENME.txt` is missing `# STATE_ROOT: <hex>` header.")
+        errors_exit2.append("Root `TOKENME.txt` is missing `# STATE_ROOT: <hex>` header.")
     else:
         recorded_root = m_root.group(2)
         expected_root = compute_merkle_state_root_from_text(
@@ -5332,7 +6340,7 @@ def _run_integrity_check_with_state(
             config_delta_bytes=active_cfg.config_delta_bytes,
         )
         if recorded_root != expected_root:
-            errors.append(f"Root STATE_ROOT mismatch: recorded `{recorded_root}` != computed `{expected_root}`.")
+            errors_exit2.append(f"Root STATE_ROOT mismatch: recorded `{recorded_root}` != computed `{expected_root}`.")
 
     ctx = (
         ignore_ctx
@@ -5343,7 +6351,7 @@ def _run_integrity_check_with_state(
     try:
         adr_records = discover_adr_records(
             root,
-            leaf_len=leaf_len,
+            leaf_len=eff_adr_len,
             custom_dir=custom_adr_dir,
             include_sigs=False,
             ignore_ctx=ctx,
@@ -5358,12 +6366,30 @@ def _run_integrity_check_with_state(
         "TOKENME.txt", root_lines, collect_root_tables=True, collect_check_gates=True
     )
 
-    m_count = re.search(r"^#\s*ADR_COUNT:\s*(\d+)", root_text, re.MULTILINE)
-    adr_count_mismatch = bool(m_count and int(m_count.group(1)) != len(adr_records))
-    adr_entry_mismatch = any(
-        (f"`{adr.leaf_hash}`", f"`{adr.rel_posix}` `[L1-L{adr.line_count}]`") not in root_scan.adr_entries
-        for adr in adr_records
+    decisions_mount_cell = f"`./{DECISIONS_SHARD_FILENAME}`"
+    decisions_file = root / DECISIONS_SHARD_FILENAME
+    decisions_active = (
+        decisions_mount_cell in root_scan.shard_roots or root_scan.l2_decisions_ptr is not None
     )
+    decisions_scan: Optional[HarvestedShardState] = None
+    dec_txt: Optional[str] = None
+    if decisions_active and decisions_file.is_file() and not decisions_file.is_symlink():
+        try:
+            dec_txt = decisions_file.read_text(encoding="utf-8", errors="ignore").replace("\r\n", "\n").strip()
+            decisions_scan = _scan_shard_lines(
+                DECISIONS_SHARD_FILENAME,
+                dec_txt.splitlines(),
+                collect_root_tables=False,
+                collect_check_gates=True,
+            )
+        except OSError:
+            dec_txt = None
+            decisions_scan = None
+    primary_adr_scan = decisions_scan if decisions_scan is not None else root_scan
+
+    m_count = _RE_ADR_COUNT_HDR.search(root_text)
+    adr_count_mismatch = bool(m_count and int(m_count.group(1)) != len(adr_records))
+    adr_entry_mismatch = set(primary_adr_scan.adr_row_map.keys()) != {a.rel_posix for a in adr_records}
     if (
         ignore_ctx is None
         and (adr_discover_err is not None or adr_count_mismatch or adr_entry_mismatch)
@@ -5382,7 +6408,7 @@ def _run_integrity_check_with_state(
             try:
                 adr_records = discover_adr_records(
                     root,
-                    leaf_len=leaf_len,
+                    leaf_len=eff_adr_len,
                     custom_dir=custom_adr_dir,
                     include_sigs=False,
                     ignore_ctx=git_ctx,
@@ -5395,14 +6421,90 @@ def _run_integrity_check_with_state(
                 adr_records = []
 
     if adr_discover_err is not None:
-        errors.append(adr_discover_err)
+        errors_exit2.append(adr_discover_err)
 
     if m_count and int(m_count.group(1)) != len(adr_records):
-        errors.append(f"ADR_COUNT mismatch: `TOKENME.txt` records {m_count.group(1)}, disk has {len(adr_records)}.")
+        errors_exit2.append(f"ADR_COUNT mismatch: `TOKENME.txt` records {m_count.group(1)}, disk has {len(adr_records)}.")
 
+    expected_active_count = sum(
+        1 for a in adr_records if a.canonical_status not in ("Superseded", "Deprecated")
+    )
+    if decisions_active:
+        if not decisions_file.is_file() or decisions_file.is_symlink():
+            errors_exit2.append(
+                f"Root `TOKENME.txt` references `{DECISIONS_SHARD_FILENAME}` but file is missing on disk."
+            )
+        if decisions_mount_cell not in root_scan.shard_roots:
+            errors_exit2.append(
+                f"Root `# === [SHARDS] ===` table is missing mount entry for `{DECISIONS_SHARD_FILENAME}`."
+            )
+        if root_scan.l2_decisions_ptr != (len(adr_records), expected_active_count):
+            errors_exit2.append(
+                f"Root `# L2_DECISIONS_SHARD` pointer mismatch: expected (total={len(adr_records)}, active={expected_active_count}), got {root_scan.l2_decisions_ptr}."
+            )
+        if decisions_scan is not None:
+            pinned_set = frozenset(active_cfg.discovery.pinned_adrs)
+            expected_pinned = {a.rel_posix for a in adr_records if _is_pinned_adr(a, pinned_set)}
+            actual_pinned = set(root_scan.adr_row_map.keys())
+            if actual_pinned != expected_pinned:
+                errors_exit2.append(
+                    f"Root `# === [ADRS] ===` pinned ADR subset mismatch: expected {sorted(expected_pinned)}, got {sorted(actual_pinned)}."
+                )
+            for rel_p in sorted(actual_pinned & set(decisions_scan.adr_row_map.keys())):
+                rt_row = root_scan.adr_row_map[rel_p]
+                dc_row = decisions_scan.adr_row_map[rel_p]
+                if (
+                    rt_row.hash_8hex != dc_row.hash_8hex
+                    or rt_row.status != dc_row.status
+                    or rt_row.lineage != dc_row.lineage
+                    or rt_row.touchpoints != dc_row.touchpoints
+                ):
+                    errors_exit2.append(
+                        f"Pinned root ADR row `{rel_p}` diverges from `{DECISIONS_SHARD_FILENAME}`."
+                    )
+    else:
+        if decisions_file.is_file() and not decisions_file.is_symlink():
+            errors_exit2.append(
+                f"Unmounted stale `{DECISIONS_SHARD_FILENAME}` present on disk; run `python tokenme-sync.py --sync`."
+            )
+
+    live_adr_map = {a.rel_posix: a for a in adr_records}
     for adr in adr_records:
-        if (f"`{adr.leaf_hash}`", f"`{adr.rel_posix}` `[L1-L{adr.line_count}]`") not in root_scan.adr_entries:
-            errors.append(f"ADR leaf drift or unindexed ADR: `{adr.rel_posix}` (`{adr.leaf_hash}`).")
+        if adr.rel_posix not in primary_adr_scan.adr_row_map:
+            errors_exit2.append(f"ADR leaf drift or unindexed ADR: `{adr.rel_posix}` (`{adr.leaf_hash}`).")
+    for rel_extra in sorted(set(primary_adr_scan.adr_row_map.keys()) - set(live_adr_map.keys())):
+        errors_exit2.append(
+            f"Orphaned ADR entry in `{primary_adr_scan.rel_shard_posix}`: `{rel_extra}` missing on disk."
+        )
+    for adr in adr_records:
+        h_adr = primary_adr_scan.adr_row_map.get(adr.rel_posix)
+        if h_adr is None:
+            continue
+        if h_adr.hash_8hex.lower() != adr.leaf_hash.lower():
+            errors_exit2.append(
+                f"ADR hash drift on `{adr.rel_posix}`: manifest `{h_adr.hash_8hex}` != disk `{adr.leaf_hash}`."
+            )
+        if adr.canonical_status in ("Superseded", "Deprecated") and h_adr.status not in (
+            "Superseded",
+            "Deprecated",
+        ):
+            errors_exit2.append(
+                f"ADR status drift on `{adr.rel_posix}`: manifest `{h_adr.status}` != disk `{adr.canonical_status}`."
+            )
+        v_err = validate_adr_touchpoints_cell(
+            adr.rel_posix,
+            h_adr.status,
+            h_adr.touchpoints,
+            max_bytes=active_cfg.discovery.adr_touchpoints_max_bytes,
+        )
+        if v_err is not None:
+            errors_exit1.append(f"[FAIL: {v_err[0]}] {v_err[1]}")
+    if (root_scan.has_adr_bootstrap_header or primary_adr_scan.has_adr_bootstrap_header) and not any(
+        "UNFILLED_ADR_TOUCHPOINTS" in e for e in errors_exit1
+    ):
+        errors_exit1.append(
+            "[FAIL: UNFILLED_ADR_TOUCHPOINTS] Unconsumed `# [BOOTSTRAP_REQUIRED: ADR_TOUCHPOINTS]` directive remains in manifest."
+        )
 
     shard_paths, sidecar_paths = _find_shards_and_sidecars(root, include_sidecars=True, ignore_ctx=ctx)
     all_rows: Dict[str, HarvestedRow] = {}
@@ -5414,24 +6516,33 @@ def _run_integrity_check_with_state(
         if rel_sh == "TOKENME.txt":
             scan = root_scan
         else:
-            txt = shard_path.read_text(encoding="utf-8", errors="ignore").replace("\r\n", "\n").strip()
+            if rel_sh == DECISIONS_SHARD_FILENAME and dec_txt is not None:
+                txt = dec_txt
+            else:
+                txt = shard_path.read_text(encoding="utf-8", errors="ignore").replace("\r\n", "\n").strip()
             m_sr = STATE_ROOT_PATTERN.search(txt)
             if not m_sr:
-                errors.append(f"Child shard `{rel_sh}` is missing `# STATE_ROOT: <hex>` header.")
+                errors_exit2.append(f"Child shard `{rel_sh}` is missing `# STATE_ROOT: <hex>` header.")
             else:
                 rec_sr = m_sr.group(2)
                 exp_sr = compute_merkle_state_root_from_text(
-                    txt, shard_path.parent / "AGENTS.md", root_len=len(rec_sr) if len(rec_sr) >= 8 else root_len
+                    txt,
+                    shard_path.parent / "AGENTS.md",
+                    root_len=len(rec_sr) if len(rec_sr) >= 8 else root_len,
+                    agents_bytes=agents_canonical if shard_path.parent == root else None,
                 )
                 if rec_sr != exp_sr:
-                    errors.append(f"Child shard `{rel_sh}` STATE_ROOT mismatch: recorded `{rec_sr}` != computed `{exp_sr}`.")
+                    errors_exit2.append(f"Child shard `{rel_sh}` STATE_ROOT mismatch: recorded `{rec_sr}` != computed `{exp_sr}`.")
                 mount_cell = f"`./{rel_sh}`"
                 if mount_cell in root_scan.shard_roots and root_scan.shard_roots[mount_cell] != f"`{rec_sr}`":
-                    errors.append(f"Root `# === [SHARDS] ===` table has stale Child `STATE_ROOT` for `{rel_sh}`.")
-            scan = _scan_shard_lines(rel_sh, txt.splitlines(), collect_check_gates=True)
+                    errors_exit2.append(f"Root `# === [SHARDS] ===` table has stale Child `STATE_ROOT` for `{rel_sh}`.")
+            if rel_sh == DECISIONS_SHARD_FILENAME and decisions_scan is not None:
+                scan = decisions_scan
+            else:
+                scan = _scan_shard_lines(rel_sh, txt.splitlines(), collect_check_gates=True)
 
         for line_no, marker in scan.check_marker_hits:
-            errors.append(
+            errors_exit2.append(
                 f"Validation gate failed in `{rel_sh}` at Line {line_no}: contains `{marker}`."
             )
         for line_no in scan.legacy_budget_any_lines:
@@ -5439,7 +6550,7 @@ def _run_integrity_check_with_state(
                 f"[WARN: LEGACY_BUDGET_TAG] `{rel_sh}` Line {line_no} contains legacy [BUDGET_EXCEEDED]; run 'python tokenme-sync.py --sync' to clean in-band tag."
             )
         for line_no in scan.sig_drift_lines:
-            errors.append(
+            errors_exit2.append(
                 f"Validation gate failed in `{rel_sh}` at Line {line_no}: unacknowledged `[SIG_DRIFT:]`."
             )
 
@@ -5455,7 +6566,7 @@ def _run_integrity_check_with_state(
             if row_ovrds and not has_valid_ovrd:
                 bad_tags = [t for t in row_ovrds if t != expected_ovrd] or row_ovrds[1:]
                 for tag in bad_tags:
-                    errors.append(
+                    errors_exit2.append(
                         f"Validation gate failed in `{rel_sh}` at Line {h_row.line_number}: invalid or forged `[#ovrd:{tag}]`."
                     )
             role_bytes = utf8_byte_len(prose_only)
@@ -5467,7 +6578,7 @@ def _run_integrity_check_with_state(
         tier_spec = active_cfg.archetypes.state_tiers[_resolve_shard_tier(rel_sh, has_child_shards)]
         block_findings = _inspect_shard_blocks(scan, tier_spec)
         for _, ov_ln_no, tag in block_findings.invalid_ovrds:
-            errors.append(
+            errors_exit2.append(
                 f"Validation gate failed in `{rel_sh}` at Line {ov_ln_no}: invalid or forged `[#ovrd:{tag}]`."
             )
         for block_id, _, detail in block_findings.budget_overages:
@@ -5494,14 +6605,16 @@ def _run_integrity_check_with_state(
                     live_h = stream_sha256_hex(raw_src_path, length=len(expected_h))
                     l4_source_hashes[src_rel] = live_h
                     if live_h != expected_h:
-                        errors.append(f"L4 sidecar `{sp.relative_to(root).as_posix()}` L4_SOURCE_HASH drift.")
+                        errors_exit2.append(f"L4 sidecar `{sp.relative_to(root).as_posix()}` L4_SOURCE_HASH drift.")
                 else:
-                    errors.append(f"L4 sidecar `{sp.relative_to(root).as_posix()}` points to missing source `{src_raw}`.")
+                    errors_exit2.append(f"L4 sidecar `{sp.relative_to(root).as_posix()}` points to missing source `{src_raw}`.")
         except OSError:
             pass
 
+    exit_code = 2 if errors_exit2 else (1 if errors_exit1 else 0)
+    errors = errors_exit2 + errors_exit1
     return (
-        (0 if not errors else 2),
+        exit_code,
         errors,
         shard_paths,
         sidecar_paths,
@@ -5517,6 +6630,7 @@ def run_integrity_check(
     root_len: int,
     custom_adr_dir: Optional[str] = None,
     cfg: Optional[EffectiveConfig] = None,
+    adr_hash_len: Optional[int] = None,
 ) -> Tuple[int, List[str]]:
     """
     Verify Merkle STATE_ROOTs, ADR/sidecar hashes, [#ovrd] locks, and structural gates in read-only mode.
@@ -5530,7 +6644,12 @@ def run_integrity_check(
     # Subprocess overhead breaks the < 2.0 ms filesystem-only verification guarantee.
     """
     code, errors, _, _, _, _, _ = _run_integrity_check_with_state(
-        root, leaf_len=leaf_len, root_len=root_len, custom_adr_dir=custom_adr_dir, cfg=cfg
+        root,
+        leaf_len=leaf_len,
+        root_len=root_len,
+        custom_adr_dir=custom_adr_dir,
+        cfg=cfg,
+        adr_hash_len=adr_hash_len,
     )
     return code, errors
 
@@ -5625,6 +6744,7 @@ def run_staged_index_check(
     root_len: int = DEFAULT_ROOT_HASH_LEN,
     custom_adr_dir: Optional[str] = None,
     cfg: Optional[EffectiveConfig] = None,
+    adr_hash_len: Optional[int] = None,
 ) -> Tuple[int, List[str]]:
     """Enforce bi-directional Git index parity and worktree content alignment for --check --staged."""
     if cfg is None:
@@ -5687,6 +6807,7 @@ def run_staged_index_check(
             ignore_ctx=ignore_ctx,
             cfg=active_cfg,
             preloaded_config_tracked=config_in_index,
+            adr_hash_len=adr_hash_len,
         )
     )
     if code != 0:
@@ -5858,7 +6979,7 @@ def atomic_commit_outputs(
 def main() -> int:
     parser = argparse.ArgumentParser(
         prog="tokenme-sync.py",
-        description="TOKENME v2.3 Epistemic State Compiler, Control-Plane Validator, Triage Dispatcher, and Merkle Verifier.",
+        description="TOKENME v2.4 Epistemic State Compiler, ADR Blast-Radius Indexer, Control-Plane Validator, Triage Dispatcher, and Merkle Verifier.",
     )
     parser.add_argument("root", nargs="?", default=".", help="Repository root directory.")
     parser.add_argument("--init", action="store_true", help="Scaffold a cold repository.")
@@ -5873,11 +6994,11 @@ def main() -> int:
     )
     parser.add_argument("--triage", action="store_true", help="Emit deterministic maintenance work queue (ADR-015).")
     parser.add_argument("--ack", nargs="+", metavar="FILE", help="Atomically acknowledge internal edits without prose changes (ADR-015).")
-    parser.add_argument("--compact", action="store_true", help="Coalesce contracted shards below 35%% hysteresis floor (ADR-013).")
+    parser.add_argument("--compact", action="store_true", help="Coalesce contracted shards below hysteresis floor (ADR-013, ADR-020).")
     parser.add_argument("--dump-config", action="store_true", help="Emit canonical config_version 1 JSONC catalog to stdout and exit 0.")
     parser.add_argument("--strict-bytes", action="store_true", help="Report comment-only byte changes in --triage even when struct_sig matches.")
     parser.add_argument("--single", action="store_true", help="Force monolithic single-file output.")
-    parser.add_argument("--leaf-len", type=int, default=DEFAULT_LEAF_HASH_LEN, help="Hex length for ADR/sidecar leaf digests (6..64).")
+    parser.add_argument("--leaf-len", type=int, default=None, help="Hex length override for ADR (default 8) and sidecar (default 6) leaf digests (6..64).")
     parser.add_argument("--root-len", type=int, default=DEFAULT_ROOT_HASH_LEN, help="Hex length for Merkle STATE_ROOT (8..64).")
     parser.add_argument("--adr-dir", type=str, default=None, help="Override ADR directory relative to root.")
     parser.add_argument("--max-size-kb", type=int, default=None, help="Max text file size in KiB.")
@@ -5924,6 +7045,8 @@ def main() -> int:
         args.max_size_kb if args.max_size_kb is not None else cfg.discovery.max_file_size_kb
     )
     max_size_bytes = max(1, effective_max_size_kb) * 1024
+    sidecar_leaf_len = args.leaf_len if args.leaf_len is not None else DEFAULT_LEAF_HASH_LEN
+    adr_hash_len = args.leaf_len if args.leaf_len is not None else DEFAULT_ADR_HASH_LEN
 
     if args.triage or not args.check:
         _emit_config_git_advisory(root_path, cfg)
@@ -5932,10 +7055,11 @@ def main() -> int:
         items, code = run_triage_dispatcher(
             root_path,
             max_size_bytes=max_size_bytes,
-            leaf_len=args.leaf_len,
+            leaf_len=sidecar_leaf_len,
             strict_bytes=args.strict_bytes,
             custom_adr_dir=args.adr_dir,
             cfg=cfg,
+            adr_hash_len=adr_hash_len,
         )
         if args.check and any(not it.item_type.endswith("(ADVISORY)") for it in items):
             return 2
@@ -5946,10 +7070,11 @@ def main() -> int:
             root_path,
             ack_files=args.ack,
             max_size_bytes=max_size_bytes,
-            leaf_len=args.leaf_len,
+            leaf_len=sidecar_leaf_len,
             root_len=args.root_len,
             custom_adr_dir=args.adr_dir,
             cfg=cfg,
+            adr_hash_len=adr_hash_len,
         )
 
     if args.override_budget is not None:
@@ -5957,10 +7082,11 @@ def main() -> int:
             root_path,
             target_spec=args.override_budget,
             max_size_bytes=max_size_bytes,
-            leaf_len=args.leaf_len,
+            leaf_len=sidecar_leaf_len,
             root_len=args.root_len,
             custom_adr_dir=args.adr_dir,
             cfg=cfg,
+            adr_hash_len=adr_hash_len,
         )
 
     if args.check:
@@ -5968,10 +7094,11 @@ def main() -> int:
             code, err_list = run_staged_index_check(
                 root_path,
                 max_size_bytes=max_size_bytes,
-                leaf_len=args.leaf_len,
+                leaf_len=sidecar_leaf_len,
                 root_len=args.root_len,
                 custom_adr_dir=args.adr_dir,
                 cfg=cfg,
+                adr_hash_len=adr_hash_len,
             )
             ok_msg = (
                 f"[OK] TOKENME v{SPEC_VERSION} Merkle STATE_ROOT, epistemic gates, and staged Git index parity verified CLEAN."
@@ -5979,16 +7106,17 @@ def main() -> int:
         else:
             code, err_list = run_integrity_check(
                 root_path,
-                leaf_len=args.leaf_len,
+                leaf_len=sidecar_leaf_len,
                 root_len=args.root_len,
                 custom_adr_dir=args.adr_dir,
                 cfg=cfg,
+                adr_hash_len=adr_hash_len,
             )
             ok_msg = f"[OK] TOKENME v{SPEC_VERSION} Merkle STATE_ROOT and epistemic gates verified CLEAN."
         if code == 0:
             print(ok_msg)
             return 0
-        if code == 1 and args.staged:
+        if code == 1 and args.staged and len(err_list) == 1 and not err_list[0].startswith("[FAIL:"):
             print(f"[ERROR] {err_list[0]}", file=sys.stderr)
             return 1
         print(f"[FAIL] Epistemic state check failed ({len(err_list)} issue(s)):", file=sys.stderr)
@@ -6017,7 +7145,7 @@ def main() -> int:
     ignore_ctx = _build_workspace_ignore_context(root_path, cfg=cfg)
     try:
         adr_records = discover_adr_records(
-            root_path, leaf_len=args.leaf_len, custom_dir=args.adr_dir, ignore_ctx=ignore_ctx, cfg=cfg
+            root_path, leaf_len=adr_hash_len, custom_dir=args.adr_dir, ignore_ctx=ignore_ctx, cfg=cfg
         )
     except Exception as exc:
         print(f"[ERROR] ADR discovery failed: {exc}", file=sys.stderr)
@@ -6027,7 +7155,7 @@ def main() -> int:
     records, quarantine_log, runtimes, workspace_sig_map = scan_repository(
         root_path,
         max_size_bytes=max_size_bytes,
-        leaf_len=args.leaf_len,
+        leaf_len=sidecar_leaf_len,
         dry_run=args.dry_run,
         adr_records=adr_records,
         discovered_shards=discovered_shards,
@@ -6040,6 +7168,7 @@ def main() -> int:
     if not args.init:
         harvested_shards, all_rows = harvest_existing_shards(root_path, shard_paths=discovered_shards)
         merge_harvested_rows_and_hydrate_symbols(records, all_rows, workspace_sig_map, advisories)
+        merge_harvested_adr_rows(adr_records, harvested_shards)
         porcelain_state = _query_git_porcelain_status(root_path)
         if porcelain_state is not None:
             indexed_untracked = _collect_untracked_indexed_paths(records, adr_records, porcelain_state[1])
