@@ -1,0 +1,22 @@
+# TOKENME_VERSION: 2.4
+# STATE_ROOT: becd49a5
+# ADR_COUNT: 21
+
+# === [PURPOSE] ===
+# [BOOTSTRAP_REQUIRED: POPULATE_PURPOSE | SCOPE=docs/ | MAX_BYTES=270 | Write 3 lines: SYSTEM:, BOUNDARY:, RUNTIME: then run `python tokenme-sync.py` to lock [#sig] and self-consume this prompt]
+SYSTEM: [BOOTSTRAP_REQUIRED]
+BOUNDARY: [BOOTSTRAP_REQUIRED]
+RUNTIME: Python (pyproject)
+
+# === [TOPOLOGY] ===
+# [BOOTSTRAP_REQUIRED: POPULATE_TOPOLOGY | SCOPE=docs/ | TARGET_EDGES=2..6 | MAX_BYTES=504 | Format: `<src_file>::<anchor> -> <dst_file>::<anchor> : <mechanism>`]
+
+# === [FILES] ===
+| Path & Span | Archetype & Budget | Hash (`content:struct`) | Deterministic AST / Structural Signature | Declarative Role & Invariants |
+| :--- | :--- | :--- | :--- | :--- |
+| `docs/CONTRIBUTING_EXTRACTORS.md` `[L1-L318]` | `SPEC_DOC` (<=187 B) | `2a442932:baafca` | `secs=Contributing Native Language, 1. Non-Negotiable Architectu, 2. The Extractor Data Contra, 2.1 Types & Return Schema (t, 2.2 Naming & Reuse Rules for...` | Contributor guide, lexer contract, and test template for stdlib SYMBOL_EXTRACTORS plugins. |
+| `docs/assets/TOKENME_triad.png` `[OPAQUE_L3]` | `OPAQUE_ASSET` (<=88 B) | `5a6a4a1b:d92781` | `RASTER_IMAGE (2238x1157px) ; meta=NONE` | Architectural diagram contrasting README.md, AGENTS.md, and TOKENME.txt. |
+| `docs/papers/Agent_Hardened_ADR_v1_0_1_Standard.md` `[L1-L301]` | `SPEC_DOC` (<=173 B) | `a15b03f8:b6f2dd` | `secs=Agent-Hardened Architecture , Abstract, 1. Epistemic Failure Modes o, 1.1 The Routing Trilemma (Bl, 1.2 Negative-Constraint Deca...` | Normative AADR v1.0.1 grammar: 3-tuple ADR/IDR filenames, 6-bullet preamble, Tombstone negative constraints, and stdlib parsing. |
+| `docs/papers/Complexity_and_Economics.md` `[L1-L252]` | `SPEC_DOC` (<=162 B) | `be132920:3d8665` | `secs=The Complexity and Economics, Formalizing the $\mathcal{O}, Abstract, 1. Formal Problem Definition, The Epistemic Retrieval Obje...` | Formal O(1) vs O(N) retrieval complexity and handoff tokenomics derivation. |
+| `docs/papers/Enterprise_Epistemics_v2_0_Whitepaper.md` `[L1-L290]` | `SPEC_DOC` (<=175 B) | `541da52e:9b79d7` | `secs=TOKENME (.txt) v2.0: Multi-R, Abstract, 1. Introduction: Applied AI , 2. Information-Theoretic Cri, 2.1 Why Traditional File Tag...` | Foundational v2.0 white paper formalizing Mipmap hierarchy and L4 sidecars. |
+| `docs/papers/TOKENME_v2_2_Specification.md` `[L1-L273]` | `SPEC_DOC` (<=173 B) | `acd021f7:96d940` | `secs=TOKENME.txt: A Declarative E, 1. Abstract, 2. The Problem: Context Over, 3. The Repository Context Tr, 3.1 Intentional Selection of...` | Normative TOKENME v2.2 specification, sharding math, Profile B config, and extractor API. |

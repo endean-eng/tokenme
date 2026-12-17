@@ -34,10 +34,19 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
 
+      - name: Ensure setuptools build backend
+        run: python -c "import importlib.util, subprocess, sys; subprocess.check_call([sys.executable, '-m', 'pip', 'install', 'setuptools>=61.0']) if importlib.util.find_spec('setuptools') is None else None"
+
+      - name: Install package in editable mode
+        run: python -m pip install --no-build-isolation --no-deps --editable .
+
       - name: Run stdlib unit & integration test suites
         run: python -m unittest discover -v
 
       - name: Verify Merkle STATE_ROOT & epistemic triage gates
         run: |
+          tokenme --check
+          tokenme-sync --check
+          python -m tokenme --check
           python tokenme-sync.py --check
-          python tokenme-sync.py --triage --check
+          tokenme --triage --check

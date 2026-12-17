@@ -20,9 +20,11 @@ def load_tokenme_sync_module(base_dir: Optional[Path] = None) -> Any:
         return cached
     root_dir = base_dir if base_dir is not None else Path(__file__).resolve().parent.parent
     candidates = [
+        root_dir / "tokenme_sync.py",
         root_dir / "tokenme-sync.py",
         root_dir / "tokenme-sync-v2.1.1.py",
         root_dir / "tokenme-sync-v2.1.1.txt",
+        Path.cwd() / "tokenme_sync.py",
         Path.cwd() / "tokenme-sync.py",
         Path.cwd() / "tokenme-sync-v2.1.1.txt",
     ]
@@ -171,8 +173,8 @@ class TokenmeTestCase(unittest.TestCase):
 
     def _init_git_repo(self, repo_dir: Path) -> None:
         self._git(repo_dir, ["init"])
-        self._git(repo_dir, ["config", "user.email", "test@tokenme.local"])
-        self._git(repo_dir, ["config", "user.name", "Tokenme Test"])
+        self._git(repo_dir, ["config", "user.email", "ci@tokenme.test"])
+        self._git(repo_dir, ["config", "user.name", "TOKENME CI"])
         self._git(repo_dir, ["config", "core.autocrlf", "false"])
 
     def _find_file_row(

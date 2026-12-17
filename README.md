@@ -2,7 +2,7 @@
 
 [![CI & Merkle Verification](https://github.com/endean-eng/tokenme/actions/workflows/ci.yml/badge.svg)](https://github.com/endean-eng/tokenme/actions/workflows/ci.yml)
 [![Latest Release](https://img.shields.io/github/v/release/endean-eng/tokenme)](https://github.com/endean-eng/tokenme/releases/latest)
-[![Python 3.9+ | Zero Dependencies](https://img.shields.io/badge/python-3.9%2B%20%7C%20stdlib%20only-blue)](./tokenme-sync.py)
+[![Python 3.9+ | Zero Dependencies](https://img.shields.io/badge/python-3.9%2B%20%7C%20stdlib%20only-blue)](./pyproject.toml)
 [![License: MIT / CC-BY 4.0](https://img.shields.io/badge/license-MIT%20%2F%20CC--BY%204.0-green)](./LICENSE)
 [![DOI](https://zenodo.org/badge/1450308700.svg)](https://doi.org/10.5281/zenodo.24117917)
 
@@ -10,7 +10,7 @@
 
 When an AI coding agent enters a cold repository, teams usually pay one of two taxes: **blind `grep` discovery** (burning 60%+ of cold-start context tokens hunting for files and reinventing existing helpers) or **rulebook stuffing** (dumping directory trees and function catalogs into `AGENTS.md` or `CLAUDE.md`, diluting behavioral rules past the recommended 60-to-150-line ceiling).
 
-**`TOKENME.txt`** separates live codebase topology from human onboarding (`README.md`) and behavioral rules (`AGENTS.md`). Maintained by **`tokenme-sync.py`**—a single-file, zero-dependency Python standard-library CLI—it gives every agent session exact file roles, directed coupling edges, and 1-based `[L1-Ln]` line spans on Turn 1.
+**`TOKENME.txt`** separates live codebase topology from human onboarding (`README.md`) and behavioral rules (`AGENTS.md`). Maintained by **`tokenme`** (`tokenme_sync.py` / `tokenme-sync.py`)—a zero-dependency Python standard-library CLI installable globally via `uv` / `pipx` / `pip` or runnable as a standalone single-file script—it gives every agent session exact file roles, directed coupling edges, and 1-based `[L1-Ln]` line spans on Turn 1.
 
 ---
 
@@ -22,7 +22,7 @@ When an AI coding agent enters a cold repository, teams usually pay one of two t
 | :--- | :--- | :--- | :--- |
 | **`README.md`** | Human Developers | *"Why does this project exist and how do I install, audit, and use it?"* | Manual narrative prose & quickstart guides |
 | **`AGENTS.md`** *(or `CLAUDE.md`)* | Agent Orchestrator | *"How must I behave, test, lint, and respect mutation boundaries?"* | Curated imperative rules (**60–150 lines**; zero dormant `<!--` comments) |
-| **`TOKENME.txt`** | LLM Context Window | *"What exists right now, how do modules couple, and at what `[L1-Ln]` lines do symbols live?"* | Automated & Merkle-verified via `python tokenme-sync.py` ($\le 1,500\text{ tok}$ sharded root; $\le 3,000\text{ tok}$ monolith) |
+| **`TOKENME.txt`** | LLM Context Window | *"What exists right now, how do modules couple, and at what `[L1-Ln]` lines do symbols live?"* | Automated & Merkle-verified via `tokenme` / `python tokenme-sync.py` ($\le 1,500\text{ tok}$ sharded root; $\le 3,000\text{ tok}$ monolith) |
 
 > [!TIP]
 > **Why `.txt` instead of `.md`?** Static site generators (MkDocs, Docusaurus, Astro, Eleventy) and prose linters (`markdownlint`, `vale`) glob `**/*.md`, while IDE formatters like Prettier reflow `.md` tables on save. Using `.txt` (`ADR-002`) keeps machine coordinate tables immune to doc-bundler collisions and formatter drift. *(For syntax highlighting in VS Code, add `"files.associations": { "TOKENME*.txt": "markdown" }` to `.vscode/settings.json`.)*
@@ -35,7 +35,7 @@ flowchart TB
         Config[".tokenme/config.json (Optional v1 JSONC)"]
         Source["Source Tree, ADRs & Opaque Assets"]
     end
-    subgraph Engine["Stdlib Compiler & Verification Pipeline (tokenme-sync.py v2.4.0)"]
+    subgraph Engine["Zero-Dependency CLI & Verification Pipeline (tokenme / tokenme_sync.py v2.4.1)"]
         direction LR
         Sync["--init / --sync / --compact"]
         Triage["--triage / --ack"]
@@ -86,38 +86,56 @@ docs/decisions/ADR-019_2026-12-09_Control-Plane-and-Config.md | a94f1c02 | Imple
 
 ## 3. 60-Second Quickstart
 
-### Step 1: Drop `tokenme-sync.py` Into Your Repository
+### Step 1: Install `tokenme` Globally (or Drop the Standalone Script)
+
+**Option A — Global CLI or Zero-Install (`uv` / `pipx` / `pip`, Recommended across multiple repos):**
 ```bash
-curl -sSLO [https://github.com/endean-eng/tokenme/releases/latest/download/tokenme-sync.py](https://github.com/endean-eng/tokenme/releases/latest/download/tokenme-sync.py)
+# Editable install from a local clone (live updates across all repos on PATH):
+uv tool install --editable .
+# Or via pipx / offline pip:
+pipx install --editable .
+python -m pip install --no-build-isolation --editable .
+
+# Or run zero-install in any repository or CI job:
+uvx --from git+https://github.com/endean-eng/tokenme tokenme --check
+```
+Installing places `tokenme` and `tokenme-sync` on `PATH` (and enables `python -m tokenme`).
+
+**Option B — Standalone Single-File Release Asset (Air-Gapped / Zero Packaging):**
+```bash
+curl -sSLO https://github.com/endean-eng/tokenme/releases/latest/download/tokenme-sync.py
 ```
 
 ### Step 2: Scaffold Initial Coordinates (`--init`)
 ```bash
-python tokenme-sync.py --init
+tokenme --init
+# (Or `python -m tokenme --init` / `python tokenme-sync.py --init`)
 ```
-This scans your repository, extracts `[L1-Ln]` symbol spans and hashes, creates `TOKENME.txt` with temporary `[BOOTSTRAP_REQUIRED]` prompts, and scaffolds a lean `AGENTS.md` if one does not yet exist.
+This scans your repository, extracts `[L1-Ln]` symbol spans and hashes, creates `TOKENME.txt` with temporary `[BOOTSTRAP_REQUIRED]` prompts, and scaffolds a lean `AGENTS.md` if one does not yet exist—producing identical `# STATE_ROOT` digests across every CLI invocation surface.
 
 ### Step 3: Hydrate Role Summaries Once With Your Coding Agent
 Paste this prompt into Claude Code, Cursor, Roo Code, Cline, Windsurf, or Aider:
 
 ```text
-Run `python tokenme-sync.py --triage`, inspect the flagged files, and replace every `[BOOTSTRAP_REQUIRED]` placeholder in `TOKENME*.txt` with concise, factual role summaries and `[TOPOLOGY]` edges. Then run `python tokenme-sync.py --sync` and `python tokenme-sync.py --check`.
+Run `tokenme --triage` (or `python tokenme-sync.py --triage`), inspect the flagged files, and replace every `[BOOTSTRAP_REQUIRED]` placeholder in `TOKENME*.txt` with concise, factual role summaries and `[TOPOLOGY]` edges. Then run `tokenme --sync` and `tokenme --check`.
 ```
 Once populated, `--sync` self-consumes the bootstrap comments (`0` permanent prompt tax), stamps `[#sig:xxxxxx]` structural locks, and seals `# STATE_ROOT`.
 
 ### Everyday CLI Reference
 
+*(All commands work identically via `tokenme`, `tokenme-sync`, `python -m tokenme`, or `python tokenme-sync.py`.)*
+
 | Command | Purpose | Typical Caller |
 | :--- | :--- | :--- |
-| `python tokenme-sync.py --init` | Cold-start scaffold (`TOKENME.txt` + default `AGENTS.md`) | Human (Day 1) |
-| `python tokenme-sync.py --triage` | Zero-token maintenance work queue (`CLEAN` vs. `DIRTY` / `ADVISORIES`) | Agent / Pre-Commit |
-| `python tokenme-sync.py --sync` | Refresh `[L1-Ln]` spans, scrape `[ADRS]` blast-radius headers, flag `[SIG_DRIFT]`/`[ADR_DRIFT]`, & re-stamp `STATE_ROOT` | Agent / Git Hook |
-| `python tokenme-sync.py --ack <file>` | Acknowledge internal code or Tier-2 ADR edits when role summary / blast radius remains valid | Agent / Human |
-| `python tokenme-sync.py --check` | Read-only `< 2.0 ms` Merkle `STATE_ROOT`, `[ADRS]` coordinate gate, shard, & lock verification (`Exit 1`/`2`) | CI Pipeline |
-| `python tokenme-sync.py --check --staged` | Pre-commit Git index vs. `TOKENME` manifest & working-tree parity gate (`Exit 1`/`2` on split/drift) | Pre-Commit Hook |
-| `python tokenme-sync.py --sync --compact` | Coalesce shrunk subdirectory shards ($\le 35\%$) and `TOKENME.decisions.txt` ($\le 65\%$ merge floor) into parent | Maintainer |
-| `python tokenme-sync.py --dump-config` | Print canonical `config_version: 1` JSONC catalog for optional `.tokenme/config.json` overrides | Maintainer |
-| `python tokenme-sync.py --override-budget <target>` | Stamp human-only `[#ovrd:xxxxxx]` lock via interactive TTY + 4-char CSPRNG challenge | Human Only |
+| `tokenme --init` | Cold-start scaffold (`TOKENME.txt` + default `AGENTS.md`) | Human (Day 1) |
+| `tokenme --triage` | Zero-token maintenance work queue (`CLEAN` vs. `DIRTY` / `ADVISORIES`) | Agent / Pre-Commit |
+| `tokenme --sync` | Refresh `[L1-Ln]` spans, scrape `[ADRS]` blast-radius headers, flag `[SIG_DRIFT]`/`[ADR_DRIFT]`, & re-stamp `STATE_ROOT` | Agent / Git Hook |
+| `tokenme --ack <file>` | Acknowledge internal code or Tier-2 ADR edits when role summary / blast radius remains valid | Agent / Human |
+| `tokenme --check` | Read-only `< 2.0 ms` Merkle `STATE_ROOT`, `[ADRS]` coordinate gate, shard, & lock verification (`Exit 1`/`2`) | CI Pipeline |
+| `tokenme --check --staged` | Pre-commit Git index vs. `TOKENME` manifest & working-tree parity gate (`Exit 1`/`2` on split/drift) | Pre-Commit Hook |
+| `tokenme --sync --compact` | Coalesce shrunk subdirectory shards ($\le 35\%$) and `TOKENME.decisions.txt` ($\le 65\%$ merge floor) into parent | Maintainer |
+| `tokenme --dump-config` | Print canonical `config_version: 1` JSONC catalog for optional `.tokenme/config.json` overrides | Maintainer |
+| `tokenme --override-budget <target>` | Stamp human-only `[#ovrd:xxxxxx]` lock via interactive TTY + 4-char CSPRNG challenge | Human Only |
 
 ### Optional Per-Repository Configuration (`.tokenme/config.json`)
 
@@ -151,7 +169,7 @@ Repositories work out of the box with zero configuration. When you need custom s
 * **Least-Privilege CI & Local Self-Verification:** Repository workflows run under `permissions: contents: read`. Verify the implementation and the repository's own Merkle state locally in under 3 seconds:
   ```bash
   python -m unittest discover -v
-  python tokenme-sync.py --check
+  python -m tokenme --check
   ```
 
 ---
@@ -164,6 +182,7 @@ Repositories work out of the box with zero configuration. When you need custom s
 * **Hop-Distance Sharding & Opaque `.l3.txt` Sidecars:** Large subdirectories automatically spawn `<subdir>/TOKENME.<slug>.txt` shards with hysteresis retention against thrashing, while heavy PDFs and schematics (`[L4_DEMOTED]`) receive adjacent `<file>.l3.txt` text surrogates so agents never ingest multi-megabyte binaries whole.
 * **Declarative `.tokenme/config.json` Control Plane (`ADR-019`):** Optional stdlib double-quote JSONC configuration tunes Tier A/B sharding curves, `L4` demotion limits, additive ignores, and longest-suffix `extension_map` routing (coupling byte budgets and `SPEC_DOC`/`GOVERNANCE` `struct_6hex` modalities) with fail-closed `Exit 2` deadband checks and semantic-delta ($\Delta_{\mathrm{cfg}}$) `# STATE_ROOT` binding.
 * **Hybrid `# === [ADRS] ===` Blast-Radius Indexing & `TOKENME.decisions.txt` Sharding (`ADR-020`):** Separates decision routing coordinates (`touchpoints`) and directed lineage (`Ext:`, `Pres:`, `Sup:`, `SupBy:`) from normative rule prose via Tier-1 multi-dialect stdlib header scraping (`* **Touchpoints:**`, YAML frontmatter, Nygard `## Status`) and Tier-2 hash-locked fallback, backed by touchpoint-stripped full-text hashing ($B_{\mathrm{strip}}$), `Exit 1` lexical anti-prose coordinate checks, inactive compaction, and hysteresis-gated `TOKENME.decisions.txt` ejection ($> 20$ ADRs).
+* **Dual-Surface PEP 621 Packaging & Invocation-Invariant `STATE_ROOT` (`ADR-021`):** Ships a zero-dependency `pyproject.toml` (`setuptools>=61.0`) exposing `tokenme`, `tokenme-sync`, `python -m tokenme`, and a `PYTHONSAFEPATH=1`-safe `tokenme-sync.py` wrapper around canonical root `tokenme_sync.py` (staying `INLINE_IN_ROOT`), pruning `*.egg-info`/`*.whl`/`*.egg` artifacts and adapting ephemeral terminal hints while keeping persisted disk templates 100% `sys.argv[0]`-invariant.
 
 ---
 
@@ -189,7 +208,7 @@ Deep-dive derivations, enterprise shared-drive schemas, and the complete Merkle-
 | **[`Complexity & Token Economics`](docs/papers/Complexity_and_Economics.md)** | Formal retrieval bounds, cumulative $\mathcal{O}(S^2)$ multi-turn billing analysis, and mipmap routing economics. |
 | **[`Enterprise Epistemics White Paper`](docs/papers/Enterprise_Epistemics_v2_0_Whitepaper.md)** | Extending `TOKENME` beyond Git into shared SMB/NTFS engineering drives via `/.tokenme/index.jsonl` and Levels 1–3 compliance. |
 | **[`Contributing Language Extractors`](docs/CONTRIBUTING_EXTRACTORS.md)** | Step-by-step stdlib lexer guide, `NativeExtractionResult` contract, and `unittest` template for adding non-Python `SYMBOL_EXTRACTORS` plugins. |
-| **[`Architecture Decision Records (ADR-001..020)`](docs/decisions/)** | Chronological, leaf-hashed engineering rationale and rejected-alternative postmortems governing every rule in `TOKENME` v2.2–v2.4. |
+| **[`Architecture Decision Records (ADR-001..021)`](docs/decisions/)** | Chronological, leaf-hashed engineering rationale and rejected-alternative postmortems governing every rule in `TOKENME` v2.2–v2.4. |
 
 ---
 
@@ -210,6 +229,6 @@ Yes. Non-Python source files automatically get string-literal-safe comment-strip
 
 * **Open Specification & RFC Process:** `TOKENME.txt` is a vendor-neutral open convention. Proposals for specification refinements or new stdlib [`SYMBOL_EXTRACTORS` language plugins](docs/CONTRIBUTING_EXTRACTORS.md) start as RFCs in **[GitHub Discussions](https://github.com/endean-eng/tokenme/discussions)** before ratification into `docs/decisions/ADR-*.md`. Bug reports are welcome in **[Issues](https://github.com/endean-eng/tokenme/issues)**.
 * **Dual License (`MIT` / `CC-BY 4.0`):**
-  * **Executable Code, Tests & Templates (`tokenme-sync.py`, `tests/`):** Licensed under the **[MIT License](./LICENSE)**.
+  * **Executable Code, Packaging, Tests & Templates (`pyproject.toml`, `tokenme_sync.py`, `tokenme/`, `tokenme-sync.py`, `tests/`):** Licensed under the **[MIT License](./LICENSE)**.
   * **Specification Prose & White Papers (`README.md`, `docs/**`):** Licensed under **[Creative Commons Attribution 4.0 International (CC-BY 4.0)](https://creativecommons.org/licenses/by/4.0/)**.
 * **Citation:** If referencing the `TOKENME.txt` convention or Repository Context Triad in research or technical publications, see [`CITATION.cff`](./CITATION.cff) (`DOI: 10.5281/zenodo.24117917`).

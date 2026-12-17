@@ -1,0 +1,52 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tokenme"
+version = "2.4.1"
+description = "Zero-dependency declarative repository maps, [L1-Ln] symbol coordinates, and Merkle-verified context for coding agents."
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT AND CC-BY-4.0" }
+authors = [
+    { name = "Elijah N. Dean", email = "elijah.n.dean@gmail.com" }
+]
+keywords = [
+    "multi-agent-systems",
+    "context-engineering",
+    "declarative-state",
+    "agents-md",
+    "tokenme"
+]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Software Development :: Documentation",
+    "Topic :: Software Development :: Quality Assurance"
+]
+dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/endean-eng/tokenme"
+Repository = "https://github.com/endean-eng/tokenme"
+Issues = "https://github.com/endean-eng/tokenme/issues"
+Discussions = "https://github.com/endean-eng/tokenme/discussions"
+
+[project.scripts]
+tokenme = "tokenme_sync:cli_entry"
+tokenme-sync = "tokenme_sync:cli_entry"
+
+[tool.setuptools]
+py-modules = ["tokenme_sync"]
+packages = ["tokenme"]
+include-package-data = false
