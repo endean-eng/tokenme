@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """
-tokenme-sync.py (v2.2.2)
+tokenme-sync.py (v2.3.0)
 Zero-dependency, fail-closed structural reference scaffolder, polymorphic AST/polyglot
 signature locker, hop-distance sharding & hysteresis engine, deterministic agent triage
-dispatcher, and Multi-Tier Merkle state synchronizer for the TOKENME (v2.2) specification.
+dispatcher, and Multi-Tier Merkle state synchronizer for the TOKENME (v2.3) specification.
 
 Implements & Harmonizes:
   - ADR-001..010: Context Triad, .txt Coordinate Grammar, Mipmap Shards, AST & Opaque L4 Sidecars
@@ -15,6 +15,13 @@ Implements & Harmonizes:
   - ADR-016: v2.1 Specification Harmonization, Unified # === [FILES] === Schema & Errata
   - ADR-017: Non-Blocking UTF-8 Byte Budget Advisories & Cryptographic Overage Locks
   - ADR-018: Polyglot Manifest Registry, GOVERNANCE Archetype, Single-Table ADRs & [SIG_DRIFT] Locks
+  - ADR-019: Declarative .tokenme/config.json Control Plane, 3-Tier Guardbands & Semantic STATE_ROOT
+
+Changelog (v2.3.0):
+  - Added opt-in double-quote JSONC .tokenme/config.json control-plane loader and fail-closed 3-tier schema validator.
+  - Added --dump-config self-documenting canonical JSONC catalog with zero-churn semantic-delta STATE_ROOT coupling.
+  - Threaded effective config across sharding, line ceilings, hysteresis, discovery, L4 limits, longest-suffix archetypes, and --triage.
+  - Added root-anchored Git tracking enforcement for .tokenme/config.json (--check Exit 1) and dirty-config --triage advisories.
 
 Changelog (v2.2.2):
   - Excluded .git entries and pruned nested submodule .git boundaries across worktrees, shards, and ADR discovery.
@@ -66,8 +73,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Dict, FrozenSet, List, Optional, Sequence, Set, Tuple, Union
 
-VERSION = "2.2.2"
-SPEC_VERSION = "2.2"
+VERSION = "2.3.0"
+SPEC_VERSION = "2.3"
 
 # --- ADR-013 & ADR-016 HC-03 Conservative UTF-8 Byte-to-Token Divisor ---
 BYTES_PER_TOKEN_SAFE = 2.8             # k_safe = 2.8 UTF-8 bytes per token (Zero tiktoken)
@@ -82,9 +89,14 @@ HYSTERESIS_MERGE_RATIO = 0.35          # Reverse merge floor: <= 35% of T_split(
 PARENT_ABSORPTION_RATIO = 0.65         # Parent post-merge cap: <= 65% of T_split(d-1)
 MIN_SPLIT_SECTIONS = 2                 # ADR-012 Gate 1: Minimum split groups required
 MIN_CHILD_VIABILITY_RATIO = 0.25       # ADR-012 Gate 2: Child >= 25% of S_0 (375 tok)
+ROOT_LINE_CEILING = 150
+SINGLE_OVERFLOW_CEILING_LINES = 250
+DIR_PROJECTED_LINE_CEILING = 100
 OPAQUE_SHARD_COUNT_THRESHOLD = 8       # Pass 1 trigger: >= 8 qualifying opaque assets
+OPAQUE_LINES_PER_ASSET = 5
 SHARD_TRIGGER_SYMBOLS = 75             # Pass 1 trigger: > 75 extracted symbols
 DIFF_EFFICIENCY_GATE = 0.60            # ADR-015: rho_diff <= 0.60 uses git diff; > 0.60 reads file
+DEFAULT_ADR_DIRS: Tuple[str, str] = ("docs/adr", "docs/decisions")
 
 # --- ADR-006 & ADR-010 HC-06 Fail-Closed Quarantine Constants ---
 DEFAULT_MAX_FILE_SIZE_KB = 1024        # 1 MiB ceiling for text/source pipeline
@@ -172,12 +184,13 @@ UNFILLED_PLACEHOLDER_PATTERNS: Tuple[str, ...] = UNFILLED_ROLE_PLACEHOLDERS
 
 DEFAULT_AGENTS_MD_TEMPLATE = """# AGENTS.md — Agentic Governance & Epistemic Routing Laws
 
-### Epistemic State & Declarative Sync (`TOKENME` v2.2)
+### Epistemic State & Declarative Sync (`TOKENME` v2.3)
 - Read `./TOKENME.txt` (and any mounted child shards relevant to your scope) BEFORE executing broad directory searches (`grep`, `find`) or full-file reads. Use `[Lstart-Lend]` coordinates for surgical L3 reads.
 - Run `python tokenme-sync.py --triage` to locate `[BOOTSTRAP_REQUIRED]`, `[STALE_EDGE]`, `[SIG_DRIFT]` (including inline `[SIG_DRIFT: s0->s1]` in `[FILES]` Column 5), or `STALE_HASH` items across shards without reading clean manifests.
 - Resolve `[SIG_DRIFT: s0->s1]` in `[FILES]` Column 5 by updating or verifying the declarative summary and deleting the `[SIG_DRIFT: ...]` prefix (or run `python tokenme-sync.py --ack <path>` when shell execution is permitted and the contract is unchanged).
 - For non-Python files referenced by `[TOPOLOGY]` anchors, replace `[AGENT_POPULATE_SYMBOLS]` in `[FILES]` Column 4 with `syms=[fnA, Class.method]` or `keys=[k1, k2]`; unreferenced `[AGENT_POPULATE_SYMBOLS]` stubs are non-blocking advisories.
 - Never write freeform prose in `[PURPOSE]` or `[TOPOLOGY]`; strictly obey the inline `SYSTEM:`/`BOUNDARY:`/`RUNTIME:` and `<File::Anchor> -> <File::Anchor> : <Mechanism>` grammars. Never manually write `[#sig:xxxxxx]` tags; let `python tokenme-sync.py` auto-stamp cryptographic locks.
+- Treat `.tokenme/` (`.tokenme/config.json`) as human-governed and read-only; never create or modify `.tokenme/config.json` to alter byte ceilings, sharding/hysteresis thresholds, or ignore rules to suppress `[WARN: BUDGET_OVERAGE]` or drift diagnostics.
 """
 
 DEFAULT_IGNORE_DIRS: Set[str] = {
@@ -268,6 +281,723 @@ ARCHETYPES: Dict[str, ArchetypeSpec] = {
 }
 
 
+class ConfigValidationError(ValueError):
+    pass
+
+
+@dataclass(frozen=True)
+class ShardingConfig:
+    hop0_split_tokens: int = HOP_BASE_TOKENS_S0
+    monolith_max_tokens: int = MONOLITH_MAX_TOKENS
+    hop_relaxation_alpha: float = HOP_RELAXATION_ALPHA
+    shard_max_tokens_cap: int = HOP_ASYMPTOTIC_CAP_SMAX
+    min_split_sections: int = MIN_SPLIT_SECTIONS
+    min_child_viability_ratio: float = MIN_CHILD_VIABILITY_RATIO
+    root_line_ceiling: int = ROOT_LINE_CEILING
+    single_overflow_ceiling_lines: int = SINGLE_OVERFLOW_CEILING_LINES
+    dir_projected_line_ceiling: int = DIR_PROJECTED_LINE_CEILING
+    shard_trigger_symbols: int = SHARD_TRIGGER_SYMBOLS
+    opaque_shard_count_threshold: int = OPAQUE_SHARD_COUNT_THRESHOLD
+    opaque_lines_per_asset: int = OPAQUE_LINES_PER_ASSET
+
+
+@dataclass(frozen=True)
+class ControlLoopConfig:
+    hysteresis_merge_ratio: float = HYSTERESIS_MERGE_RATIO
+    parent_absorption_ratio: float = PARENT_ABSORPTION_RATIO
+    hard_byte_guardband: float = HARD_BYTE_GUARDBAND
+    diff_efficiency_gate: float = DIFF_EFFICIENCY_GATE
+
+
+@dataclass(frozen=True)
+class DiscoveryConfig:
+    max_file_size_kb: int = DEFAULT_MAX_FILE_SIZE_KB
+    opaque_icon_min_px: int = MIN_RASTER_DIM_PX
+    l4_flat_pdf_max_pages: int = FLAT_PDF_PAGE_LIMIT
+    l4_flat_pdf_max_mb: Union[int, float] = 5
+    l4_native_pdf_max_pages: int = NATIVE_PDF_PAGE_LIMIT
+    l4_native_pdf_max_mb: Union[int, float] = 10
+    l4_raster_max_mb: Union[int, float] = 10
+    adr_dirs: Tuple[str, ...] = DEFAULT_ADR_DIRS
+    adr_dirs_overridden: bool = False
+    extra_ignore_dirs: Tuple[str, ...] = ()
+    extra_ignore_patterns: Tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class ArchetypesConfig:
+    extension_map: Dict[str, str] = field(default_factory=dict)
+    sorted_extension_rules: Tuple[Tuple[str, str], ...] = ()
+    budgets: Dict[str, ArchetypeSpec] = field(default_factory=lambda: dict(ARCHETYPES))
+    state_tiers: Dict[str, StateTierSpec] = field(default_factory=lambda: dict(STATE_TIERS))
+
+
+@dataclass(frozen=True)
+class EffectiveConfig:
+    config_present: bool = False
+    config_version: int = 1
+    sharding: ShardingConfig = field(default_factory=ShardingConfig)
+    control_loop: ControlLoopConfig = field(default_factory=ControlLoopConfig)
+    discovery: DiscoveryConfig = field(default_factory=DiscoveryConfig)
+    archetypes: ArchetypesConfig = field(default_factory=ArchetypesConfig)
+    delta_cfg: Dict[str, object] = field(default_factory=dict)
+    config_delta_bytes: Optional[bytes] = None
+
+
+DEFAULT_EFFECTIVE_CONFIG = EffectiveConfig()
+
+DUMP_CONFIG_TEMPLATE: str = """{
+  "config_version": 1,
+
+  // Tier A: Sharding, Hop-Relaxation & Root Ejection Thresholds
+  "sharding": {
+    "hop0_split_tokens": 1500,             // valid: >= 500, <= monolith_max_tokens
+    "monolith_max_tokens": 3000,           // valid: >= hop0_split_tokens
+    "hop_relaxation_alpha": 0.50,          // valid: 0.00..2.00
+    "shard_max_tokens_cap": 4000,          // valid: >= hop0_split_tokens
+    "min_split_sections": 2,               // valid: >= 2
+    "min_child_viability_ratio": 0.25,     // valid: 0.05..0.50
+    "root_line_ceiling": 150,              // valid: 50..single_overflow_ceiling_lines
+    "single_overflow_ceiling_lines": 250,  // valid: >= root_line_ceiling
+    "dir_projected_line_ceiling": 100,     // valid: >= 25
+    "shard_trigger_symbols": 75,           // valid: >= 10
+    "opaque_shard_count_threshold": 8,     // valid: >= 1
+    "opaque_lines_per_asset": 5            // valid: >= 1
+  },
+
+  // Tier B: Coupled Hysteresis, Guardband & Triage Efficiency Ratios
+  "control_loop": {
+    "hysteresis_merge_ratio": 0.35,        // valid: 0.05..0.70 (requires parent - merge >= 0.15)
+    "parent_absorption_ratio": 0.65,       // valid: 0.20..0.85 (requires parent - merge >= 0.15)
+    "hard_byte_guardband": 1.25,           // valid: 1.00..2.00
+    "diff_efficiency_gate": 0.60           // valid: 0.05..1.50
+  },
+
+  // Tier A: Discovery, L4 Demotion & Additive Ignore Rules
+  "discovery": {
+    "max_file_size_kb": 1024,              // valid: >= 16 (source/text pipeline ceiling)
+    "opaque_icon_min_px": 128,             // valid: >= 16
+    "l4_flat_pdf_max_pages": 5,            // valid: >= 1
+    "l4_flat_pdf_max_mb": 5,               // valid: >= 1
+    "l4_native_pdf_max_pages": 15,         // valid: >= 1
+    "l4_native_pdf_max_mb": 10,            // valid: >= 1
+    "l4_raster_max_mb": 10,                // valid: >= 1
+    "adr_dirs": ["docs/adr", "docs/decisions"], // valid: non-empty list of relative POSIX paths
+    "extra_ignore_dirs": [],               // additive directory names unioned with built-in defaults
+    "extra_ignore_patterns": []            // additive fnmatch globs unioned with built-in defaults
+  },
+
+  // Custom Extension-to-Archetype Routing & Optional Budget Overrides
+  "archetypes": {
+    "extension_map": {},                   // e.g. {".qmd": "SPEC_DOC", ".schema.json": "DATA_SCHEMA"}
+    "budgets": {},                         // optional per-archetype [base_tok, k_factor, max_tok]
+    "state_tiers": {}                      // optional partial overrides for L1_MONO, L1_ROOT, L2_SHARD
+  }
+}"""
+
+_RE_JSONC_TOKEN = re.compile(
+    r'(?P<str>"(?:\\[\s\S]|[^"\\\n])*")'
+    r"|(?P<block>/\*[\s\S]*?\*/)"
+    r"|(?P<unclosed>/\*[\s\S]*$)"
+    r"|(?P<line>//[^\n]*)"
+)
+_RE_DRIVE_PREFIX = re.compile(r"^[A-Za-z]:")
+_BOM_PREFIXES: Tuple[bytes, ...] = (
+    b"\xef\xbb\xbf",
+    b"\xff\xfe\x00\x00",
+    b"\x00\x00\xfe\xff",
+    b"\xff\xfe",
+    b"\xfe\xff",
+)
+_ROOT_CONFIG_KEYS: FrozenSet[str] = frozenset(
+    {"$schema", "config_version", "sharding", "control_loop", "discovery", "archetypes"}
+)
+_SHARDING_CONFIG_KEYS: FrozenSet[str] = frozenset(
+    {
+        "hop0_split_tokens",
+        "monolith_max_tokens",
+        "hop_relaxation_alpha",
+        "shard_max_tokens_cap",
+        "min_split_sections",
+        "min_child_viability_ratio",
+        "root_line_ceiling",
+        "single_overflow_ceiling_lines",
+        "dir_projected_line_ceiling",
+        "shard_trigger_symbols",
+        "opaque_shard_count_threshold",
+        "opaque_lines_per_asset",
+    }
+)
+_CONTROL_LOOP_CONFIG_KEYS: FrozenSet[str] = frozenset(
+    {
+        "hysteresis_merge_ratio",
+        "parent_absorption_ratio",
+        "hard_byte_guardband",
+        "diff_efficiency_gate",
+    }
+)
+_DISCOVERY_CONFIG_KEYS: FrozenSet[str] = frozenset(
+    {
+        "max_file_size_kb",
+        "opaque_icon_min_px",
+        "l4_flat_pdf_max_pages",
+        "l4_flat_pdf_max_mb",
+        "l4_native_pdf_max_pages",
+        "l4_native_pdf_max_mb",
+        "l4_raster_max_mb",
+        "adr_dirs",
+        "extra_ignore_dirs",
+        "extra_ignore_patterns",
+    }
+)
+_ARCHETYPES_CONFIG_KEYS: FrozenSet[str] = frozenset(
+    {"extension_map", "budgets", "state_tiers"}
+)
+_STATE_TIER_FIELD_KEYS: FrozenSet[str] = frozenset(
+    {"purpose_max_bytes", "topology_min_edges", "topology_max_edges", "topology_max_bytes"}
+)
+
+
+def strip_jsonc_comments(raw_text: str) -> str:
+    """Strip // and /* */ comments outside double-quoted JSON strings while preserving line numbers.
+
+    # Why not reuse strip_comments_preserving_strings(..., '.json') / GENERIC_HYBRID:
+    # GENERIC_HYBRID strips '#' comments and treats single-quoted '...' spans as string literals,
+    # which masks invalid '#' syntax and misparses apostrophes before '//'.
+    """
+    norm = raw_text.replace("\r\n", "\n").replace("\r", "\n")
+
+    def _replace(m: re.Match) -> str:
+        grp = m.lastgroup
+        if grp == "str":
+            return m.group(0)
+        if grp == "block":
+            return "\n" * m.group(0).count("\n")
+        if grp == "unclosed":
+            line_no = norm.count("\n", 0, m.start()) + 1
+            raise ConfigValidationError(
+                f"Unterminated block comment '/*' starting at line {line_no}."
+            )
+        return ""
+
+    return _RE_JSONC_TOKEN.sub(_replace, norm)
+
+
+def _reject_duplicate_json_keys(pairs: List[Tuple[str, object]]) -> Dict[str, object]:
+    out: Dict[str, object] = {}
+    for k, v in pairs:
+        if k in out:
+            raise ConfigValidationError(
+                f"Duplicate JSON key '{k}' in '.tokenme/config.json'."
+            )
+        out[k] = v
+    return out
+
+
+def _reject_nonfinite_json_constant(token: str) -> object:
+    raise ConfigValidationError(
+        f"Non-finite JSON constant '{token}' is not permitted in '.tokenme/config.json'."
+    )
+
+
+def parse_jsonc_config_text(raw_text: str) -> Dict[str, object]:
+    """Parse stripped JSONC configuration text while rejecting duplicate keys and non-finite constants."""
+    stripped = strip_jsonc_comments(raw_text)
+    try:
+        parsed = json.loads(
+            stripped,
+            object_pairs_hook=_reject_duplicate_json_keys,
+            parse_constant=_reject_nonfinite_json_constant,
+        )
+    except json.JSONDecodeError as exc:
+        raise ConfigValidationError(
+            f"Invalid JSONC syntax in '.tokenme/config.json' at line {exc.lineno}, column {exc.colno}: {exc.msg}"
+        ) from exc
+    if not isinstance(parsed, dict):
+        raise ConfigValidationError(
+            "Top-level value in '.tokenme/config.json' must be a JSON object."
+        )
+    return parsed
+
+
+def _require_cfg_int(val: object, key_path: str) -> int:
+    if isinstance(val, bool) or not isinstance(val, int):
+        raise ConfigValidationError(f"Config key '{key_path}' must be an integer.")
+    return val
+
+
+def _require_cfg_number(val: object, key_path: str) -> float:
+    if isinstance(val, bool) or not isinstance(val, (int, float)):
+        raise ConfigValidationError(f"Config key '{key_path}' must be a finite number.")
+    fval = float(val)
+    if not math.isfinite(fval):
+        raise ConfigValidationError(f"Config key '{key_path}' must be a finite number.")
+    return fval
+
+
+def _require_cfg_dict(val: object, key_path: str) -> Dict[str, object]:
+    if not isinstance(val, dict):
+        raise ConfigValidationError(f"Config section '{key_path}' must be a JSON object.")
+    return val
+
+
+def _check_cfg_allowlist(obj: Dict[str, object], allowed: FrozenSet[str], section: str) -> None:
+    unknown = sorted(k for k in obj if k not in allowed)
+    if unknown:
+        raise ConfigValidationError(
+            f"Unknown key(s) in '{section}': {', '.join(unknown)}."
+        )
+
+
+def _normalize_mb_value(val: object, key_path: str) -> Union[int, float]:
+    fval = _require_cfg_number(val, key_path)
+    if fval < 1.0:
+        raise ConfigValidationError(f"Config key '{key_path}' must be >= 1.")
+    return int(fval) if fval.is_integer() else fval
+
+
+def _validate_sharding_section(raw_sec: Dict[str, object]) -> Tuple[ShardingConfig, Dict[str, object]]:
+    _check_cfg_allowlist(raw_sec, _SHARDING_CONFIG_KEYS, "sharding")
+    defs = DEFAULT_EFFECTIVE_CONFIG.sharding
+    hop0 = _require_cfg_int(raw_sec["hop0_split_tokens"], "sharding.hop0_split_tokens") if "hop0_split_tokens" in raw_sec else defs.hop0_split_tokens
+    mono = _require_cfg_int(raw_sec["monolith_max_tokens"], "sharding.monolith_max_tokens") if "monolith_max_tokens" in raw_sec else defs.monolith_max_tokens
+    alpha = _require_cfg_number(raw_sec["hop_relaxation_alpha"], "sharding.hop_relaxation_alpha") if "hop_relaxation_alpha" in raw_sec else defs.hop_relaxation_alpha
+    cap = _require_cfg_int(raw_sec["shard_max_tokens_cap"], "sharding.shard_max_tokens_cap") if "shard_max_tokens_cap" in raw_sec else defs.shard_max_tokens_cap
+    min_sec = _require_cfg_int(raw_sec["min_split_sections"], "sharding.min_split_sections") if "min_split_sections" in raw_sec else defs.min_split_sections
+    min_viab = _require_cfg_number(raw_sec["min_child_viability_ratio"], "sharding.min_child_viability_ratio") if "min_child_viability_ratio" in raw_sec else defs.min_child_viability_ratio
+    root_lines = _require_cfg_int(raw_sec["root_line_ceiling"], "sharding.root_line_ceiling") if "root_line_ceiling" in raw_sec else defs.root_line_ceiling
+    single_lines = _require_cfg_int(raw_sec["single_overflow_ceiling_lines"], "sharding.single_overflow_ceiling_lines") if "single_overflow_ceiling_lines" in raw_sec else defs.single_overflow_ceiling_lines
+    dir_lines = _require_cfg_int(raw_sec["dir_projected_line_ceiling"], "sharding.dir_projected_line_ceiling") if "dir_projected_line_ceiling" in raw_sec else defs.dir_projected_line_ceiling
+    trig_syms = _require_cfg_int(raw_sec["shard_trigger_symbols"], "sharding.shard_trigger_symbols") if "shard_trigger_symbols" in raw_sec else defs.shard_trigger_symbols
+    opaque_cnt = _require_cfg_int(raw_sec["opaque_shard_count_threshold"], "sharding.opaque_shard_count_threshold") if "opaque_shard_count_threshold" in raw_sec else defs.opaque_shard_count_threshold
+    opaque_lines = _require_cfg_int(raw_sec["opaque_lines_per_asset"], "sharding.opaque_lines_per_asset") if "opaque_lines_per_asset" in raw_sec else defs.opaque_lines_per_asset
+
+    if hop0 < 500:
+        raise ConfigValidationError("sharding.hop0_split_tokens must be >= 500.")
+    if mono < hop0:
+        raise ConfigValidationError("sharding.monolith_max_tokens must be >= sharding.hop0_split_tokens.")
+    if cap < hop0:
+        raise ConfigValidationError("sharding.shard_max_tokens_cap must be >= sharding.hop0_split_tokens.")
+    if not (0.0 <= alpha <= 2.0):
+        raise ConfigValidationError("sharding.hop_relaxation_alpha must be within 0.0..2.0.")
+    if min_sec < 2:
+        raise ConfigValidationError("sharding.min_split_sections must be >= 2.")
+    if not (0.05 <= min_viab <= 0.50):
+        raise ConfigValidationError("sharding.min_child_viability_ratio must be within 0.05..0.50.")
+    if root_lines < 50:
+        raise ConfigValidationError("sharding.root_line_ceiling must be >= 50.")
+    if single_lines < root_lines:
+        raise ConfigValidationError("sharding.single_overflow_ceiling_lines must be >= sharding.root_line_ceiling.")
+    if dir_lines < 25:
+        raise ConfigValidationError("sharding.dir_projected_line_ceiling must be >= 25.")
+    if trig_syms < 10:
+        raise ConfigValidationError("sharding.shard_trigger_symbols must be >= 10.")
+    if opaque_cnt < 1:
+        raise ConfigValidationError("sharding.opaque_shard_count_threshold must be >= 1.")
+    if opaque_lines < 1:
+        raise ConfigValidationError("sharding.opaque_lines_per_asset must be >= 1.")
+
+    eff = ShardingConfig(
+        hop0_split_tokens=hop0,
+        monolith_max_tokens=mono,
+        hop_relaxation_alpha=alpha,
+        shard_max_tokens_cap=cap,
+        min_split_sections=min_sec,
+        min_child_viability_ratio=min_viab,
+        root_line_ceiling=root_lines,
+        single_overflow_ceiling_lines=single_lines,
+        dir_projected_line_ceiling=dir_lines,
+        shard_trigger_symbols=trig_syms,
+        opaque_shard_count_threshold=opaque_cnt,
+        opaque_lines_per_asset=opaque_lines,
+    )
+    delta: Dict[str, object] = {}
+    for k in sorted(_SHARDING_CONFIG_KEYS):
+        val = getattr(eff, k)
+        if val != getattr(defs, k):
+            delta[k] = val
+    return eff, delta
+
+
+def _validate_control_loop_section(
+    raw_sec: Dict[str, object],
+) -> Tuple[ControlLoopConfig, Dict[str, object]]:
+    _check_cfg_allowlist(raw_sec, _CONTROL_LOOP_CONFIG_KEYS, "control_loop")
+    defs = DEFAULT_EFFECTIVE_CONFIG.control_loop
+    merge_r = _require_cfg_number(raw_sec["hysteresis_merge_ratio"], "control_loop.hysteresis_merge_ratio") if "hysteresis_merge_ratio" in raw_sec else defs.hysteresis_merge_ratio
+    parent_r = _require_cfg_number(raw_sec["parent_absorption_ratio"], "control_loop.parent_absorption_ratio") if "parent_absorption_ratio" in raw_sec else defs.parent_absorption_ratio
+    guardband = _require_cfg_number(raw_sec["hard_byte_guardband"], "control_loop.hard_byte_guardband") if "hard_byte_guardband" in raw_sec else defs.hard_byte_guardband
+    diff_gate = _require_cfg_number(raw_sec["diff_efficiency_gate"], "control_loop.diff_efficiency_gate") if "diff_efficiency_gate" in raw_sec else defs.diff_efficiency_gate
+
+    if not (0.05 <= merge_r < parent_r <= 0.85) or ((parent_r - merge_r) + 1e-9 < 0.15):
+        raise ConfigValidationError(
+            "control_loop hysteresis bounds violated: require 0.05 <= hysteresis_merge_ratio < parent_absorption_ratio <= 0.85 and (parent_absorption_ratio - hysteresis_merge_ratio) >= 0.15."
+        )
+    if not (1.00 <= guardband <= 2.00):
+        raise ConfigValidationError("control_loop.hard_byte_guardband must be within 1.00..2.00.")
+    if not (0.05 <= diff_gate <= 1.50):
+        raise ConfigValidationError("control_loop.diff_efficiency_gate must be within 0.05..1.50.")
+
+    eff = ControlLoopConfig(
+        hysteresis_merge_ratio=merge_r,
+        parent_absorption_ratio=parent_r,
+        hard_byte_guardband=guardband,
+        diff_efficiency_gate=diff_gate,
+    )
+    delta: Dict[str, object] = {}
+    for k in sorted(_CONTROL_LOOP_CONFIG_KEYS):
+        val = getattr(eff, k)
+        if val != getattr(defs, k):
+            delta[k] = val
+    return eff, delta
+
+
+def _validate_discovery_section(
+    raw_sec: Dict[str, object],
+) -> Tuple[DiscoveryConfig, Dict[str, object]]:
+    _check_cfg_allowlist(raw_sec, _DISCOVERY_CONFIG_KEYS, "discovery")
+    defs = DEFAULT_EFFECTIVE_CONFIG.discovery
+    max_kb = _require_cfg_int(raw_sec["max_file_size_kb"], "discovery.max_file_size_kb") if "max_file_size_kb" in raw_sec else defs.max_file_size_kb
+    min_px = _require_cfg_int(raw_sec["opaque_icon_min_px"], "discovery.opaque_icon_min_px") if "opaque_icon_min_px" in raw_sec else defs.opaque_icon_min_px
+    flat_p = _require_cfg_int(raw_sec["l4_flat_pdf_max_pages"], "discovery.l4_flat_pdf_max_pages") if "l4_flat_pdf_max_pages" in raw_sec else defs.l4_flat_pdf_max_pages
+    flat_mb = _normalize_mb_value(raw_sec["l4_flat_pdf_max_mb"], "discovery.l4_flat_pdf_max_mb") if "l4_flat_pdf_max_mb" in raw_sec else defs.l4_flat_pdf_max_mb
+    nat_p = _require_cfg_int(raw_sec["l4_native_pdf_max_pages"], "discovery.l4_native_pdf_max_pages") if "l4_native_pdf_max_pages" in raw_sec else defs.l4_native_pdf_max_pages
+    nat_mb = _normalize_mb_value(raw_sec["l4_native_pdf_max_mb"], "discovery.l4_native_pdf_max_mb") if "l4_native_pdf_max_mb" in raw_sec else defs.l4_native_pdf_max_mb
+    rast_mb = _normalize_mb_value(raw_sec["l4_raster_max_mb"], "discovery.l4_raster_max_mb") if "l4_raster_max_mb" in raw_sec else defs.l4_raster_max_mb
+
+    if max_kb < 16:
+        raise ConfigValidationError("discovery.max_file_size_kb must be >= 16.")
+    if min_px < 16:
+        raise ConfigValidationError("discovery.opaque_icon_min_px must be >= 16.")
+    if flat_p < 1:
+        raise ConfigValidationError("discovery.l4_flat_pdf_max_pages must be >= 1.")
+    if nat_p < 1:
+        raise ConfigValidationError("discovery.l4_native_pdf_max_pages must be >= 1.")
+
+    if "adr_dirs" in raw_sec:
+        raw_adrs = raw_sec["adr_dirs"]
+        if not isinstance(raw_adrs, list) or not raw_adrs:
+            raise ConfigValidationError("discovery.adr_dirs must be a non-empty list of relative POSIX paths.")
+        cleaned_adrs: List[str] = []
+        for entry in raw_adrs:
+            if not isinstance(entry, str) or entry != entry.strip():
+                raise ConfigValidationError("discovery.adr_dirs entries must be trimmed strings.")
+            if "\x00" in entry or "\\" in entry or entry.startswith("/") or _RE_DRIVE_PREFIX.match(entry):
+                raise ConfigValidationError(f"Invalid relative POSIX path in discovery.adr_dirs: '{entry}'.")
+            trimmed = entry.rstrip("/")
+            if not trimmed or any(seg in ("", ".", "..") for seg in trimmed.split("/")):
+                raise ConfigValidationError(f"Unsafe or empty path segment in discovery.adr_dirs: '{entry}'.")
+            cleaned_adrs.append(trimmed)
+        adr_dirs_tuple = tuple(dict.fromkeys(cleaned_adrs))
+        adr_dirs_overridden = adr_dirs_tuple != DEFAULT_ADR_DIRS
+    else:
+        adr_dirs_tuple = DEFAULT_ADR_DIRS
+        adr_dirs_overridden = False
+
+    if "extra_ignore_dirs" in raw_sec:
+        raw_ign_dirs = raw_sec["extra_ignore_dirs"]
+        if not isinstance(raw_ign_dirs, list):
+            raise ConfigValidationError("discovery.extra_ignore_dirs must be a list of directory names.")
+        cleaned_dirs: List[str] = []
+        for entry in raw_ign_dirs:
+            if not isinstance(entry, str):
+                raise ConfigValidationError("discovery.extra_ignore_dirs entries must be strings.")
+            s = entry.strip()
+            if not s or "/" in s or "\\" in s or "\x00" in s or s in (".", ".."):
+                raise ConfigValidationError(f"Invalid directory name in discovery.extra_ignore_dirs: '{entry}'.")
+            cleaned_dirs.append(s)
+        extra_dirs_tuple = tuple(sorted(set(cleaned_dirs)))
+    else:
+        extra_dirs_tuple = ()
+
+    if "extra_ignore_patterns" in raw_sec:
+        raw_ign_pats = raw_sec["extra_ignore_patterns"]
+        if not isinstance(raw_ign_pats, list):
+            raise ConfigValidationError("discovery.extra_ignore_patterns must be a list of glob strings.")
+        cleaned_pats: List[str] = []
+        for entry in raw_ign_pats:
+            if not isinstance(entry, str):
+                raise ConfigValidationError("discovery.extra_ignore_patterns entries must be strings.")
+            s = entry.strip()
+            if not s or "\x00" in s:
+                raise ConfigValidationError(f"Invalid pattern in discovery.extra_ignore_patterns: '{entry}'.")
+            cleaned_pats.append(s)
+        extra_pats_tuple = tuple(sorted(set(cleaned_pats)))
+    else:
+        extra_pats_tuple = ()
+
+    eff = DiscoveryConfig(
+        max_file_size_kb=max_kb,
+        opaque_icon_min_px=min_px,
+        l4_flat_pdf_max_pages=flat_p,
+        l4_flat_pdf_max_mb=flat_mb,
+        l4_native_pdf_max_pages=nat_p,
+        l4_native_pdf_max_mb=nat_mb,
+        l4_raster_max_mb=rast_mb,
+        adr_dirs=adr_dirs_tuple,
+        adr_dirs_overridden=adr_dirs_overridden,
+        extra_ignore_dirs=extra_dirs_tuple,
+        extra_ignore_patterns=extra_pats_tuple,
+    )
+    delta: Dict[str, object] = {}
+    for k in (
+        "max_file_size_kb",
+        "opaque_icon_min_px",
+        "l4_flat_pdf_max_pages",
+        "l4_flat_pdf_max_mb",
+        "l4_native_pdf_max_pages",
+        "l4_native_pdf_max_mb",
+        "l4_raster_max_mb",
+    ):
+        val = getattr(eff, k)
+        if val != getattr(defs, k):
+            delta[k] = val
+    if adr_dirs_tuple != DEFAULT_ADR_DIRS:
+        delta["adr_dirs"] = list(adr_dirs_tuple)
+    if extra_dirs_tuple:
+        delta["extra_ignore_dirs"] = list(extra_dirs_tuple)
+    if extra_pats_tuple:
+        delta["extra_ignore_patterns"] = list(extra_pats_tuple)
+    return eff, delta
+
+
+def _validate_archetypes_section(
+    raw_sec: Dict[str, object],
+) -> Tuple[ArchetypesConfig, Dict[str, object]]:
+    _check_cfg_allowlist(raw_sec, _ARCHETYPES_CONFIG_KEYS, "archetypes")
+    norm_ext_map: Dict[str, str] = {}
+    if "extension_map" in raw_sec:
+        ext_dict = _require_cfg_dict(raw_sec["extension_map"], "archetypes.extension_map")
+        for k, v in ext_dict.items():
+            if not isinstance(k, str) or k != k.strip():
+                raise ConfigValidationError(f"Invalid suffix key in archetypes.extension_map: '{k}'.")
+            k_low = k.lower()
+            if (
+                not k_low.startswith(".")
+                or len(k_low) < 2
+                or k_low.endswith(".")
+                or "/" in k_low
+                or "\\" in k_low
+                or "\x00" in k_low
+            ):
+                raise ConfigValidationError(f"Invalid suffix key in archetypes.extension_map: '{k}'.")
+            if k_low in norm_ext_map:
+                raise ConfigValidationError(
+                    f"Case-insensitive collision in archetypes.extension_map for '{k}'."
+                )
+            if not isinstance(v, str) or v not in ARCHETYPES:
+                raise ConfigValidationError(
+                    f"Unknown archetype '{v}' in archetypes.extension_map['{k}']."
+                )
+            norm_ext_map[k_low] = v
+    sorted_ext_rules = tuple(sorted(norm_ext_map.items(), key=lambda kv: (-len(kv[0]), kv[0])))
+
+    eff_budgets = dict(ARCHETYPES)
+    budgets_delta: Dict[str, List[int]] = {}
+    if "budgets" in raw_sec:
+        b_dict = _require_cfg_dict(raw_sec["budgets"], "archetypes.budgets")
+        for arch_name, raw_tuple in b_dict.items():
+            if arch_name not in ARCHETYPES:
+                raise ConfigValidationError(f"Unknown archetype '{arch_name}' in archetypes.budgets.")
+            if not isinstance(raw_tuple, list) or len(raw_tuple) != 3:
+                raise ConfigValidationError(
+                    f"archetypes.budgets.{arch_name} must be a 3-element integer list [base_tok, k_factor, max_tok]."
+                )
+            base_tok = _require_cfg_int(raw_tuple[0], f"archetypes.budgets.{arch_name}[0]")
+            k_factor = _require_cfg_int(raw_tuple[1], f"archetypes.budgets.{arch_name}[1]")
+            max_tok = _require_cfg_int(raw_tuple[2], f"archetypes.budgets.{arch_name}[2]")
+            if not (5 <= base_tok <= max_tok <= 500) or not (0 <= k_factor <= 100):
+                raise ConfigValidationError(
+                    f"Out-of-range budget tuple for archetypes.budgets.{arch_name}: {[base_tok, k_factor, max_tok]}."
+                )
+            eff_budgets[arch_name] = ArchetypeSpec(
+                arch_name, base_tok=base_tok, k_factor=k_factor, max_tok=max_tok
+            )
+            def_b = ARCHETYPES[arch_name]
+            if (base_tok, k_factor, max_tok) != (def_b.base_tok, def_b.k_factor, def_b.max_tok):
+                budgets_delta[arch_name] = [base_tok, k_factor, max_tok]
+
+    eff_tiers = dict(STATE_TIERS)
+    tiers_delta: Dict[str, Dict[str, int]] = {}
+    if "state_tiers" in raw_sec:
+        st_dict = _require_cfg_dict(raw_sec["state_tiers"], "archetypes.state_tiers")
+        for tier_id, raw_tier in st_dict.items():
+            if tier_id not in STATE_TIERS:
+                raise ConfigValidationError(f"Unknown state tier '{tier_id}' in archetypes.state_tiers.")
+            tier_obj = _require_cfg_dict(raw_tier, f"archetypes.state_tiers.{tier_id}")
+            _check_cfg_allowlist(tier_obj, _STATE_TIER_FIELD_KEYS, f"archetypes.state_tiers.{tier_id}")
+            def_t = STATE_TIERS[tier_id]
+            p_max = _require_cfg_int(tier_obj["purpose_max_bytes"], f"archetypes.state_tiers.{tier_id}.purpose_max_bytes") if "purpose_max_bytes" in tier_obj else def_t.purpose_max_bytes
+            t_min = _require_cfg_int(tier_obj["topology_min_edges"], f"archetypes.state_tiers.{tier_id}.topology_min_edges") if "topology_min_edges" in tier_obj else def_t.topology_min_edges
+            t_max = _require_cfg_int(tier_obj["topology_max_edges"], f"archetypes.state_tiers.{tier_id}.topology_max_edges") if "topology_max_edges" in tier_obj else def_t.topology_max_edges
+            t_bytes = _require_cfg_int(tier_obj["topology_max_bytes"], f"archetypes.state_tiers.{tier_id}.topology_max_bytes") if "topology_max_bytes" in tier_obj else def_t.topology_max_bytes
+            if not (90 <= p_max <= 2000):
+                raise ConfigValidationError(f"archetypes.state_tiers.{tier_id}.purpose_max_bytes must be within 90..2000.")
+            if not (1 <= t_min <= t_max <= 32):
+                raise ConfigValidationError(f"archetypes.state_tiers.{tier_id} requires 1 <= topology_min_edges <= topology_max_edges <= 32.")
+            if not (120 <= t_bytes <= 4096):
+                raise ConfigValidationError(f"archetypes.state_tiers.{tier_id}.topology_max_bytes must be within 120..4096.")
+            eff_tiers[tier_id] = StateTierSpec(
+                tier_id,
+                purpose_max_bytes=p_max,
+                topology_min_edges=t_min,
+                topology_max_edges=t_max,
+                topology_max_bytes=t_bytes,
+            )
+            td: Dict[str, int] = {}
+            if p_max != def_t.purpose_max_bytes:
+                td["purpose_max_bytes"] = p_max
+            if t_min != def_t.topology_min_edges:
+                td["topology_min_edges"] = t_min
+            if t_max != def_t.topology_max_edges:
+                td["topology_max_edges"] = t_max
+            if t_bytes != def_t.topology_max_bytes:
+                td["topology_max_bytes"] = t_bytes
+            if td:
+                tiers_delta[tier_id] = td
+
+    eff = ArchetypesConfig(
+        extension_map=norm_ext_map,
+        sorted_extension_rules=sorted_ext_rules,
+        budgets=eff_budgets,
+        state_tiers=eff_tiers,
+    )
+    delta: Dict[str, object] = {}
+    if norm_ext_map:
+        delta["extension_map"] = dict(sorted(norm_ext_map.items()))
+    if budgets_delta:
+        delta["budgets"] = budgets_delta
+    if tiers_delta:
+        delta["state_tiers"] = tiers_delta
+    return eff, delta
+
+
+def _validate_config_object(raw_cfg: Dict[str, object]) -> EffectiveConfig:
+    _check_cfg_allowlist(raw_cfg, _ROOT_CONFIG_KEYS, ".tokenme/config.json")
+    if "$schema" in raw_cfg and not isinstance(raw_cfg["$schema"], str):
+        raise ConfigValidationError("Config key '$schema' must be a string.")
+    cfg_ver = _require_cfg_int(raw_cfg["config_version"], "config_version") if "config_version" in raw_cfg else 1
+    if cfg_ver != 1:
+        raise ConfigValidationError(f"Unsupported config_version '{cfg_ver}'; expected 1.")
+
+    sharding_cfg, sharding_delta = _validate_sharding_section(
+        _require_cfg_dict(raw_cfg["sharding"], "sharding") if "sharding" in raw_cfg else {}
+    )
+    control_cfg, control_delta = _validate_control_loop_section(
+        _require_cfg_dict(raw_cfg["control_loop"], "control_loop") if "control_loop" in raw_cfg else {}
+    )
+    discovery_cfg, discovery_delta = _validate_discovery_section(
+        _require_cfg_dict(raw_cfg["discovery"], "discovery") if "discovery" in raw_cfg else {}
+    )
+    archetypes_cfg, archetypes_delta = _validate_archetypes_section(
+        _require_cfg_dict(raw_cfg["archetypes"], "archetypes") if "archetypes" in raw_cfg else {}
+    )
+
+    delta_cfg: Dict[str, object] = {}
+    if sharding_delta:
+        delta_cfg["sharding"] = sharding_delta
+    if control_delta:
+        delta_cfg["control_loop"] = control_delta
+    if discovery_delta:
+        delta_cfg["discovery"] = discovery_delta
+    if archetypes_delta:
+        delta_cfg["archetypes"] = archetypes_delta
+
+    config_delta_bytes = (
+        json.dumps(delta_cfg, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
+        if delta_cfg
+        else None
+    )
+    return EffectiveConfig(
+        config_present=True,
+        config_version=cfg_ver,
+        sharding=sharding_cfg,
+        control_loop=control_cfg,
+        discovery=discovery_cfg,
+        archetypes=archetypes_cfg,
+        delta_cfg=delta_cfg,
+        config_delta_bytes=config_delta_bytes,
+    )
+
+
+def load_repo_config(root: Path) -> EffectiveConfig:
+    """Load and validate optional .tokenme/config.json against ADR-019 Tier A/B rules, or return defaults."""
+    control_dir = root / ".tokenme"
+    cfg_path = control_dir / "config.json"
+    if os.path.lexists(control_dir) and control_dir.is_symlink():
+        raise ConfigValidationError("Control-plane directory '.tokenme' cannot be a symlink.")
+    if not os.path.lexists(cfg_path):
+        return DEFAULT_EFFECTIVE_CONFIG
+    if cfg_path.is_symlink() or not cfg_path.is_file():
+        raise ConfigValidationError("'.tokenme/config.json' must be a regular non-symlink file.")
+    try:
+        raw_bytes = cfg_path.read_bytes()
+    except OSError as exc:
+        raise ConfigValidationError(f"Failed to read '.tokenme/config.json': {exc}") from exc
+    if raw_bytes.startswith(_BOM_PREFIXES):
+        raise ConfigValidationError("'.tokenme/config.json' must be UTF-8 without BOM.")
+    try:
+        raw_text = raw_bytes.decode("utf-8", errors="strict")
+    except UnicodeDecodeError as exc:
+        raise ConfigValidationError(f"'.tokenme/config.json' is not valid UTF-8: {exc}") from exc
+    parsed = parse_jsonc_config_text(raw_text)
+    return _validate_config_object(parsed)
+
+
+def probe_config_git_status(
+    root: Path,
+    cfg: EffectiveConfig,
+    preloaded_tracked: Optional[bool] = None,
+) -> str:
+    """Probe root-anchored Git tracking/ignore status for .tokenme/config.json without escaping to parent repos."""
+    if not cfg.config_present or not _has_own_git_marker(root):
+        return "ABSENT"
+    if preloaded_tracked is True:
+        return "TRACKED"
+    if preloaded_tracked is None:
+        try:
+            ls_proc = subprocess.run(
+                [_GIT_EXECUTABLE, "-C", str(root), "ls-files", "--error-unmatch", "--", ".tokenme/config.json"],
+                capture_output=True,
+                timeout=5,
+                check=False,
+            )
+        except (OSError, subprocess.SubprocessError):
+            return "GIT_UNAVAILABLE"
+        if ls_proc.returncode == 128:
+            return "GIT_UNAVAILABLE"
+        if ls_proc.returncode == 0:
+            return "TRACKED"
+    try:
+        ign_proc = subprocess.run(
+            [_GIT_EXECUTABLE, "-C", str(root), "check-ignore", "-q", "--", ".tokenme/config.json"],
+            capture_output=True,
+            timeout=5,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return "GIT_UNAVAILABLE"
+    if ign_proc.returncode == 128:
+        return "GIT_UNAVAILABLE"
+    if ign_proc.returncode == 0:
+        return "GITIGNORED"
+    return "UNTRACKED"
+
+
+def _emit_config_git_advisory(root: Path, cfg: EffectiveConfig) -> None:
+    status = probe_config_git_status(root, cfg)
+    if status == "GITIGNORED":
+        print(
+            "[WARN: CONFIG_GITIGNORED] .tokenme/config.json is ignored by Git; commit it or add '!.tokenme/' to .gitignore to prevent multi-machine shard drift.",
+            file=sys.stderr,
+        )
+    elif status == "UNTRACKED":
+        print(
+            "[WARN: CONFIG_UNTRACKED] .tokenme/config.json is untracked by Git; stage it via 'git add .tokenme/config.json' so CI evaluates identical shard thresholds.",
+            file=sys.stderr,
+        )
+
+
 # --- Core Math, Token, Byte & Hash Helpers ---
 
 def utf8_byte_len(text: str) -> int:
@@ -287,21 +1017,30 @@ def _estimate_tokens_from_bytes(byte_len: int) -> int:
     return max(1, math.ceil(byte_len / BYTES_PER_TOKEN_SAFE))
 
 
-def hop_split_token_ceiling(hop_depth: int, is_monolith: bool = False) -> int:
+def hop_split_token_ceiling(
+    hop_depth: int, is_monolith: bool = False, cfg: Optional[EffectiveConfig] = None
+) -> int:
     """ADR-012 & ADR-016 HC-04: Clamped hop-distance threshold S_trigger(d)."""
+    sh = (cfg if cfg is not None else DEFAULT_EFFECTIVE_CONFIG).sharding
     if hop_depth <= 0 and is_monolith:
-        return MONOLITH_MAX_TOKENS
-    raw = math.floor(HOP_BASE_TOKENS_S0 * (1.0 + HOP_RELAXATION_ALPHA * max(0, hop_depth)))
-    return min(HOP_ASYMPTOTIC_CAP_SMAX, raw)
+        return sh.monolith_max_tokens
+    raw = math.floor(sh.hop0_split_tokens * (1.0 + sh.hop_relaxation_alpha * max(0, hop_depth)))
+    return min(sh.shard_max_tokens_cap, raw)
 
 
-def hop_split_byte_ceiling(hop_depth: int, is_monolith: bool = False) -> int:
-    return math.ceil(BYTES_PER_TOKEN_SAFE * hop_split_token_ceiling(hop_depth, is_monolith))
+def hop_split_byte_ceiling(
+    hop_depth: int, is_monolith: bool = False, cfg: Optional[EffectiveConfig] = None
+) -> int:
+    return math.ceil(BYTES_PER_TOKEN_SAFE * hop_split_token_ceiling(hop_depth, is_monolith, cfg=cfg))
 
 
-def hop_merge_token_floor(hop_depth: int) -> int:
+def hop_merge_token_floor(hop_depth: int, cfg: Optional[EffectiveConfig] = None) -> int:
     """ADR-013 & ADR-016 HC-04: Reverse hysteresis merge floor (35% of T_split(d))."""
-    return math.floor(HYSTERESIS_MERGE_RATIO * hop_split_token_ceiling(max(1, hop_depth)))
+    active_cfg = cfg if cfg is not None else DEFAULT_EFFECTIVE_CONFIG
+    return math.floor(
+        active_cfg.control_loop.hysteresis_merge_ratio
+        * hop_split_token_ceiling(max(1, hop_depth), cfg=active_cfg)
+    )
 
 
 def canonical_bytes(path: Path) -> bytes:
@@ -358,9 +1097,28 @@ def _is_license_filename(lower_name: str) -> bool:
     return lower_name in GOVERNANCE_LICENSE_NAMES or lower_name.startswith(GOVERNANCE_LICENSE_PREFIXES)
 
 
-def classify_archetype(rel_path: str, is_opaque: bool = False, source_text: str = "") -> str:
+def _match_extension_map_archetype(rel_path: str, cfg: EffectiveConfig) -> Optional[str]:
+    if not cfg.archetypes.sorted_extension_rules:
+        return None
+    rel_norm = rel_path.replace("\\", "/").lower()
+    for sfx, target_arch in cfg.archetypes.sorted_extension_rules:
+        if rel_norm.endswith(sfx):
+            return target_arch
+    return None
+
+
+def classify_archetype(
+    rel_path: str,
+    is_opaque: bool = False,
+    source_text: str = "",
+    cfg: Optional[EffectiveConfig] = None,
+) -> str:
     if is_opaque:
         return "OPAQUE_ASSET"
+    active_cfg = cfg if cfg is not None else DEFAULT_EFFECTIVE_CONFIG
+    mapped_arch = _match_extension_map_archetype(rel_path, active_cfg)
+    if mapped_arch is not None:
+        return mapped_arch
     p = Path(rel_path)
     fname = p.name.lower()
     ext = p.suffix.lower()
@@ -399,15 +1157,21 @@ def classify_archetype(rel_path: str, is_opaque: bool = False, source_text: str 
     return "DOMAIN_CODE"
 
 
-def compute_file_budget_bytes(archetype_name: str, effective_loc: int) -> Tuple[int, int, int]:
+def compute_file_budget_bytes(
+    archetype_name: str,
+    effective_loc: int,
+    cfg: Optional[EffectiveConfig] = None,
+) -> Tuple[int, int, int]:
     """
     ADR-016 HC-05: Returns (T_target_tok, B_target_bytes, B_hard_bytes) for a file.
     """
-    spec = ARCHETYPES.get(archetype_name, ARCHETYPES["DOMAIN_CODE"])
+    active_cfg = cfg if cfg is not None else DEFAULT_EFFECTIVE_CONFIG
+    budgets = active_cfg.archetypes.budgets
+    spec = budgets.get(archetype_name, budgets["DOMAIN_CODE"])
     ratio = max(1.0, effective_loc / 50.0)
     t_target = min(spec.max_tok, spec.base_tok + math.floor(spec.k_factor * math.log2(ratio)))
     b_target = math.ceil(BYTES_PER_TOKEN_SAFE * t_target)
-    b_hard = math.ceil(HARD_BYTE_GUARDBAND * b_target)
+    b_hard = math.ceil(active_cfg.control_loop.hard_byte_guardband * b_target)
     return t_target, b_target, b_hard
 
 
@@ -485,6 +1249,7 @@ class CompiledIgnoreSpec:
     suffixes: Tuple[str, ...]
     name_regex: Optional[re.Pattern]
     path_regex: Optional[re.Pattern]
+    extra_dir_names: FrozenSet[str] = frozenset()
 
 
 @dataclass
@@ -926,7 +1691,10 @@ def sanitize_table_code_cell(val: str) -> str:
 
 
 def extract_python_native_symbols(
-    rel_path: str, text: str, precomputed_lines: Optional[List[str]] = None
+    rel_path: str,
+    text: str,
+    precomputed_lines: Optional[List[str]] = None,
+    cfg: Optional[EffectiveConfig] = None,
 ) -> NativeExtractionResult:
     """Extract Python AST symbols, structural signatures, and Column 4 summary for SYMBOL_EXTRACTORS."""
     lines = precomputed_lines if precomputed_lines is not None else text.splitlines()
@@ -936,8 +1704,8 @@ def extract_python_native_symbols(
     syms = scanner.symbols
     anchor_sigs = scanner.anchor_sigs
     eff_loc = max(1, sum(1 for ln in lines if (s := ln.lstrip()) and not s.startswith("#")))
-    arch = classify_archetype(rel_path, is_opaque=False, source_text=text)
-    _, b_target, b_hard = compute_file_budget_bytes(arch, eff_loc)
+    arch = classify_archetype(rel_path, is_opaque=False, source_text=text, cfg=cfg)
+    _, b_target, b_hard = compute_file_budget_bytes(arch, eff_loc, cfg=cfg)
     wildcard_sig = short_sig_hex(
         "|".join(f"{k}:{v}" for k, v in sorted(anchor_sigs.items())) if anchor_sigs else "empty_py"
     )
@@ -968,8 +1736,9 @@ def scan_non_python_structural_sigs(
     precomputed_skeleton: Optional[str] = None,
     precomputed_stripped: Optional[str] = None,
     precomputed_lines: Optional[List[str]] = None,
+    cfg: Optional[EffectiveConfig] = None,
 ) -> Tuple[Dict[str, str], str]:
-    arch = archetype or classify_archetype(rel_path, is_opaque=False, source_text=text)
+    arch = archetype or classify_archetype(rel_path, is_opaque=False, source_text=text, cfg=cfg)
     p = Path(rel_path)
     lower_name = p.name.lower()
     ext = p.suffix.lower()
@@ -992,7 +1761,7 @@ def scan_non_python_structural_sigs(
         sigs["*"] = short_sig_hex(full_norm if full_norm else "EMPTY_LICENSE")
         return sigs, f"license=[{header_preview}]"
 
-    if ext in (".md", ".txt", ".rst", ".adoc") or (arch == "SPEC_DOC" and ext.startswith(".doc")):
+    if ext in (".md", ".txt", ".rst", ".adoc") or arch in ("SPEC_DOC", "GOVERNANCE"):
         current_skel: List[str] = []
         section_skeletons: Dict[str, List[str]] = {"[ROOT]": current_skel}
         heading_order: List[str] = []
@@ -1151,7 +1920,9 @@ def _parse_raster_dimensions_and_meta(hdr: bytes, ext: str, size: int) -> Tuple[
     return dims, ("; ".join(meta_items[:3]) if meta_items else "NONE")
 
 
-def inspect_opaque_candidate(filepath: Path, rel_file: str) -> Optional[OpaqueAssetInfo]:
+def inspect_opaque_candidate(
+    filepath: Path, rel_file: str, cfg: Optional[EffectiveConfig] = None
+) -> Optional[OpaqueAssetInfo]:
     """Inspect an opaque raster, vector, or PDF asset and classify L3 vs. L4_DEMOTED modality."""
     ext = filepath.suffix.lower()
     if ext not in OPAQUE_EXTENSIONS or filepath.name.endswith(".l3.txt"):
@@ -1160,6 +1931,13 @@ def inspect_opaque_candidate(filepath: Path, rel_file: str) -> Optional[OpaqueAs
         size = filepath.stat().st_size
     except OSError:
         return None
+    disc = (cfg if cfg is not None else DEFAULT_EFFECTIVE_CONFIG).discovery
+    min_raster_dim_px = disc.opaque_icon_min_px
+    raster_byte_limit = int(disc.l4_raster_max_mb * 1024 * 1024)
+    flat_pdf_page_limit = disc.l4_flat_pdf_max_pages
+    flat_pdf_byte_limit = int(disc.l4_flat_pdf_max_mb * 1024 * 1024)
+    native_pdf_page_limit = disc.l4_native_pdf_max_pages
+    native_pdf_byte_limit = int(disc.l4_native_pdf_max_mb * 1024 * 1024)
 
     if ext in RASTER_CAD_EXTENSIONS:
         if size < MIN_RASTER_BYTES:
@@ -1171,7 +1949,7 @@ def inspect_opaque_candidate(filepath: Path, rel_file: str) -> Optional[OpaqueAs
                 dims, png_meta = _parse_raster_dimensions_and_meta(hdr, ext, size)
                 if dims is not None:
                     w, h = dims
-                    if w < MIN_RASTER_DIM_PX and h < MIN_RASTER_DIM_PX:
+                    if w < min_raster_dim_px and h < min_raster_dim_px:
                         return None
                     dim_str = f"{w}x{h}px"
                 else:
@@ -1185,7 +1963,7 @@ def inspect_opaque_candidate(filepath: Path, rel_file: str) -> Optional[OpaqueAs
         except OSError:
             return None
         src_hash = h_obj.hexdigest()[:12]
-        demoted = size > RASTER_CAD_BYTE_LIMIT
+        demoted = size > raster_byte_limit
         return OpaqueAssetInfo(
             modality="RASTER_IMAGE",
             source_hash=src_hash,
@@ -1215,7 +1993,7 @@ def inspect_opaque_candidate(filepath: Path, rel_file: str) -> Optional[OpaqueAs
                 cleaned.append(c[:60])
         meta_str = " ; ".join(cleaned) if cleaned else "SVG_PATHS_ONLY"
         src_hash = hashlib.sha256(raw_bytes).hexdigest()[:12]
-        demoted = size > RASTER_CAD_BYTE_LIMIT
+        demoted = size > raster_byte_limit
         return OpaqueAssetInfo(
             modality="VECTOR_SVG",
             source_hash=src_hash,
@@ -1252,9 +2030,9 @@ def inspect_opaque_candidate(filepath: Path, rel_file: str) -> Optional[OpaqueAs
         is_flat = (ascii_chars / max(1, page_count)) < 50
         modality = "FLAT_PDF" if is_flat else "NATIVE_PDF"
         demoted = (
-            (page_count > FLAT_PDF_PAGE_LIMIT or size > FLAT_PDF_BYTE_LIMIT)
+            (page_count > flat_pdf_page_limit or size > flat_pdf_byte_limit)
             if is_flat
-            else (page_count > NATIVE_PDF_PAGE_LIMIT or size > NATIVE_PDF_BYTE_LIMIT)
+            else (page_count > native_pdf_page_limit or size > native_pdf_byte_limit)
         )
         return OpaqueAssetInfo(
             modality=modality,
@@ -1319,7 +2097,11 @@ def sync_l4_sidecar_file(root: Path, rec: FileRecord, leaf_len: int, dry_run: bo
 
 # --- ADR-007, ADR-008, ADR-010 HC-03 & ADR-016 Decision Record Discovery ---
 
-def resolve_decisions_dirs(root: Path, custom_dir: Optional[str] = None) -> List[Path]:
+def resolve_decisions_dirs(
+    root: Path,
+    custom_dir: Optional[str] = None,
+    cfg: Optional[EffectiveConfig] = None,
+) -> List[Path]:
     """
     ADR-010 HC-03 & ADR-016 HC-06: Scans docs/adr/ as primary and falls back to
     docs/decisions/ only if docs/adr/ is absent (or when overridden via --adr-dir).
@@ -1327,6 +2109,9 @@ def resolve_decisions_dirs(root: Path, custom_dir: Optional[str] = None) -> List
     if custom_dir:
         p = root / custom_dir
         return [p] if p.is_dir() else []
+    active_cfg = cfg if cfg is not None else DEFAULT_EFFECTIVE_CONFIG
+    if active_cfg.discovery.adr_dirs_overridden:
+        return [p for rel_d in active_cfg.discovery.adr_dirs if (p := root / rel_d).is_dir()]
     primary = root / "docs" / "adr"
     if primary.is_dir():
         return [primary]
@@ -1396,15 +2181,17 @@ def discover_adr_records(
     custom_dir: Optional[str] = None,
     include_sigs: bool = True,
     ignore_ctx: Optional[_WorkspaceIgnoreContext] = None,
+    cfg: Optional[EffectiveConfig] = None,
 ) -> List[ADRRecord]:
     """Discover ADR files, enforce unique ID/leaf-hash gates, and optionally extract anchor_sigs."""
     if not (6 <= leaf_len <= 64):
         raise ValueError("leaf_len must be between 6 and 64 hex characters.")
-    dirs = resolve_decisions_dirs(root, custom_dir)
+    active_cfg = cfg if cfg is not None else DEFAULT_EFFECTIVE_CONFIG
+    dirs = resolve_decisions_dirs(root, custom_dir, cfg=active_cfg)
     if not dirs:
         return []
 
-    ctx = ignore_ctx if ignore_ctx is not None else _build_workspace_ignore_context(root)
+    ctx = ignore_ctx if ignore_ctx is not None else _build_workspace_ignore_context(root, cfg=active_cfg)
     records: List[ADRRecord] = []
     seen_hashes: Dict[str, str] = {}
     seen_ids: Dict[str, str] = {}
@@ -1451,6 +2238,7 @@ def compute_merkle_state_root_from_text(
     agents_path: Optional[Path],
     root_len: int = DEFAULT_ROOT_HASH_LEN,
     agents_bytes: Optional[bytes] = None,
+    config_delta_bytes: Optional[bytes] = None,
 ) -> str:
     """Compute coupled Merkle STATE_ROOT over AGENTS.md (or pre-read agents_bytes) and masked TOKENME text."""
     if not (8 <= root_len <= 64):
@@ -1461,14 +2249,25 @@ def compute_merkle_state_root_from_text(
         agents_payload = agents_bytes
     else:
         agents_payload = canonical_bytes(agents_path) if (agents_path and agents_path.is_file()) else b""
-    combined = agents_payload + b"\n---\n" + masked_tokenme
+    if config_delta_bytes:
+        combined = agents_payload + b"\n---\n" + config_delta_bytes + b"\n---\n" + masked_tokenme
+    else:
+        combined = agents_payload + b"\n---\n" + masked_tokenme
     return hashlib.sha256(combined).hexdigest()[:root_len]
 
 
 def stamp_state_root_in_text(
-    tokenme_text: str, agents_path: Optional[Path], root_len: int = DEFAULT_ROOT_HASH_LEN
+    tokenme_text: str,
+    agents_path: Optional[Path],
+    root_len: int = DEFAULT_ROOT_HASH_LEN,
+    config_delta_bytes: Optional[bytes] = None,
 ) -> Tuple[str, str]:
-    digest = compute_merkle_state_root_from_text(tokenme_text, agents_path, root_len=root_len)
+    digest = compute_merkle_state_root_from_text(
+        tokenme_text,
+        agents_path,
+        root_len=root_len,
+        config_delta_bytes=config_delta_bytes,
+    )
     stamped = STATE_ROOT_PATTERN.sub(rf"\g<1>{digest}\g<3>", tokenme_text)
     return stamped, digest
 
@@ -1543,10 +2342,12 @@ def resolve_git_info_exclude_fallback(root: Path) -> Optional[Path]:
         return None
 
 
-def _collect_ignore_patterns(ignore_paths: Sequence[Path]) -> List[str]:
+def _collect_ignore_patterns(
+    ignore_paths: Sequence[Path], extra_patterns: Sequence[str] = ()
+) -> List[str]:
     patterns: List[str] = []
     seen: Set[str] = set()
-    for pat in DEFAULT_IGNORE_PATTERNS:
+    for pat in (*DEFAULT_IGNORE_PATTERNS, *extra_patterns):
         clean = pat.rstrip("/")
         if clean and clean not in seen:
             seen.add(clean)
@@ -1568,18 +2369,28 @@ def _collect_ignore_patterns(ignore_paths: Sequence[Path]) -> List[str]:
     return patterns
 
 
-def load_ignore_patterns(root: Path) -> List[str]:
+def load_ignore_patterns(root: Path, cfg: Optional[EffectiveConfig] = None) -> List[str]:
+    active_cfg = cfg if cfg is not None else DEFAULT_EFFECTIVE_CONFIG
     ignore_paths: List[Path] = []
     excl_path = resolve_git_info_exclude_fallback(root)
     if excl_path is not None:
         ignore_paths.append(excl_path)
     for ignore_file in (".gitignore", ".rooignore", ".dockerignore"):
         ignore_paths.append(root / ignore_file)
-    return _collect_ignore_patterns(ignore_paths)
+    return _collect_ignore_patterns(
+        ignore_paths, extra_patterns=active_cfg.discovery.extra_ignore_patterns
+    )
 
 
-def compile_ignore_spec(patterns: Sequence[str]) -> CompiledIgnoreSpec:
-    """Partition deduplicated ignore patterns into O(1) exact sets, suffix tuples, and compiled regexes."""
+def compile_ignore_spec(
+    patterns: Sequence[str], extra_ignore_dirs: Sequence[str] = ()
+) -> CompiledIgnoreSpec:
+    """Partition deduplicated ignore patterns into O(1) exact sets, suffix tuples, and compiled regexes.
+
+    # Why not fold extra_ignore_dirs into exact_names:
+    # exact_names matches regular files (is_dir=False) as well as directories; storing them in
+    # extra_dir_names ensures is_ignored() evaluates them strictly inside the is_dir=True guard.
+    """
     exact: Set[str] = set()
     suffix_list: List[str] = []
     seen_suffixes: Set[str] = set()
@@ -1625,11 +2436,13 @@ def compile_ignore_spec(patterns: Sequence[str]) -> CompiledIgnoreSpec:
 
     name_re = re.compile("|".join(name_globs)) if name_globs else None
     path_re = re.compile("|".join(path_globs)) if path_globs else None
+    extra_dirs = frozenset(d for raw in extra_ignore_dirs for d in (raw, raw.lower()))
     return CompiledIgnoreSpec(
         exact_names=frozenset(exact),
         suffixes=tuple(suffix_list),
         name_regex=name_re,
         path_regex=path_re,
+        extra_dir_names=extra_dirs,
     )
 
 
@@ -1643,17 +2456,19 @@ def is_ignored(
     name_lower = name.lower()
     if name_lower == ".git":
         return True
-    if is_dir and (
-        name in DEFAULT_IGNORE_DIRS
-        or name_lower in DEFAULT_IGNORE_DIRS
-        or (name.startswith(".") and name not in _ALLOWED_DOT_DIRS)
-    ):
-        return True
     spec = (
         ignore_spec
         if isinstance(ignore_spec, CompiledIgnoreSpec)
         else compile_ignore_spec(ignore_spec)
     )
+    if is_dir and (
+        name in DEFAULT_IGNORE_DIRS
+        or name_lower in DEFAULT_IGNORE_DIRS
+        or name in spec.extra_dir_names
+        or name_lower in spec.extra_dir_names
+        or (name.startswith(".") and name not in _ALLOWED_DOT_DIRS)
+    ):
+        return True
     norm_name = name_lower if _CASE_FOLD_FS else name
     if norm_name in spec.exact_names:
         return True
@@ -1668,14 +2483,21 @@ def is_ignored(
     return False
 
 
-def _compile_hard_ignore_spec(root: Path) -> CompiledIgnoreSpec:
+def _compile_hard_ignore_spec(
+    root: Path, cfg: Optional[EffectiveConfig] = None
+) -> CompiledIgnoreSpec:
     """Compile hard TOKENME exclusions from .rooignore and .dockerignore only.
 
     # Why not feed .gitignore or info/exclude into hard_spec / load_ignore_patterns:
     # _collect_ignore_patterns strips '!' negations, which would clobber re-included files.
     """
+    active_cfg = cfg if cfg is not None else DEFAULT_EFFECTIVE_CONFIG
     return compile_ignore_spec(
-        _collect_ignore_patterns((root / ".rooignore", root / ".dockerignore"))
+        _collect_ignore_patterns(
+            (root / ".rooignore", root / ".dockerignore"),
+            extra_patterns=active_cfg.discovery.extra_ignore_patterns,
+        ),
+        extra_ignore_dirs=active_cfg.discovery.extra_ignore_dirs,
     )
 
 
@@ -2002,8 +2824,9 @@ def _build_workspace_ignore_context(
     root: Path,
     allow_git_subprocess: bool = True,
     preloaded_git_visible: Optional[Tuple[FrozenSet[str], FrozenSet[str]]] = None,
+    cfg: Optional[EffectiveConfig] = None,
 ) -> _WorkspaceIgnoreContext:
-    hard_spec = _compile_hard_ignore_spec(root)
+    hard_spec = _compile_hard_ignore_spec(root, cfg=cfg)
     scoped_matcher = _ScopedIgnoreMatcher(root)
     git_visible_files: Optional[FrozenSet[str]] = None
     git_visible_dirs: Optional[FrozenSet[str]] = None
@@ -2042,11 +2865,13 @@ def scan_repository(
     adr_records: Optional[List[ADRRecord]] = None,
     discovered_shards: Optional[List[Path]] = None,
     ignore_ctx: Optional[_WorkspaceIgnoreContext] = None,
+    cfg: Optional[EffectiveConfig] = None,
 ) -> Tuple[List[FileRecord], List[QuarantineEntry], List[str], Dict[str, Dict[str, str]]]:
     """
     Scans the repository, building FileRecords and the global workspace_sig_map[rel_path][anchor] = 6-hex.
     """
-    ctx = ignore_ctx if ignore_ctx is not None else _build_workspace_ignore_context(root)
+    active_cfg = cfg if cfg is not None else DEFAULT_EFFECTIVE_CONFIG
+    ctx = ignore_ctx if ignore_ctx is not None else _build_workspace_ignore_context(root, cfg=active_cfg)
     records: List[FileRecord] = []
     quarantine_log: List[QuarantineEntry] = []
     workspace_sig_map: Dict[str, Dict[str, str]] = {}
@@ -2115,11 +2940,13 @@ def scan_repository(
 
             # Branch 1: Opaque / Vector / PDF Pipeline
             if ext in OPAQUE_EXTENSIONS:
-                opaque_info = inspect_opaque_candidate(fpath, rel_file)
+                opaque_info = inspect_opaque_candidate(fpath, rel_file, cfg=active_cfg)
                 if opaque_info is None:
                     continue
                 arch = "OPAQUE_ASSET"
-                _, b_target, b_hard = compute_file_budget_bytes(arch, opaque_info.est_pages * 25)
+                _, b_target, b_hard = compute_file_budget_bytes(
+                    arch, opaque_info.est_pages * 25, cfg=active_cfg
+                )
                 c_hash = opaque_info.source_hash[:FILE_CONTENT_HASH_LEN]
                 s_sig = short_sig_hex(f"{opaque_info.modality}:{opaque_info.dimensions}:{opaque_info.pre_scraped_meta}")
                 ast_col = f"{opaque_info.modality} ({opaque_info.dimensions}) ; meta={opaque_info.pre_scraped_meta}"
@@ -2208,7 +3035,9 @@ def scan_repository(
             if extractor is not None:
                 try:
                     if extractor is extract_python_native_symbols:
-                        res = extract_python_native_symbols(rel_file, text, precomputed_lines=lines)
+                        res = extract_python_native_symbols(
+                            rel_file, text, precomputed_lines=lines, cfg=active_cfg
+                        )
                     else:
                         res = extractor(rel_file, text)
                 except SyntaxError as exc:
@@ -2216,38 +3045,55 @@ def scan_repository(
                     quarantine_log.append(QuarantineEntry(rel_path=rel_file, reason=fault))
                     continue
                 eff_loc = max(1, res.effective_loc)
-                arch = res.archetype or classify_archetype(rel_file, is_opaque=False, source_text=text)
-                if res.b_target is not None and res.b_hard is not None:
-                    b_target, b_hard = res.b_target, res.b_hard
+                if extractor is extract_python_native_symbols:
+                    arch = res.archetype or classify_archetype(
+                        rel_file, is_opaque=False, source_text=text, cfg=active_cfg
+                    )
+                    if res.b_target is not None and res.b_hard is not None:
+                        b_target, b_hard = res.b_target, res.b_hard
+                    else:
+                        _, b_target, b_hard = compute_file_budget_bytes(arch, eff_loc, cfg=active_cfg)
+                elif active_cfg.config_present:
+                    mapped_arch = _match_extension_map_archetype(rel_file, active_cfg)
+                    arch = mapped_arch or res.archetype or classify_archetype(
+                        rel_file, is_opaque=False, source_text=text, cfg=active_cfg
+                    )
+                    _, b_target, b_hard = compute_file_budget_bytes(arch, eff_loc, cfg=active_cfg)
                 else:
-                    _, b_target, b_hard = compute_file_budget_bytes(arch, eff_loc)
+                    arch = res.archetype or classify_archetype(
+                        rel_file, is_opaque=False, source_text=text, cfg=active_cfg
+                    )
+                    if res.b_target is not None and res.b_hard is not None:
+                        b_target, b_hard = res.b_target, res.b_hard
+                    else:
+                        _, b_target, b_hard = compute_file_budget_bytes(arch, eff_loc, cfg=active_cfg)
                 anchor_sigs = res.symbol_sigs
                 ast_col = res.column4_signature
                 is_python = ext in PYTHON_AST_EXTS
                 symbols = list(res.symbols)
             else:
-                arch = classify_archetype(rel_file, is_opaque=False, source_text=text)
+                arch = classify_archetype(rel_file, is_opaque=False, source_text=text, cfg=active_cfg)
                 lower_fname = fname.lower()
                 is_jsonc = ext == ".jsonc" or ".jsonc" in lower_fname
                 is_plain_json = ext == ".json" or (".json." in lower_fname and not is_jsonc)
                 precomputed_skeleton: Optional[str] = None
                 precomputed_stripped: Optional[str] = None
-                if (
+                if _is_ignore_filename(lower_fname):
+                    eff_loc = sum(1 for l in lines if l.strip() and not l.lstrip().startswith("#"))
+                elif (
                     ext in (".md", ".rst", ".adoc", ".txt", ".csv", ".tsv")
                     or is_plain_json
-                    or arch == "SPEC_DOC"
+                    or arch in ("SPEC_DOC", "GOVERNANCE")
                     or _is_license_filename(lower_fname)
                 ):
                     eff_loc = sum(1 for l in lines if l.strip())
-                elif _is_ignore_filename(lower_fname):
-                    eff_loc = sum(1 for l in lines if l.strip() and not l.lstrip().startswith("#"))
                 elif is_jsonc:
                     precomputed_stripped = strip_comments_preserving_strings(text, rel_file)
                     eff_loc = sum(1 for l in precomputed_stripped.splitlines() if l.strip())
                 else:
                     precomputed_skeleton, eff_loc = compute_normalized_code_skeleton(text, rel_file)
                 eff_loc = max(1, eff_loc)
-                _, b_target, b_hard = compute_file_budget_bytes(arch, eff_loc)
+                _, b_target, b_hard = compute_file_budget_bytes(arch, eff_loc, cfg=active_cfg)
                 anchor_sigs, ast_col = scan_non_python_structural_sigs(
                     rel_file,
                     text,
@@ -2255,6 +3101,7 @@ def scan_repository(
                     precomputed_skeleton=precomputed_skeleton,
                     precomputed_stripped=precomputed_stripped,
                     precomputed_lines=lines,
+                    cfg=active_cfg,
                 )
                 is_python = False
                 symbols = []
@@ -2567,7 +3414,7 @@ def _normalize_repo_rel_path(root: Path, raw_path: str) -> Optional[str]:
             return None
     rel = raw_path.replace("\\", "/")
     while rel.startswith("./"):
-        rel = rel[2:]
+        rel = rel.removeprefix("./")
     return rel.lstrip("/")
 
 
@@ -2831,8 +3678,10 @@ def render_and_lock_purpose_block(
     scope_label: str,
     advisories: Optional[List[str]] = None,
     shard_rel_posix: str = "TOKENME.txt",
+    cfg: Optional[EffectiveConfig] = None,
 ) -> List[str]:
-    spec = STATE_TIERS[tier_id]
+    active_cfg = cfg if cfg is not None else DEFAULT_EFFECTIVE_CONFIG
+    spec = active_cfg.archetypes.state_tiers[tier_id]
     out: List[str] = ["# === [PURPOSE] ==="]
 
     if not existing_purpose_lines or any(
@@ -2882,8 +3731,10 @@ def validate_and_lock_topology_block(
     scope_label: str,
     advisories: Optional[List[str]] = None,
     shard_rel_posix: str = "TOKENME.txt",
+    cfg: Optional[EffectiveConfig] = None,
 ) -> List[str]:
-    spec = STATE_TIERS[tier_id]
+    active_cfg = cfg if cfg is not None else DEFAULT_EFFECTIVE_CONFIG
+    spec = active_cfg.archetypes.state_tiers[tier_id]
     out: List[str] = ["# === [TOPOLOGY] ==="]
 
     raw_edge_entries, ovrd_entries = _parse_topology_block_lines(existing_topology_lines)
@@ -3054,19 +3905,56 @@ def render_quarantine_section(quarantine_log: List[QuarantineEntry]) -> List[str
 
 # --- ADR-012, ADR-013 & ADR-016 HC-04 / HC-06 Hop-Distance Sharding & Compaction ---
 
+def _estimate_root_manifest_lines(
+    n_unsharded: int,
+    n_adrs: int,
+    n_shards: int,
+    n_quarantine: int,
+    n_topology_edges: int,
+    is_atomic: bool,
+) -> int:
+    lines = 4 + (2 if is_atomic else 0) + 5 + (2 + max(1, n_topology_edges))
+    if n_shards > 0:
+        lines += 4 + n_shards
+    if n_adrs > 0:
+        lines += 4 + n_adrs
+    if n_unsharded > 0:
+        lines += 4 + n_unsharded
+    if n_quarantine > 0:
+        lines += 4 + min(40, n_quarantine)
+    return max(1, lines - 1)
+
+
+@dataclass
+class _SubShardCandidate:
+    sub_name: str
+    sub_recs: List[FileRecord]
+    sub_row_bytes: int
+    rel_shard_posix: str
+    prev_shard_state: Optional[HarvestedShardState]
+    hop_d: int
+    sub_table_tok: int
+    should_shard: bool
+    reason: str
+    is_atomic: bool = False
+
+
 def evaluate_subdir_shard_trigger(
     subdir_records: List[FileRecord],
     hop_depth: int = 1,
     is_atomic_override: bool = False,
     precomputed_table_tokens: Optional[int] = None,
+    cfg: Optional[EffectiveConfig] = None,
 ) -> Tuple[bool, str]:
     """
     Evaluates ADR-012 / ADR-016 forward sharding gates with Multi-Modal Splitability check,
     ATOMIC_MONOLITH override, and R_max=1 single-pass child overflow warning.
     """
+    active_cfg = cfg if cfg is not None else DEFAULT_EFFECTIVE_CONFIG
+    sh = active_cfg.sharding
     if is_atomic_override or any(r.is_atomic_monolith for r in subdir_records):
         return False, "ATOMIC_MONOLITH"
-    if len(subdir_records) < MIN_SPLIT_SECTIONS:
+    if len(subdir_records) < sh.min_split_sections:
         return False, "ATOMIC_MONOLITH"
 
     n_opaque = sum(1 for r in subdir_records if r.is_opaque)
@@ -3076,16 +3964,21 @@ def evaluate_subdir_shard_trigger(
     else:
         table_preview = "\n".join(render_files_table_section(subdir_records))
         est_tok = estimate_tokens(table_preview)
-    min_viable_tok = math.ceil(MIN_CHILD_VIABILITY_RATIO * HOP_BASE_TOKENS_S0)
+    min_viable_tok = math.ceil(sh.min_child_viability_ratio * sh.hop0_split_tokens)
 
-    parent_split_ceiling = hop_split_token_ceiling(max(0, hop_depth - 1), is_monolith=False)
-    child_split_ceiling = hop_split_token_ceiling(hop_depth, is_monolith=False)
+    parent_split_ceiling = hop_split_token_ceiling(
+        max(0, hop_depth - 1), is_monolith=False, cfg=active_cfg
+    )
+    child_split_ceiling = hop_split_token_ceiling(hop_depth, is_monolith=False, cfg=active_cfg)
     overflow_suffix = ":SHARD_OVERFLOW_WARN" if est_tok > child_split_ceiling else ""
 
-    if n_opaque >= OPAQUE_SHARD_COUNT_THRESHOLD:
+    if n_opaque >= sh.opaque_shard_count_threshold:
         return True, f"OPAQUE_DENSITY({n_opaque}){overflow_suffix}"
-    if total_syms > SHARD_TRIGGER_SYMBOLS:
+    if total_syms > sh.shard_trigger_symbols:
         return True, f"SYMBOL_COUNT({total_syms}){overflow_suffix}"
+    projected_lines = (len(subdir_records) - n_opaque) + sh.opaque_lines_per_asset * n_opaque
+    if projected_lines > sh.dir_projected_line_ceiling:
+        return True, f"DIR_LINE_CEILING({projected_lines}L){overflow_suffix}"
     if est_tok > parent_split_ceiling and est_tok >= min_viable_tok:
         return True, f"HOP_BUDGET_SPLIT({est_tok}t){overflow_suffix}"
     return False, "INLINE_IN_ROOT"
@@ -3103,7 +3996,10 @@ def build_documents(
     force_single: bool = False,
     compact_mode: bool = False,
     advisories: Optional[List[str]] = None,
+    cfg: Optional[EffectiveConfig] = None,
 ) -> Dict[Path, str]:
+    active_cfg = cfg if cfg is not None else DEFAULT_EFFECTIVE_CONFIG
+    sh = active_cfg.sharding
     runtime_str = ", ".join(runtimes) if runtimes else "Python >= 3.9 (Standard Library Only)"
     outputs: Dict[Path, str] = {}
     mounted_shards: List[Tuple[str, str, str, int, int, str]] = []
@@ -3119,25 +4015,42 @@ def build_documents(
     for r in records:
         by_subsystem.setdefault(r.subsystem, []).append(r)
 
-    unsharded_records: List[FileRecord] = []
+    root_only_records: List[FileRecord] = []
     unsharded_row_bytes = 0
     promoted_topology_edges: List[str] = []
     visited_child_shards: Set[str] = set()
 
     prev_root = harvested_shards.get("TOKENME.txt")
     root_atomic_monolith = bool(prev_root and prev_root.is_atomic_monolith)
+    n_root_topo = (
+        sum(1 for _, ln in prev_root.topology_entries if not ln.strip().startswith("#"))
+        if prev_root
+        else 1
+    )
+    min_viable_tok = math.ceil(sh.min_child_viability_ratio * sh.hop0_split_tokens)
 
     full_table_bytes = (_FILES_TABLE_HEADER_BYTES + sum(row_line_bytes.values())) if records else 0
     full_table_tok = _estimate_tokens_from_bytes(full_table_bytes) + 250
-    monolith_exceeded = full_table_tok > hop_split_token_ceiling(0, is_monolith=True)
+    full_root_lines = _estimate_root_manifest_lines(
+        len(records),
+        len(adr_records),
+        0,
+        len(quarantine_log),
+        n_root_topo,
+        root_atomic_monolith,
+    )
+    monolith_exceeded = (
+        full_table_tok > hop_split_token_ceiling(0, is_monolith=True, cfg=active_cfg)
+        or full_root_lines > sh.single_overflow_ceiling_lines
+    )
 
-    # Pass 1: Evaluate Subdirectory Shards (d >= 1)
+    sub_candidates: List[_SubShardCandidate] = []
     for sub_name, sub_recs in sorted(by_subsystem.items()):
         if not sub_recs:
             continue
         sub_row_bytes = sum(row_line_bytes[r.rel_path] for r in sub_recs)
         if sub_name == "root" or force_single or root_atomic_monolith:
-            unsharded_records.extend(sub_recs)
+            root_only_records.extend(sub_recs)
             unsharded_row_bytes += sub_row_bytes
             continue
 
@@ -3146,52 +4059,95 @@ def build_documents(
         visited_child_shards.add(rel_shard_posix)
         prev_shard_state = harvested_shards.get(rel_shard_posix)
 
-        # Compute effective hop depth from directory nesting
         max_rel_depth = max(1, max(len(r.rel_path.split("/")) - 1 for r in sub_recs))
         hop_d = min(4, max_rel_depth)
         sub_table_tok = _estimate_tokens_from_bytes(_FILES_TABLE_HEADER_BYTES + sub_row_bytes)
 
+        is_atomic = bool(prev_shard_state and prev_shard_state.is_atomic_monolith) or any(
+            r.is_atomic_monolith for r in sub_recs
+        )
         should_shard, reason = evaluate_subdir_shard_trigger(
             sub_recs,
             hop_depth=hop_d,
-            is_atomic_override=bool(prev_shard_state and prev_shard_state.is_atomic_monolith),
+            is_atomic_override=is_atomic,
             precomputed_table_tokens=sub_table_tok,
+            cfg=active_cfg,
         )
 
-        # If total monolith exceeds 3,000t and subsystem is viable, eject as shard
-        if not should_shard and monolith_exceeded and len(sub_recs) >= MIN_SPLIT_SECTIONS:
-            if sub_table_tok >= math.ceil(MIN_CHILD_VIABILITY_RATIO * HOP_BASE_TOKENS_S0):
+        if not should_shard and monolith_exceeded and len(sub_recs) >= sh.min_split_sections:
+            if sub_table_tok >= min_viable_tok:
                 should_shard = True
                 reason = f"MONOLITH_EJECT({sub_table_tok}t)"
 
-        # Hysteresis Preservation & --compact Coalescing (ADR-013 & ADR-016 HC-04 / HC-06)
-        if prev_shard_state is not None and not should_shard:
-            est_shard_tok = sub_table_tok + 160
-            merge_floor = hop_merge_token_floor(hop_d)
-            root_preview_tok = (
-                _estimate_tokens_from_bytes(_FILES_TABLE_HEADER_BYTES + unsharded_row_bytes + sub_row_bytes) + 250
+        sub_candidates.append(
+            _SubShardCandidate(
+                sub_name=sub_name,
+                sub_recs=sub_recs,
+                sub_row_bytes=sub_row_bytes,
+                rel_shard_posix=rel_shard_posix,
+                prev_shard_state=prev_shard_state,
+                hop_d=hop_d,
+                sub_table_tok=sub_table_tok,
+                should_shard=should_shard,
+                reason=reason,
+                is_atomic=is_atomic,
             )
-            parent_headroom_cap = math.floor(PARENT_ABSORPTION_RATIO * hop_split_token_ceiling(0, is_monolith=False))
-            fits_parent = root_preview_tok <= parent_headroom_cap
+        )
+
+    sharded_sub_names: Set[str] = {
+        c.sub_name for c in sub_candidates if c.should_shard or c.prev_shard_state is not None
+    }
+    unsharded_count = len(root_only_records)
+    inline_candidates: List[_SubShardCandidate] = []
+    sharded_candidates: List[_SubShardCandidate] = []
+    parent_headroom_cap = math.floor(
+        active_cfg.control_loop.parent_absorption_ratio
+        * hop_split_token_ceiling(0, is_monolith=False, cfg=active_cfg)
+    )
+    merge_pct = int(round(active_cfg.control_loop.hysteresis_merge_ratio * 100))
+
+    for cand in sub_candidates:
+        if cand.prev_shard_state is not None and not cand.should_shard:
+            est_shard_tok = cand.sub_table_tok + 160
+            merge_floor = hop_merge_token_floor(cand.hop_d, cfg=active_cfg)
+            root_preview_tok = (
+                _estimate_tokens_from_bytes(
+                    _FILES_TABLE_HEADER_BYTES + unsharded_row_bytes + cand.sub_row_bytes
+                )
+                + 250
+            )
+            other_shards = len(sharded_sub_names) - (1 if cand.sub_name in sharded_sub_names else 0)
+            post_merge_lines = _estimate_root_manifest_lines(
+                unsharded_count + len(cand.sub_recs),
+                len(adr_records),
+                other_shards,
+                len(quarantine_log),
+                n_root_topo,
+                root_atomic_monolith,
+            )
+            line_cap = (
+                sh.root_line_ceiling if other_shards >= 1 else sh.single_overflow_ceiling_lines
+            )
+            fits_parent = root_preview_tok <= parent_headroom_cap and post_merge_lines <= line_cap
 
             if est_shard_tok <= merge_floor and fits_parent:
                 if not compact_mode:
                     print(
-                        f"[WARN: COMPACT_ELIGIBLE] Shard '{rel_shard_posix}' is at <=35% capacity ({est_shard_tok}t <= {merge_floor}t) "
+                        f"[WARN: COMPACT_ELIGIBLE] Shard '{cand.rel_shard_posix}' is at <={merge_pct}% capacity ({est_shard_tok}t <= {merge_floor}t) "
                         f"and fits within parent headroom ({root_preview_tok}t <= {parent_headroom_cap}t). Run with '--compact' to coalesce.",
                         file=sys.stderr,
                     )
-                    should_shard = True
-                    reason = f"HYSTERESIS_RETENTION({est_shard_tok}t<={merge_floor}t)"
+                    cand.should_shard = True
+                    cand.reason = f"HYSTERESIS_RETENTION({est_shard_tok}t<={merge_floor}t)"
                 else:
-                    # Coalesce child shard back into root and preserve cross-module topology edges
-                    sub_rec_by_path = {r.rel_path: r for r in sub_recs}
+                    sharded_sub_names.discard(cand.sub_name)
+                    sub_rec_by_path = {r.rel_path: r for r in cand.sub_recs}
                     mutated_paths: Set[str] = set()
-                    for _, edge_line in prev_shard_state.topology_entries:
+                    for _, edge_line in cand.prev_shard_state.topology_entries:
                         m_e = RE_TOPOLOGY_EDGE.match(edge_line.strip())
                         if m_e:
                             sf, df, ds = m_e.group("src_file"), m_e.group("dst_file"), m_e.group("dst_sym")
-                            if not df.startswith(f"{sub_name}/"):
+                            if not df.startswith(f"{cand.sub_name}/"):
                                 promoted_topology_edges.append(edge_line)
                             else:
                                 target_rec = sub_rec_by_path.get(sf)
@@ -3202,50 +4158,103 @@ def build_documents(
                     for m_path in mutated_paths:
                         updated_row = _render_file_table_row(sub_rec_by_path[m_path])
                         updated_bytes = utf8_byte_len(updated_row) + 1
-                        sub_row_bytes += updated_bytes - row_line_bytes[m_path]
+                        cand.sub_row_bytes += updated_bytes - row_line_bytes[m_path]
                         row_cache[m_path] = updated_row
                         row_line_bytes[m_path] = updated_bytes
             else:
-                should_shard = True
-                reason = f"HYSTERESIS_RETENTION({est_shard_tok}t>{merge_floor}t)"
+                cand.should_shard = True
+                cand.reason = f"HYSTERESIS_RETENTION({est_shard_tok}t>{merge_floor}t)"
 
-        if not should_shard:
-            unsharded_records.extend(sub_recs)
-            unsharded_row_bytes += sub_row_bytes
-            continue
+        if not cand.should_shard:
+            inline_candidates.append(cand)
+            unsharded_count += len(cand.sub_recs)
+            unsharded_row_bytes += cand.sub_row_bytes
+        else:
+            sharded_candidates.append(cand)
 
-        for r in sub_recs:
-            r.assigned_shard = rel_shard_posix
+    if sharded_candidates and not force_single and not root_atomic_monolith:
+        inline_candidates.sort(key=lambda c: (-len(c.sub_recs), -c.sub_table_tok, c.sub_name))
+        proj_lines = _estimate_root_manifest_lines(
+            unsharded_count,
+            len(adr_records),
+            len(sharded_candidates),
+            len(quarantine_log),
+            n_root_topo,
+            root_atomic_monolith,
+        )
+        if proj_lines > sh.root_line_ceiling:
+            remaining_inline: List[_SubShardCandidate] = []
+            for ic in inline_candidates:
+                if (
+                    proj_lines > sh.root_line_ceiling
+                    and len(ic.sub_recs) >= sh.min_split_sections
+                    and ic.sub_table_tok >= min_viable_tok
+                    and not ic.is_atomic
+                ):
+                    ic.should_shard = True
+                    ic.reason = f"ROOT_LINE_CEILING({proj_lines}L)"
+                    unsharded_count -= len(ic.sub_recs)
+                    sharded_candidates.append(ic)
+                    proj_lines = _estimate_root_manifest_lines(
+                        unsharded_count,
+                        len(adr_records),
+                        len(sharded_candidates),
+                        len(quarantine_log),
+                        n_root_topo,
+                        root_atomic_monolith,
+                    )
+                else:
+                    remaining_inline.append(ic)
+            inline_candidates = remaining_inline
+
+    unsharded_records: List[FileRecord] = list(root_only_records)
+    for ic in inline_candidates:
+        unsharded_records.extend(ic.sub_recs)
+
+    for sc_cand in sorted(sharded_candidates, key=lambda c: c.sub_name):
+        for r in sc_cand.sub_recs:
+            r.assigned_shard = sc_cand.rel_shard_posix
 
         shard_lines = render_merkle_header_block(adr_count=len(adr_records), state_root="PENDING")
         shard_lines.extend(
             render_and_lock_purpose_block(
                 "L2_SHARD",
-                prev_shard_state.purpose_entries if prev_shard_state else (),
+                sc_cand.prev_shard_state.purpose_entries if sc_cand.prev_shard_state else (),
                 runtime_str,
-                scope_label=f"{sub_name}/",
+                scope_label=f"{sc_cand.sub_name}/",
                 advisories=advisories,
-                shard_rel_posix=rel_shard_posix,
+                shard_rel_posix=sc_cand.rel_shard_posix,
+                cfg=active_cfg,
             )
         )
         shard_lines.extend(
             validate_and_lock_topology_block(
                 "L2_SHARD",
-                prev_shard_state.topology_entries if prev_shard_state else (),
+                sc_cand.prev_shard_state.topology_entries if sc_cand.prev_shard_state else (),
                 workspace_sig_map,
-                scope_label=f"{sub_name}/",
+                scope_label=f"{sc_cand.sub_name}/",
                 advisories=advisories,
-                shard_rel_posix=rel_shard_posix,
+                shard_rel_posix=sc_cand.rel_shard_posix,
+                cfg=active_cfg,
             )
         )
-        shard_lines.extend(render_files_table_section(sub_recs, row_cache=row_cache))
+        shard_lines.extend(render_files_table_section(sc_cand.sub_recs, row_cache=row_cache))
 
         raw_shard_text = "\n".join(shard_lines).rstrip() + "\n"
-        local_agents = root / sub_name / "AGENTS.md"
-        stamped_shard_text, child_root = stamp_state_root_in_text(raw_shard_text, local_agents, root_len=root_len)
-        outputs[root / rel_shard_posix] = stamped_shard_text
+        local_agents = root / sc_cand.sub_name / "AGENTS.md"
+        stamped_shard_text, child_root = stamp_state_root_in_text(
+            raw_shard_text, local_agents, root_len=root_len, config_delta_bytes=None
+        )
+        outputs[root / sc_cand.rel_shard_posix] = stamped_shard_text
         mounted_shards.append(
-            (f"{sub_name}/", rel_shard_posix, reason, len(sub_recs), estimate_tokens(stamped_shard_text), child_root)
+            (
+                f"{sc_cand.sub_name}/",
+                sc_cand.rel_shard_posix,
+                sc_cand.reason,
+                len(sc_cand.sub_recs),
+                estimate_tokens(stamped_shard_text),
+                child_root,
+            )
         )
 
     for rel_shard_posix, prev_st in sorted(harvested_shards.items()):
@@ -3268,7 +4277,7 @@ def build_documents(
     combined_root_edges = [ln for _, ln in prev_root.topology_entries] if prev_root else []
     seen_edges = set(combined_root_edges)
     active_edge_count = sum(1 for l in combined_root_edges if not l.startswith("#"))
-    max_root_edges = STATE_TIERS[root_tier].topology_max_edges
+    max_root_edges = active_cfg.archetypes.state_tiers[root_tier].topology_max_edges
     for pe in promoted_topology_edges:
         if pe not in seen_edges and active_edge_count < max_root_edges:
             combined_root_edges.append(pe)
@@ -3287,6 +4296,7 @@ def build_documents(
             scope_label="root",
             advisories=advisories,
             shard_rel_posix="TOKENME.txt",
+            cfg=active_cfg,
         )
     )
     root_lines.extend(
@@ -3297,6 +4307,7 @@ def build_documents(
             scope_label="root",
             advisories=advisories,
             shard_rel_posix="TOKENME.txt",
+            cfg=active_cfg,
         )
     )
 
@@ -3315,7 +4326,12 @@ def build_documents(
     root_lines.extend(render_quarantine_section(quarantine_log))
 
     raw_root_text = "\n".join(root_lines).rstrip() + "\n"
-    stamped_root_text, _ = stamp_state_root_in_text(raw_root_text, root / "AGENTS.md", root_len=root_len)
+    stamped_root_text, _ = stamp_state_root_in_text(
+        raw_root_text,
+        root / "AGENTS.md",
+        root_len=root_len,
+        config_delta_bytes=active_cfg.config_delta_bytes,
+    )
     outputs[root / "TOKENME.txt"] = stamped_root_text
     return outputs
 
@@ -3484,14 +4500,21 @@ def run_triage_dispatcher(
     leaf_len: int,
     strict_bytes: bool = False,
     custom_adr_dir: Optional[str] = None,
+    cfg: Optional[EffectiveConfig] = None,
 ) -> Tuple[List[TriageItem], int]:
     """
     ADR-015 & ADR-016: Scans all shards and disk files in memory, emitting the deterministic
     maintenance queue without requiring the LLM agent to read clean manifests.
     """
-    ignore_ctx = _build_workspace_ignore_context(root)
+    active_cfg = cfg if cfg is not None else DEFAULT_EFFECTIVE_CONFIG
+    ignore_ctx = _build_workspace_ignore_context(root, cfg=active_cfg)
     adr_records = discover_adr_records(
-        root, leaf_len=leaf_len, custom_dir=custom_adr_dir, include_sigs=False, ignore_ctx=ignore_ctx
+        root,
+        leaf_len=leaf_len,
+        custom_dir=custom_adr_dir,
+        include_sigs=False,
+        ignore_ctx=ignore_ctx,
+        cfg=active_cfg,
     )
     discovered_shards: List[Path] = []
     records, _, _, _ = scan_repository(
@@ -3502,6 +4525,7 @@ def run_triage_dispatcher(
         adr_records=adr_records,
         discovered_shards=discovered_shards,
         ignore_ctx=ignore_ctx,
+        cfg=active_cfg,
     )
     porcelain_state = _query_git_porcelain_status(root)
     shard_states, all_rows = harvest_existing_shards(root, shard_paths=discovered_shards)
@@ -3554,7 +4578,7 @@ def run_triage_dispatcher(
                 )
             )
 
-        tier_spec = STATE_TIERS[_resolve_shard_tier(rel_shard, has_child_shards)]
+        tier_spec = active_cfg.archetypes.state_tiers[_resolve_shard_tier(rel_shard, has_child_shards)]
         block_findings = _inspect_shard_blocks(st, tier_spec)
         for block_id, ov_ln_no, tag in block_findings.invalid_ovrds:
             blocking_items.append(
@@ -3663,7 +4687,9 @@ def run_triage_dispatcher(
                 )
             else:
                 delta_str = f"{h_row.content_hash}:{h_row.struct_sig} (manifest) -> {rec.content_hash}:{rec.struct_sig} (disk)"
-            if ratio is not None and ratio <= DIFF_EFFICIENCY_GATE and git_cmd:
+            diff_gate = active_cfg.control_loop.diff_efficiency_gate
+            diff_gate_str = f"{diff_gate:.2f}"
+            if ratio is not None and ratio <= diff_gate and git_cmd:
                 blocking_items.append(
                     TriageItem(
                         item_type="STALE_HASH (MINOR_DELTA)",
@@ -3671,7 +4697,7 @@ def run_triage_dispatcher(
                         line_anchor=f"Line {h_row.line_number}",
                         tracked_file=rel_path,
                         hash_delta=delta_str,
-                        diff_metrics=f"+{added} / -{deleted} lines (File Total: {rec.line_count} lines | Ratio: {ratio:.2f} <= 0.60)",
+                        diff_metrics=f"+{added} / -{deleted} lines (File Total: {rec.line_count} lines | Ratio: {ratio:.2f} <= {diff_gate_str})",
                         current_row=h_row.raw_row,
                         git_diff_cmd=git_cmd,
                         recommended_action=(
@@ -3681,7 +4707,7 @@ def run_triage_dispatcher(
                     )
                 )
             else:
-                ratio_str = f"{ratio:.2f} > 0.60" if ratio is not None else "N/A (no git baseline)"
+                ratio_str = f"{ratio:.2f} > {diff_gate_str}" if ratio is not None else "N/A (no git baseline)"
                 metrics_str = (
                     f"+{added} / -{deleted} lines (File Total: {rec.line_count} lines | Ratio: {ratio_str})"
                     if added is not None
@@ -3734,6 +4760,19 @@ def run_triage_dispatcher(
                     recommended_action="Stage intended files with `git add` prior to commit (or exclude local scratch files), then run `python tokenme-sync.py --check --staged`.",
                 )
             )
+        if active_cfg.config_present:
+            cfg_xy = porcelain_state[0].get(".tokenme/config.json", "")
+            if cfg_xy.strip():
+                advisory_items.append(
+                    TriageItem(
+                        item_type="CONFIG_MODIFIED (ADVISORY)",
+                        target_shard="TOKENME.txt",
+                        line_anchor=".tokenme/config.json",
+                        tracked_file=".tokenme/config.json",
+                        current_text=f".tokenme/config.json has uncommitted changes ({cfg_xy.strip()}). Verify human authorization on control-plane edits.",
+                        recommended_action="Inspect `git diff HEAD -- .tokenme/config.json` (human-governed read-only control plane for agents) and stage or revert before release.",
+                    )
+                )
 
     all_items = blocking_items + advisory_items
     if not blocking_items and not advisory_items:
@@ -3779,12 +4818,14 @@ def run_atomic_ack(
     leaf_len: int,
     root_len: int,
     custom_adr_dir: Optional[str] = None,
+    cfg: Optional[EffectiveConfig] = None,
 ) -> int:
     """
     ADR-015 Sec 2.4 & ADR-016 HC-02:
     Validates that target files are tracked, filled, and free of [STALE_EDGE] errors,
     then updates their hashes, re-locks [TOPOLOGY] [#sig] tags, and recomputes STATE_ROOTs.
     """
+    active_cfg = cfg if cfg is not None else DEFAULT_EFFECTIVE_CONFIG
     normalized_targets: List[str] = []
     for raw_f in ack_files:
         rel_s = _normalize_repo_rel_path(root, raw_f)
@@ -3801,9 +4842,9 @@ def run_atomic_ack(
             )
             return 2
 
-    ignore_ctx = _build_workspace_ignore_context(root)
+    ignore_ctx = _build_workspace_ignore_context(root, cfg=active_cfg)
     adr_records = discover_adr_records(
-        root, leaf_len=leaf_len, custom_dir=custom_adr_dir, ignore_ctx=ignore_ctx
+        root, leaf_len=leaf_len, custom_dir=custom_adr_dir, ignore_ctx=ignore_ctx, cfg=active_cfg
     )
     discovered_shards: List[Path] = []
     records, quarantine_log, runtimes, workspace_sig_map = scan_repository(
@@ -3814,6 +4855,7 @@ def run_atomic_ack(
         adr_records=adr_records,
         discovered_shards=discovered_shards,
         ignore_ctx=ignore_ctx,
+        cfg=active_cfg,
     )
     shard_states, all_rows = harvest_existing_shards(root, shard_paths=discovered_shards)
     rec_map = {r.rel_path: r for r in records}
@@ -3880,6 +4922,7 @@ def run_atomic_ack(
         workspace_sig_map=workspace_sig_map,
         root_len=root_len,
         advisories=advisories,
+        cfg=active_cfg,
     )
     for adv in dict.fromkeys(advisories):
         print(adv, file=sys.stderr)
@@ -3958,7 +5001,9 @@ def _prepare_purpose_override(
     shard_rel: str,
     shard_states: Dict[str, HarvestedShardState],
     has_child_shards: bool,
+    cfg: Optional[EffectiveConfig] = None,
 ) -> Tuple[Optional[Tuple[str, str, str, Callable[[], None]]], Optional[str]]:
+    active_cfg = cfg if cfg is not None else DEFAULT_EFFECTIVE_CONFIG
     st = shard_states.get(shard_rel)
     if st is None:
         return None, f"[OVERRIDE REJECTED] Exit 2: Shard `{shard_rel}` not found."
@@ -3971,7 +5016,7 @@ def _prepare_purpose_override(
         st.purpose_entries,
         compute_expected_always=True,
     )
-    tier_spec = STATE_TIERS[_resolve_shard_tier(shard_rel, has_child_shards)]
+    tier_spec = active_cfg.archetypes.state_tiers[_resolve_shard_tier(shard_rel, has_child_shards)]
     target_label = f"{shard_rel}:[PURPOSE]"
     metrics_desc = f"{byte_len} B / {tier_spec.purpose_max_bytes} B ceiling"
 
@@ -3988,7 +5033,9 @@ def _prepare_topology_override(
     shard_states: Dict[str, HarvestedShardState],
     workspace_sig_map: Dict[str, Dict[str, str]],
     has_child_shards: bool,
+    cfg: Optional[EffectiveConfig] = None,
 ) -> Tuple[Optional[Tuple[str, str, str, Callable[[], None]]], Optional[str]]:
+    active_cfg = cfg if cfg is not None else DEFAULT_EFFECTIVE_CONFIG
     st = shard_states.get(shard_rel)
     if st is None:
         return None, f"[OVERRIDE REJECTED] Exit 2: Shard `{shard_rel}` not found."
@@ -4025,7 +5072,7 @@ def _prepare_topology_override(
     _, total_bytes, expected_sig, _ = _extract_topology_ovrd_state(
         bare_edges, [], compute_expected_always=True
     )
-    tier_spec = STATE_TIERS[_resolve_shard_tier(shard_rel, has_child_shards)]
+    tier_spec = active_cfg.archetypes.state_tiers[_resolve_shard_tier(shard_rel, has_child_shards)]
     target_label = f"{shard_rel}:[TOPOLOGY]"
     metrics_desc = (
         f"{len(bare_edges)} edges ({total_bytes} B) / "
@@ -4079,8 +5126,10 @@ def run_interactive_budget_override(
     leaf_len: int,
     root_len: int,
     custom_adr_dir: Optional[str] = None,
+    cfg: Optional[EffectiveConfig] = None,
 ) -> int:
     """Verify TTY and CSPRNG challenge, then stamp a content-bound [#ovrd:xxxxxx] lock and cascade STATE_ROOT."""
+    active_cfg = cfg if cfg is not None else DEFAULT_EFFECTIVE_CONFIG
     if _confirm_interactive_tty_override is _DEFAULT_CONFIRM_INTERACTIVE_TTY_OVERRIDE:
         if not _is_interactive_tty():
             return 2
@@ -4116,10 +5165,15 @@ def run_interactive_budget_override(
             )
             return 2
 
-    ignore_ctx = _build_workspace_ignore_context(root)
+    ignore_ctx = _build_workspace_ignore_context(root, cfg=active_cfg)
     try:
         adr_records = discover_adr_records(
-            root, leaf_len=leaf_len, custom_dir=custom_adr_dir, include_sigs=True, ignore_ctx=ignore_ctx
+            root,
+            leaf_len=leaf_len,
+            custom_dir=custom_adr_dir,
+            include_sigs=True,
+            ignore_ctx=ignore_ctx,
+            cfg=active_cfg,
         )
     except Exception as exc:
         print(f"[OVERRIDE REJECTED] Exit 2: ADR discovery failed: {exc}", file=sys.stderr)
@@ -4134,16 +5188,19 @@ def run_interactive_budget_override(
         adr_records=adr_records,
         discovered_shards=discovered_shards,
         ignore_ctx=ignore_ctx,
+        cfg=active_cfg,
     )
     shard_states, all_rows = harvest_existing_shards(root, shard_paths=discovered_shards)
     merge_harvested_rows_and_hydrate_symbols(records, all_rows, workspace_sig_map, None)
     has_child_shards = any(k != "TOKENME.txt" for k in shard_states)
 
     if mode == "PURPOSE":
-        prepared, prep_err = _prepare_purpose_override(shard_rel, shard_states, has_child_shards)
+        prepared, prep_err = _prepare_purpose_override(
+            shard_rel, shard_states, has_child_shards, cfg=active_cfg
+        )
     elif mode == "TOPOLOGY":
         prepared, prep_err = _prepare_topology_override(
-            shard_rel, shard_states, workspace_sig_map, has_child_shards
+            shard_rel, shard_states, workspace_sig_map, has_child_shards, cfg=active_cfg
         )
     else:
         prepared, prep_err = _prepare_file_override(file_rel, records, all_rows)
@@ -4168,6 +5225,7 @@ def run_interactive_budget_override(
         workspace_sig_map=workspace_sig_map,
         root_len=root_len,
         advisories=post_advisories,
+        cfg=active_cfg,
     )
     atomic_commit_outputs(
         root,
@@ -4189,6 +5247,8 @@ def _run_integrity_check_with_state(
     root_len: int,
     custom_adr_dir: Optional[str] = None,
     ignore_ctx: Optional[_WorkspaceIgnoreContext] = None,
+    cfg: Optional[EffectiveConfig] = None,
+    preloaded_config_tracked: Optional[bool] = None,
 ) -> Tuple[
     int,
     List[str],
@@ -4198,10 +5258,46 @@ def _run_integrity_check_with_state(
     List[ADRRecord],
     Dict[str, str],
 ]:
+    if cfg is None:
+        try:
+            active_cfg = load_repo_config(root)
+        except ConfigValidationError as exc:
+            return 2, [f"[CONFIG ERROR] Exit 2: {exc}"], [], [], {}, [], {}
+    else:
+        active_cfg = cfg
+
     errors: List[str] = []
     root_tokenme = root / "TOKENME.txt"
     if not root_tokenme.is_file():
         return 2, ["Missing root `TOKENME.txt`."], [], [], {}, [], {}
+
+    git_cfg_status = probe_config_git_status(
+        root, active_cfg, preloaded_tracked=preloaded_config_tracked
+    )
+    if git_cfg_status == "GITIGNORED":
+        return (
+            1,
+            [
+                "[FAIL: CONFIG_UNTRACKED_OR_IGNORED] .tokenme/config.json is ignored by Git; commit it or add '!.tokenme/' to .gitignore to prevent multi-machine shard drift."
+            ],
+            [],
+            [],
+            {},
+            [],
+            {},
+        )
+    if git_cfg_status == "UNTRACKED":
+        return (
+            1,
+            [
+                "[FAIL: CONFIG_UNTRACKED_OR_IGNORED] .tokenme/config.json is untracked by Git; stage it via 'git add .tokenme/config.json' so CI evaluates identical shard thresholds."
+            ],
+            [],
+            [],
+            {},
+            [],
+            {},
+        )
 
     try:
         root_text = root_tokenme.read_text(encoding="utf-8").replace("\r\n", "\n").strip()
@@ -4233,6 +5329,7 @@ def _run_integrity_check_with_state(
             agents_file,
             root_len=len(recorded_root) if len(recorded_root) >= 8 else root_len,
             agents_bytes=agents_canonical,
+            config_delta_bytes=active_cfg.config_delta_bytes,
         )
         if recorded_root != expected_root:
             errors.append(f"Root STATE_ROOT mismatch: recorded `{recorded_root}` != computed `{expected_root}`.")
@@ -4240,12 +5337,17 @@ def _run_integrity_check_with_state(
     ctx = (
         ignore_ctx
         if ignore_ctx is not None
-        else _build_workspace_ignore_context(root, allow_git_subprocess=False)
+        else _build_workspace_ignore_context(root, allow_git_subprocess=False, cfg=active_cfg)
     )
     adr_discover_err: Optional[str] = None
     try:
         adr_records = discover_adr_records(
-            root, leaf_len=leaf_len, custom_dir=custom_adr_dir, include_sigs=False, ignore_ctx=ctx
+            root,
+            leaf_len=leaf_len,
+            custom_dir=custom_adr_dir,
+            include_sigs=False,
+            ignore_ctx=ctx,
+            cfg=active_cfg,
         )
     except Exception as exc:
         adr_discover_err = str(exc)
@@ -4279,7 +5381,12 @@ def _run_integrity_check_with_state(
             )
             try:
                 adr_records = discover_adr_records(
-                    root, leaf_len=leaf_len, custom_dir=custom_adr_dir, include_sigs=False, ignore_ctx=git_ctx
+                    root,
+                    leaf_len=leaf_len,
+                    custom_dir=custom_adr_dir,
+                    include_sigs=False,
+                    ignore_ctx=git_ctx,
+                    cfg=active_cfg,
                 )
                 adr_discover_err = None
                 ctx = git_ctx
@@ -4357,7 +5464,7 @@ def _run_integrity_check_with_state(
                     f"[WARN: BUDGET_OVERAGE] '{h_row.rel_path}' role summary is {role_bytes} B > {h_row.b_hard} B ceiling."
                 )
 
-        tier_spec = STATE_TIERS[_resolve_shard_tier(rel_sh, has_child_shards)]
+        tier_spec = active_cfg.archetypes.state_tiers[_resolve_shard_tier(rel_sh, has_child_shards)]
         block_findings = _inspect_shard_blocks(scan, tier_spec)
         for _, ov_ln_no, tag in block_findings.invalid_ovrds:
             errors.append(
@@ -4405,7 +5512,11 @@ def _run_integrity_check_with_state(
 
 
 def run_integrity_check(
-    root: Path, leaf_len: int, root_len: int, custom_adr_dir: Optional[str] = None
+    root: Path,
+    leaf_len: int,
+    root_len: int,
+    custom_adr_dir: Optional[str] = None,
+    cfg: Optional[EffectiveConfig] = None,
 ) -> Tuple[int, List[str]]:
     """
     Verify Merkle STATE_ROOTs, ADR/sidecar hashes, [#ovrd] locks, and structural gates in read-only mode.
@@ -4419,7 +5530,7 @@ def run_integrity_check(
     # Subprocess overhead breaks the < 2.0 ms filesystem-only verification guarantee.
     """
     code, errors, _, _, _, _, _ = _run_integrity_check_with_state(
-        root, leaf_len=leaf_len, root_len=root_len, custom_adr_dir=custom_adr_dir
+        root, leaf_len=leaf_len, root_len=root_len, custom_adr_dir=custom_adr_dir, cfg=cfg
     )
     return code, errors
 
@@ -4429,7 +5540,10 @@ def _is_eligible_governed_disk_artifact(
     rel_posix: str,
     max_size_bytes: int,
     st: Optional[os.stat_result] = None,
+    cfg: Optional[EffectiveConfig] = None,
 ) -> bool:
+    active_cfg = cfg if cfg is not None else DEFAULT_EFFECTIVE_CONFIG
+    min_raster_dim_px = active_cfg.discovery.opaque_icon_min_px
     if st is None:
         try:
             st = os.lstat(disk_p)
@@ -4469,7 +5583,7 @@ def _is_eligible_governed_disk_artifact(
                 return False
             if prefix_limit:
                 dims, _ = _parse_raster_dimensions_and_meta(hdr, ext, size)
-                if dims is not None and dims[0] < MIN_RASTER_DIM_PX and dims[1] < MIN_RASTER_DIM_PX:
+                if dims is not None and dims[0] < min_raster_dim_px and dims[1] < min_raster_dim_px:
                     return False
             return True
         return False
@@ -4510,8 +5624,16 @@ def run_staged_index_check(
     leaf_len: int = DEFAULT_LEAF_HASH_LEN,
     root_len: int = DEFAULT_ROOT_HASH_LEN,
     custom_adr_dir: Optional[str] = None,
+    cfg: Optional[EffectiveConfig] = None,
 ) -> Tuple[int, List[str]]:
     """Enforce bi-directional Git index parity and worktree content alignment for --check --staged."""
+    if cfg is None:
+        try:
+            active_cfg = load_repo_config(root)
+        except ConfigValidationError as exc:
+            return 2, [f"[CONFIG ERROR] Exit 2: {exc}"]
+    else:
+        active_cfg = cfg
     if not _has_own_git_marker(root):
         return 1, ["'--check --staged' requires a Git repository root (<root>/.git not found)."]
     try:
@@ -4531,6 +5653,7 @@ def run_staged_index_check(
     porcelain_xy, untracked_paths = porcelain_state
 
     staged_entries: List[Tuple[str, str, str]] = []
+    config_in_index = False
     visible_files_set: Set[str] = {u for u in untracked_paths if not u.endswith("/")}
     stage_out = stage_proc.stdout.decode("utf-8", errors="replace") if stage_proc.stdout else ""
     for raw_entry in stage_out.split("\0"):
@@ -4544,6 +5667,8 @@ def run_staged_index_check(
         p = raw_path.replace("\\", "/").lstrip("/")
         if not p:
             continue
+        if p == ".tokenme/config.json":
+            config_in_index = True
         visible_files_set.add(p)
         staged_entries.append((mode, stage, p))
 
@@ -4551,6 +5676,7 @@ def run_staged_index_check(
         root,
         allow_git_subprocess=False,
         preloaded_git_visible=(frozenset(visible_files_set), _collect_visible_dirs(visible_files_set)),
+        cfg=active_cfg,
     )
     code, err_list, shard_paths, sidecar_paths, all_rows, adr_records, l4_source_hashes = (
         _run_integrity_check_with_state(
@@ -4559,6 +5685,8 @@ def run_staged_index_check(
             root_len=root_len,
             custom_adr_dir=custom_adr_dir,
             ignore_ctx=ignore_ctx,
+            cfg=active_cfg,
+            preloaded_config_tracked=config_in_index,
         )
     )
     if code != 0:
@@ -4577,10 +5705,7 @@ def run_staged_index_check(
             child_agents = sp.parent / "AGENTS.md"
             if child_agents.is_file() and not child_agents.is_symlink():
                 m_agents.add(child_agents.relative_to(root).as_posix())
-    m_cfg: Set[str] = set()
-    cfg_path = root / ".tokenme" / "config.json"
-    if cfg_path.is_file() and not cfg_path.is_symlink():
-        m_cfg.add(".tokenme/config.json")
+    m_cfg: Set[str] = {".tokenme/config.json"} if active_cfg.config_present else set()
     m_gov: Set[str] = m_files | m_adrs | m_manifests | m_sidecars | m_agents | m_cfg
 
     staged_errors: List[str] = []
@@ -4648,7 +5773,7 @@ def run_staged_index_check(
             except (OSError, ValueError):
                 i_gov.add(p)
             else:
-                if _is_eligible_governed_disk_artifact(disk_p, p, max_size_bytes, st=st):
+                if _is_eligible_governed_disk_artifact(disk_p, p, max_size_bytes, st=st, cfg=active_cfg):
                     i_gov.add(p)
 
     unmerged_xy = {"DD", "AU", "UD", "UA", "DU", "AA", "UU"}
@@ -4733,7 +5858,7 @@ def atomic_commit_outputs(
 def main() -> int:
     parser = argparse.ArgumentParser(
         prog="tokenme-sync.py",
-        description="TOKENME v2.2 Epistemic State Compiler, Triage Dispatcher, and Merkle Verifier.",
+        description="TOKENME v2.3 Epistemic State Compiler, Control-Plane Validator, Triage Dispatcher, and Merkle Verifier.",
     )
     parser.add_argument("root", nargs="?", default=".", help="Repository root directory.")
     parser.add_argument("--init", action="store_true", help="Scaffold a cold repository.")
@@ -4749,12 +5874,13 @@ def main() -> int:
     parser.add_argument("--triage", action="store_true", help="Emit deterministic maintenance work queue (ADR-015).")
     parser.add_argument("--ack", nargs="+", metavar="FILE", help="Atomically acknowledge internal edits without prose changes (ADR-015).")
     parser.add_argument("--compact", action="store_true", help="Coalesce contracted shards below 35%% hysteresis floor (ADR-013).")
+    parser.add_argument("--dump-config", action="store_true", help="Emit canonical config_version 1 JSONC catalog to stdout and exit 0.")
     parser.add_argument("--strict-bytes", action="store_true", help="Report comment-only byte changes in --triage even when struct_sig matches.")
     parser.add_argument("--single", action="store_true", help="Force monolithic single-file output.")
     parser.add_argument("--leaf-len", type=int, default=DEFAULT_LEAF_HASH_LEN, help="Hex length for ADR/sidecar leaf digests (6..64).")
     parser.add_argument("--root-len", type=int, default=DEFAULT_ROOT_HASH_LEN, help="Hex length for Merkle STATE_ROOT (8..64).")
     parser.add_argument("--adr-dir", type=str, default=None, help="Override ADR directory relative to root.")
-    parser.add_argument("--max-size-kb", type=int, default=DEFAULT_MAX_FILE_SIZE_KB, help="Max text file size in KiB.")
+    parser.add_argument("--max-size-kb", type=int, default=None, help="Max text file size in KiB.")
     parser.add_argument("--dry-run", action="store_true", help="Compute state in memory without writing files.")
     parser.add_argument("--override-budget", metavar="TARGET", default=None, help=argparse.SUPPRESS)
 
@@ -4770,6 +5896,7 @@ def main() -> int:
         or args.sync
         or bool(args.ack)
         or args.compact
+        or args.dump_config
         or args.override_budget is not None
     ):
         print(
@@ -4778,12 +5905,28 @@ def main() -> int:
         )
         return 1
 
+    if args.dump_config:
+        print(DUMP_CONFIG_TEMPLATE)
+        return 0
+
     root_path = Path(args.root).resolve()
     if not root_path.is_dir():
         print(f"[ERROR] Target directory does not exist: {root_path}", file=sys.stderr)
         return 1
 
-    max_size_bytes = max(1, args.max_size_kb) * 1024
+    try:
+        cfg = load_repo_config(root_path)
+    except ConfigValidationError as exc:
+        print(f"[CONFIG ERROR] Exit 2: {exc}", file=sys.stderr)
+        return 2
+
+    effective_max_size_kb = (
+        args.max_size_kb if args.max_size_kb is not None else cfg.discovery.max_file_size_kb
+    )
+    max_size_bytes = max(1, effective_max_size_kb) * 1024
+
+    if args.triage or not args.check:
+        _emit_config_git_advisory(root_path, cfg)
 
     if args.triage:
         items, code = run_triage_dispatcher(
@@ -4792,6 +5935,7 @@ def main() -> int:
             leaf_len=args.leaf_len,
             strict_bytes=args.strict_bytes,
             custom_adr_dir=args.adr_dir,
+            cfg=cfg,
         )
         if args.check and any(not it.item_type.endswith("(ADVISORY)") for it in items):
             return 2
@@ -4805,6 +5949,7 @@ def main() -> int:
             leaf_len=args.leaf_len,
             root_len=args.root_len,
             custom_adr_dir=args.adr_dir,
+            cfg=cfg,
         )
 
     if args.override_budget is not None:
@@ -4815,6 +5960,7 @@ def main() -> int:
             leaf_len=args.leaf_len,
             root_len=args.root_len,
             custom_adr_dir=args.adr_dir,
+            cfg=cfg,
         )
 
     if args.check:
@@ -4825,13 +5971,18 @@ def main() -> int:
                 leaf_len=args.leaf_len,
                 root_len=args.root_len,
                 custom_adr_dir=args.adr_dir,
+                cfg=cfg,
             )
             ok_msg = (
                 f"[OK] TOKENME v{SPEC_VERSION} Merkle STATE_ROOT, epistemic gates, and staged Git index parity verified CLEAN."
             )
         else:
             code, err_list = run_integrity_check(
-                root_path, leaf_len=args.leaf_len, root_len=args.root_len, custom_adr_dir=args.adr_dir
+                root_path,
+                leaf_len=args.leaf_len,
+                root_len=args.root_len,
+                custom_adr_dir=args.adr_dir,
+                cfg=cfg,
             )
             ok_msg = f"[OK] TOKENME v{SPEC_VERSION} Merkle STATE_ROOT and epistemic gates verified CLEAN."
         if code == 0:
@@ -4863,10 +6014,10 @@ def main() -> int:
         print("[NOTICE] No `TOKENME.txt` found. Run `python tokenme-sync.py --init` to scaffold.", file=sys.stderr)
         return 1
 
-    ignore_ctx = _build_workspace_ignore_context(root_path)
+    ignore_ctx = _build_workspace_ignore_context(root_path, cfg=cfg)
     try:
         adr_records = discover_adr_records(
-            root_path, leaf_len=args.leaf_len, custom_dir=args.adr_dir, ignore_ctx=ignore_ctx
+            root_path, leaf_len=args.leaf_len, custom_dir=args.adr_dir, ignore_ctx=ignore_ctx, cfg=cfg
         )
     except Exception as exc:
         print(f"[ERROR] ADR discovery failed: {exc}", file=sys.stderr)
@@ -4881,6 +6032,7 @@ def main() -> int:
         adr_records=adr_records,
         discovered_shards=discovered_shards,
         ignore_ctx=ignore_ctx,
+        cfg=cfg,
     )
 
     harvested_shards: Dict[str, HarvestedShardState] = {}
@@ -4906,6 +6058,7 @@ def main() -> int:
         force_single=args.single,
         compact_mode=args.compact,
         advisories=advisories,
+        cfg=cfg,
     )
     for adv in dict.fromkeys(advisories):
         print(adv, file=sys.stderr)

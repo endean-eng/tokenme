@@ -1,6 +1,6 @@
 # ADR-019: Declarative Repository Control-Plane Directory and Tunable Configuration Schema
 
-* **Status:** Proposed
+* **Status:** Implemented
 * **Date:** 2026-12-09
 * **Author:** Elijah N. Dean, BSME (`endean-eng` / Dean Innovative Design LLC)
 * **Target Specification:** `TOKENME` v2.3 & `tokenme-sync.py` (v2.3.0)
