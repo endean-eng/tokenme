@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-tokenme-sync.py (v2.2.1)
+tokenme-sync.py (v2.2.2)
 Zero-dependency, fail-closed structural reference scaffolder, polymorphic AST/polyglot
 signature locker, hop-distance sharding & hysteresis engine, deterministic agent triage
 dispatcher, and Multi-Tier Merkle state synchronizer for the TOKENME (v2.2) specification.
@@ -15,6 +15,13 @@ Implements & Harmonizes:
   - ADR-016: v2.1 Specification Harmonization, Unified # === [FILES] === Schema & Errata
   - ADR-017: Non-Blocking UTF-8 Byte Budget Advisories & Cryptographic Overage Locks
   - ADR-018: Polyglot Manifest Registry, GOVERNANCE Archetype, Single-Table ADRs & [SIG_DRIFT] Locks
+
+Changelog (v2.2.2):
+  - Excluded .git entries and pruned nested submodule .git boundaries across worktrees, shards, and ADR discovery.
+  - Added ENOTDIR-safe <common-dir>/info/exclude and nested .gitignore pure-Python fallback layered with root-anchored Git discovery.
+  - Enforced cross-OS CRLF/LF text-size threshold parity against max_size_bytes.
+  - Added non-blocking [ADVISORY: UNTRACKED_INDEXED_FILES] reporting in --sync and --triage.
+  - Added bi-directional --check --staged pre-commit Git index and worktree parity gate.
 
 Changelog (v2.2.1):
   - Replaced in-band [BUDGET_EXCEEDED] mutations with non-blocking stderr [WARN: BUDGET_OVERAGE] advisories.
@@ -50,6 +57,7 @@ import math
 import os
 import re
 import secrets
+import stat
 import struct
 import subprocess
 import sys
@@ -58,7 +66,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Dict, FrozenSet, List, Optional, Sequence, Set, Tuple, Union
 
-VERSION = "2.2.1"
+VERSION = "2.2.2"
 SPEC_VERSION = "2.2"
 
 # --- ADR-013 & ADR-016 HC-03 Conservative UTF-8 Byte-to-Token Divisor ---
@@ -173,7 +181,7 @@ DEFAULT_AGENTS_MD_TEMPLATE = """# AGENTS.md — Agentic Governance & Epistemic R
 """
 
 DEFAULT_IGNORE_DIRS: Set[str] = {
-    ".git", ".hg", ".svn", ".idea", ".vscode", ".roo", ".cursor",
+    ".git", ".hg", ".svn", ".idea", ".vscode", ".roo", ".cursor", ".tokenme",
     "node_modules", "bower_components", "jspm_packages",
     "venv", ".venv", "env", ".env", "__pycache__", ".pytest_cache",
     ".mypy_cache", ".ruff_cache", ".tox", "site-packages",
@@ -199,6 +207,7 @@ DEFAULT_IGNORE_PATTERNS: List[str] = [
 _ALLOWED_DOT_DIRS: FrozenSet[str] = frozenset({".github", ".eslintrc.js"})
 _GLOB_META_CHARS: FrozenSet[str] = frozenset({"*", "?", "["})
 _CASE_FOLD_FS: bool = os.name == "nt"
+_GIT_EXECUTABLE = "git"
 
 RUNTIME_MANIFESTS: Dict[str, str] = {
     "package.json": "Node.js / JavaScript / TypeScript",
@@ -1386,6 +1395,7 @@ def discover_adr_records(
     leaf_len: int = DEFAULT_LEAF_HASH_LEN,
     custom_dir: Optional[str] = None,
     include_sigs: bool = True,
+    ignore_ctx: Optional[_WorkspaceIgnoreContext] = None,
 ) -> List[ADRRecord]:
     """Discover ADR files, enforce unique ID/leaf-hash gates, and optionally extract anchor_sigs."""
     if not (6 <= leaf_len <= 64):
@@ -1394,14 +1404,28 @@ def discover_adr_records(
     if not dirs:
         return []
 
+    ctx = ignore_ctx if ignore_ctx is not None else _build_workspace_ignore_context(root)
     records: List[ADRRecord] = []
     seen_hashes: Dict[str, str] = {}
     seen_ids: Dict[str, str] = {}
 
     candidate_paths: List[Path] = []
     for d in dirs:
+        rel_d = d.relative_to(root).as_posix()
+        if rel_d == ".":
+            rel_d = ""
+        if rel_d:
+            if ctx.is_hard_excluded_rel_path(rel_d, True):
+                continue
+            if (ctx.git_visible_dirs is None or rel_d not in ctx.git_visible_dirs) and (
+                ctx.scoped_matcher.is_path_ignored_with_ancestors(rel_d, is_dir=True)
+            ):
+                continue
         for p in d.iterdir():
             if p.is_file() and not p.is_symlink() and p.suffix.lower() == ".md" and p.name.lower() not in IGNORED_DECISION_FILES:
+                rel_posix = p.relative_to(root).as_posix()
+                if ctx.is_file_excluded(rel_posix, p.name):
+                    continue
                 candidate_paths.append(p)
 
     for path in sorted(candidate_paths, key=lambda p: p.relative_to(root).as_posix()):
@@ -1451,7 +1475,75 @@ def stamp_state_root_in_text(
 
 # --- Repository Scanning & Polymorphic Extraction ---
 
-def load_ignore_patterns(root: Path) -> List[str]:
+def _has_own_git_marker(root: Path) -> bool:
+    """Return True iff root/.git exists as a directory, regular pointer file, or symlink."""
+    try:
+        return os.path.lexists(root / ".git")
+    except OSError:
+        return False
+
+
+def _is_nested_git_boundary(dir_path: Path) -> bool:
+    try:
+        return os.path.lexists(dir_path / ".git")
+    except OSError:
+        return False
+
+
+def _has_nested_git_ancestor(root: Path, rel_posix: str) -> bool:
+    clean = rel_posix.strip("/")
+    if not clean:
+        return False
+    parts = [p for p in clean.split("/") if p]
+    for i in range(1, len(parts) + 1):
+        if _is_nested_git_boundary(root.joinpath(*parts[:i])):
+            return True
+    return False
+
+
+def resolve_git_info_exclude_fallback(root: Path) -> Optional[Path]:
+    """Resolve <common-dir>/info/exclude in pure Python without triggering POSIX ENOTDIR."""
+    try:
+        dot_git = root / ".git"
+        if not os.path.lexists(dot_git):
+            return None
+        if dot_git.is_dir():
+            git_dir = dot_git
+        elif dot_git.is_file():
+            raw_text = dot_git.read_text(encoding="utf-8", errors="replace")
+            first_line = next((ln.strip() for ln in raw_text.splitlines() if ln.strip()), "")
+            if not first_line.lower().startswith("gitdir:"):
+                return None
+            target_str = first_line.split(":", 1)[1].strip()
+            if not target_str:
+                return None
+            target = Path(target_str)
+            git_dir = (target if target.is_absolute() else (root / target)).resolve()
+            if not git_dir.is_dir():
+                return None
+        else:
+            return None
+
+        common_dir = git_dir
+        commondir_ptr = git_dir / "commondir"
+        if commondir_ptr.is_file():
+            rel_common = next(
+                (ln.strip() for ln in commondir_ptr.read_text(encoding="utf-8", errors="replace").splitlines() if ln.strip()),
+                "",
+            )
+            if rel_common:
+                c_path = Path(rel_common)
+                resolved_common = (c_path if c_path.is_absolute() else (git_dir / c_path)).resolve()
+                if resolved_common.is_dir():
+                    common_dir = resolved_common
+
+        excl = common_dir / "info" / "exclude"
+        return excl if excl.is_file() and not excl.is_symlink() else None
+    except OSError:
+        return None
+
+
+def _collect_ignore_patterns(ignore_paths: Sequence[Path]) -> List[str]:
     patterns: List[str] = []
     seen: Set[str] = set()
     for pat in DEFAULT_IGNORE_PATTERNS:
@@ -1459,21 +1551,31 @@ def load_ignore_patterns(root: Path) -> List[str]:
         if clean and clean not in seen:
             seen.add(clean)
             patterns.append(clean)
-    for ignore_file in (".gitignore", ".rooignore", ".dockerignore"):
-        p = root / ignore_file
-        if p.is_file() and not p.is_symlink():
-            try:
-                for raw_line in p.read_text(encoding="utf-8", errors="ignore").splitlines():
-                    line = raw_line.strip()
-                    if not line or line.startswith("#") or line.startswith("!"):
-                        continue
-                    clean = line.rstrip("/")
-                    if clean and clean not in seen:
-                        seen.add(clean)
-                        patterns.append(clean)
-            except OSError:
-                pass
+    for p in ignore_paths:
+        if not (p.is_file() and not p.is_symlink()):
+            continue
+        try:
+            for raw_line in p.read_text(encoding="utf-8", errors="ignore").splitlines():
+                line = raw_line.strip()
+                if not line or line.startswith("#") or line.startswith("!"):
+                    continue
+                clean = line.rstrip("/")
+                if clean and clean not in seen:
+                    seen.add(clean)
+                    patterns.append(clean)
+        except OSError:
+            pass
     return patterns
+
+
+def load_ignore_patterns(root: Path) -> List[str]:
+    ignore_paths: List[Path] = []
+    excl_path = resolve_git_info_exclude_fallback(root)
+    if excl_path is not None:
+        ignore_paths.append(excl_path)
+    for ignore_file in (".gitignore", ".rooignore", ".dockerignore"):
+        ignore_paths.append(root / ignore_file)
+    return _collect_ignore_patterns(ignore_paths)
 
 
 def compile_ignore_spec(patterns: Sequence[str]) -> CompiledIgnoreSpec:
@@ -1538,8 +1640,12 @@ def is_ignored(
     ignore_spec: Union[CompiledIgnoreSpec, Sequence[str]],
 ) -> bool:
     """Check ignore status using a CompiledIgnoreSpec or raw pattern sequence for backward compatibility."""
+    name_lower = name.lower()
+    if name_lower == ".git":
+        return True
     if is_dir and (
         name in DEFAULT_IGNORE_DIRS
+        or name_lower in DEFAULT_IGNORE_DIRS
         or (name.startswith(".") and name not in _ALLOWED_DOT_DIRS)
     ):
         return True
@@ -1548,7 +1654,7 @@ def is_ignored(
         if isinstance(ignore_spec, CompiledIgnoreSpec)
         else compile_ignore_spec(ignore_spec)
     )
-    norm_name = name.lower() if _CASE_FOLD_FS else name
+    norm_name = name_lower if _CASE_FOLD_FS else name
     if norm_name in spec.exact_names:
         return True
     if spec.suffixes and norm_name.endswith(spec.suffixes):
@@ -1560,6 +1666,360 @@ def is_ignored(
         if spec.path_regex.match(norm_rel):
             return True
     return False
+
+
+def _compile_hard_ignore_spec(root: Path) -> CompiledIgnoreSpec:
+    """Compile hard TOKENME exclusions from .rooignore and .dockerignore only.
+
+    # Why not feed .gitignore or info/exclude into hard_spec / load_ignore_patterns:
+    # _collect_ignore_patterns strips '!' negations, which would clobber re-included files.
+    """
+    return compile_ignore_spec(
+        _collect_ignore_patterns((root / ".rooignore", root / ".dockerignore"))
+    )
+
+
+def _is_hard_excluded_rel_path(
+    root: Path,
+    rel_posix: str,
+    is_dir: bool,
+    hard_spec: CompiledIgnoreSpec,
+    dir_cache: Optional[Dict[str, bool]] = None,
+) -> bool:
+    clean = rel_posix.strip("/")
+    if not clean:
+        return True
+    parts = [seg for seg in clean.split("/") if seg]
+    if not parts or parts[-1].lower() == ".git":
+        return True
+    dir_count = len(parts) if is_dir else len(parts) - 1
+    if dir_cache is not None and dir_count > 0:
+        target_dir = "/".join(parts[:dir_count])
+        cached_target = dir_cache.get(target_dir)
+        if cached_target is not None:
+            if cached_target:
+                return True
+            if is_dir:
+                return False
+            return is_ignored(clean, parts[-1], False, hard_spec)
+    for i in range(1, dir_count + 1):
+        dir_rel = "/".join(parts[:i])
+        if dir_cache is not None:
+            cached = dir_cache.get(dir_rel)
+            if cached is not None:
+                if cached:
+                    for j in range(i + 1, dir_count + 1):
+                        dir_cache["/".join(parts[:j])] = True
+                    return True
+                continue
+        seg = parts[i - 1]
+        excluded = (
+            is_ignored(dir_rel, seg, True, hard_spec)
+            or _is_nested_git_boundary(root.joinpath(*parts[:i]))
+        )
+        if dir_cache is not None:
+            dir_cache[dir_rel] = excluded
+        if excluded:
+            if dir_cache is not None:
+                for j in range(i + 1, dir_count + 1):
+                    dir_cache["/".join(parts[:j])] = True
+            return True
+    if not is_dir and is_ignored(clean, parts[-1], False, hard_spec):
+        return True
+    return False
+
+
+@dataclass(frozen=True)
+class _ScopedIgnoreRule:
+    scope_dir: str
+    negated: bool
+    dir_only: bool
+    basename_only: bool
+    regex: re.Pattern
+
+
+def _translate_gitignore_segment(seg: str) -> str:
+    out: List[str] = []
+    i = 0
+    n = len(seg)
+    while i < n:
+        ch = seg[i]
+        i += 1
+        if ch == "*":
+            out.append("[^/]*")
+        elif ch == "?":
+            out.append("[^/]")
+        elif ch == "[":
+            j = i
+            if j < n and seg[j] in ("!", "^"):
+                j += 1
+            if j < n and seg[j] == "]":
+                j += 1
+            while j < n and seg[j] != "]":
+                j += 1
+            if j >= n:
+                out.append(r"\[")
+            else:
+                stuff = seg[i:j].replace("\\", r"\\")
+                if stuff.startswith("!"):
+                    stuff = "^" + stuff[1:]
+                elif stuff.startswith("^"):
+                    stuff = r"\^" + stuff[1:]
+                out.append(f"[{stuff}]")
+                i = j + 1
+        else:
+            out.append(re.escape(ch))
+    return "".join(out)
+
+
+def _parse_scoped_gitignore_lines(
+    lines: Sequence[str], scope_dir: str
+) -> List[_ScopedIgnoreRule]:
+    rules: List[_ScopedIgnoreRule] = []
+    flags = re.IGNORECASE if _CASE_FOLD_FS else 0
+    for raw_line in lines:
+        stripped = raw_line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        negated = stripped.startswith("!")
+        if negated:
+            pat = stripped[1:]
+        elif stripped.startswith(r"\#") or stripped.startswith(r"\!"):
+            pat = stripped[1:]
+        else:
+            pat = stripped
+        dir_only = pat.endswith("/")
+        pat = pat.rstrip("/")
+        while pat.startswith("./"):
+            pat = pat[2:]
+        if not pat:
+            continue
+        if "/" not in pat:
+            rules.append(
+                _ScopedIgnoreRule(
+                    scope_dir=scope_dir,
+                    negated=negated,
+                    dir_only=dir_only,
+                    basename_only=True,
+                    regex=re.compile(fnmatch.translate(pat), flags),
+                )
+            )
+            continue
+        pat = pat.lstrip("/")
+        if not pat:
+            continue
+        raw_segs = [s for s in pat.split("/") if s]
+        segs: List[str] = []
+        for s in raw_segs:
+            if s == "**" and segs and segs[-1] == "**":
+                continue
+            segs.append(s)
+        if not segs:
+            continue
+        if segs == ["**"]:
+            regex_body = ".*"
+        else:
+            regex_parts: List[str] = []
+            last_idx = len(segs) - 1
+            for idx, seg in enumerate(segs):
+                if seg == "**":
+                    if idx == 0:
+                        regex_parts.append(r"(?:.+/)?")
+                    elif idx == last_idx:
+                        regex_parts.append(r"/.+")
+                    else:
+                        regex_parts.append(r"/(?:.+/)?")
+                else:
+                    if idx > 0 and segs[idx - 1] != "**":
+                        regex_parts.append("/")
+                    regex_parts.append(_translate_gitignore_segment(seg))
+            regex_body = "".join(regex_parts)
+        rules.append(
+            _ScopedIgnoreRule(
+                scope_dir=scope_dir,
+                negated=negated,
+                dir_only=dir_only,
+                basename_only=False,
+                regex=re.compile(f"^{regex_body}$", flags),
+            )
+        )
+    return rules
+
+
+def _ancestor_scopes(rel_posix: str) -> List[str]:
+    parts = [p for p in rel_posix.strip("/").split("/") if p]
+    scopes: List[str] = [""]
+    for i in range(1, len(parts)):
+        scopes.append("/".join(parts[:i]))
+    return scopes
+
+
+def _read_scoped_rules(path: Path, scope_dir: str) -> List[_ScopedIgnoreRule]:
+    if not (path.is_file() and not path.is_symlink()):
+        return []
+    try:
+        return _parse_scoped_gitignore_lines(
+            path.read_text(encoding="utf-8", errors="ignore").splitlines(),
+            scope_dir,
+        )
+    except OSError:
+        return []
+
+
+class _ScopedIgnoreMatcher:
+    def __init__(self, root: Path) -> None:
+        self.root = root
+        self._dir_rules: Dict[str, List[_ScopedIgnoreRule]] = {}
+        root_rules: List[_ScopedIgnoreRule] = []
+        excl_path = resolve_git_info_exclude_fallback(root)
+        if excl_path is not None:
+            root_rules.extend(_read_scoped_rules(excl_path, ""))
+        root_rules.extend(_read_scoped_rules(root / ".gitignore", ""))
+        self._dir_rules[""] = root_rules
+
+    def _ensure_dir_loaded(self, rel_dir: str) -> None:
+        if rel_dir in self._dir_rules:
+            return
+        self._dir_rules[rel_dir] = _read_scoped_rules(
+            self.root / rel_dir / ".gitignore", rel_dir
+        )
+
+    def is_entry_ignored(self, rel_posix: str, name: str, is_dir: bool) -> bool:
+        clean = rel_posix.strip("/")
+        if not clean:
+            return False
+        ignored = False
+        for scope_dir in _ancestor_scopes(clean):
+            self._ensure_dir_loaded(scope_dir)
+            rules = self._dir_rules[scope_dir]
+            if not rules:
+                continue
+            rel_in_scope = clean[len(scope_dir) + 1 :] if scope_dir else clean
+            for rule in rules:
+                if rule.dir_only and not is_dir:
+                    continue
+                target = name if rule.basename_only else rel_in_scope
+                if rule.regex.match(target):
+                    ignored = not rule.negated
+        return ignored
+
+    def is_path_ignored_with_ancestors(self, rel_posix: str, is_dir: bool) -> bool:
+        clean = rel_posix.strip("/")
+        if not clean:
+            return False
+        parts = [p for p in clean.split("/") if p]
+        if not parts:
+            return False
+        for i in range(1, len(parts)):
+            anc_rel = "/".join(parts[:i])
+            if self.is_entry_ignored(anc_rel, parts[i - 1], is_dir=True):
+                return True
+        return self.is_entry_ignored(clean, parts[-1], is_dir=is_dir)
+
+
+def _collect_visible_dirs(visible_files: Set[str]) -> FrozenSet[str]:
+    visible_dirs_set: Set[str] = set()
+    for norm in visible_files:
+        parent = norm
+        while "/" in parent:
+            parent = parent.rsplit("/", 1)[0]
+            if parent in visible_dirs_set:
+                break
+            visible_dirs_set.add(parent)
+    return frozenset(visible_dirs_set)
+
+
+def _query_git_visible_paths(
+    root: Path,
+) -> Optional[Tuple[FrozenSet[str], FrozenSet[str]]]:
+    """Query root-anchored Git-visible files and ancestor dirs via git ls-files.
+
+    # Why not call git -C <root> without os.path.lexists(root / '.git'):
+    # Unmarked temp/nested directories would escape upward into an outer Git repo.
+    """
+    if not _has_own_git_marker(root):
+        return None
+    try:
+        proc = subprocess.run(
+            [_GIT_EXECUTABLE, "-C", str(root), "ls-files", "--cached", "--others", "--exclude-standard", "-z"],
+            capture_output=True,
+            timeout=5,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if proc.returncode != 0:
+        return None
+    raw_out = proc.stdout.decode("utf-8", errors="replace") if proc.stdout else ""
+    visible_files_set: Set[str] = set()
+    for entry in raw_out.split("\0"):
+        if not entry:
+            continue
+        norm = entry.replace("\\", "/").lstrip("/")
+        if norm:
+            visible_files_set.add(norm)
+    return frozenset(visible_files_set), _collect_visible_dirs(visible_files_set)
+
+
+@dataclass(frozen=True)
+class _WorkspaceIgnoreContext:
+    root: Path
+    hard_spec: CompiledIgnoreSpec
+    scoped_matcher: _ScopedIgnoreMatcher
+    git_visible_files: Optional[FrozenSet[str]]
+    git_visible_dirs: Optional[FrozenSet[str]]
+    hard_dir_cache: Dict[str, bool] = field(default_factory=dict)
+
+    def is_hard_excluded_rel_path(self, rel_posix: str, is_dir: bool) -> bool:
+        return _is_hard_excluded_rel_path(
+            self.root, rel_posix, is_dir, self.hard_spec, self.hard_dir_cache
+        )
+
+    def is_dir_excluded(self, rel_d: str, name: str, full_d: Path) -> bool:
+        cached_hard = self.hard_dir_cache.get(rel_d)
+        if cached_hard is True:
+            return True
+        if cached_hard is None:
+            if is_ignored(rel_d, name, True, self.hard_spec) or _is_nested_git_boundary(full_d):
+                self.hard_dir_cache[rel_d] = True
+                return True
+            parent_rel = rel_d.rsplit("/", 1)[0] if "/" in rel_d else ""
+            if not parent_rel or self.hard_dir_cache.get(parent_rel) is False:
+                self.hard_dir_cache[rel_d] = False
+        if self.git_visible_dirs is not None and rel_d in self.git_visible_dirs:
+            return False
+        return self.scoped_matcher.is_entry_ignored(rel_d, name, is_dir=True)
+
+    def is_file_excluded(self, rel_file: str, name: str) -> bool:
+        if is_ignored(rel_file, name, False, self.hard_spec):
+            return True
+        if self.git_visible_files is not None:
+            return rel_file not in self.git_visible_files
+        return self.scoped_matcher.is_entry_ignored(rel_file, name, is_dir=False)
+
+
+def _build_workspace_ignore_context(
+    root: Path,
+    allow_git_subprocess: bool = True,
+    preloaded_git_visible: Optional[Tuple[FrozenSet[str], FrozenSet[str]]] = None,
+) -> _WorkspaceIgnoreContext:
+    hard_spec = _compile_hard_ignore_spec(root)
+    scoped_matcher = _ScopedIgnoreMatcher(root)
+    git_visible_files: Optional[FrozenSet[str]] = None
+    git_visible_dirs: Optional[FrozenSet[str]] = None
+    if preloaded_git_visible is not None:
+        git_visible_files, git_visible_dirs = preloaded_git_visible
+    elif allow_git_subprocess:
+        queried = _query_git_visible_paths(root)
+        if queried is not None:
+            git_visible_files, git_visible_dirs = queried
+    return _WorkspaceIgnoreContext(
+        root=root,
+        hard_spec=hard_spec,
+        scoped_matcher=scoped_matcher,
+        git_visible_files=git_visible_files,
+        git_visible_dirs=git_visible_dirs,
+    )
 
 
 def detect_runtimes(root: Path) -> List[str]:
@@ -1581,11 +2041,12 @@ def scan_repository(
     governed_adr_paths: Optional[Set[str]] = None,
     adr_records: Optional[List[ADRRecord]] = None,
     discovered_shards: Optional[List[Path]] = None,
+    ignore_ctx: Optional[_WorkspaceIgnoreContext] = None,
 ) -> Tuple[List[FileRecord], List[QuarantineEntry], List[str], Dict[str, Dict[str, str]]]:
     """
     Scans the repository, building FileRecords and the global workspace_sig_map[rel_path][anchor] = 6-hex.
     """
-    ignore_spec = compile_ignore_spec(load_ignore_patterns(root))
+    ctx = ignore_ctx if ignore_ctx is not None else _build_workspace_ignore_context(root)
     records: List[FileRecord] = []
     quarantine_log: List[QuarantineEntry] = []
     workspace_sig_map: Dict[str, Dict[str, str]] = {}
@@ -1607,10 +2068,16 @@ def scan_repository(
         kept_dirs: List[str] = []
         for d in sorted(dirnames):
             rel_d = f"{rel_dir}/{d}".lstrip("/")
-            if is_ignored(rel_d, d, True, ignore_spec):
-                continue
             full_d = Path(dirpath) / d
+            if ctx.is_dir_excluded(rel_d, d, full_d):
+                continue
             if full_d.is_symlink():
+                if (
+                    ctx.git_visible_files is not None
+                    and rel_d not in ctx.git_visible_files
+                    and (ctx.git_visible_dirs is None or rel_d not in ctx.git_visible_dirs)
+                ):
+                    continue
                 quarantine_log.append(QuarantineEntry(rel_path=f"{rel_d}/", reason="[UNPARSEABLE: SkippedSymlinkDir]"))
                 continue
             kept_dirs.append(d)
@@ -1623,7 +2090,7 @@ def scan_repository(
                 if fpath.is_file() and not fpath.is_symlink():
                     discovered_shards.append(fpath)
                 continue
-            if is_ignored(rel_file, fname, False, ignore_spec):
+            if ctx.is_file_excluded(rel_file, fname):
                 continue
             fpath = Path(dirpath) / fname
             if fpath.is_symlink():
@@ -1681,20 +2148,37 @@ def scan_repository(
                 records.append(rec)
                 continue
 
-            # Branch 2: Source & Text Pipeline
-            if byte_size > max_size_bytes:
-                quarantine_log.append(
-                    QuarantineEntry(
-                        rel_path=rel_file,
-                        reason=f"[UNPARSEABLE: OversizeText ({byte_size // 1024:,} KiB > {max_size_bytes // 1024:,} KiB)]",
+            if byte_size > max_size_bytes * 2:
+                try:
+                    with fpath.open("rb") as f_sniff:
+                        head_bytes = f_sniff.read(BINARY_SNIFF_BYTES)
+                except OSError as exc:
+                    quarantine_log.append(QuarantineEntry(rel_path=rel_file, reason=f"[UNPARSEABLE: ReadError ({exc.__class__.__name__})]"))
+                    continue
+                if b"\x00" in head_bytes:
+                    quarantine_log.append(QuarantineEntry(rel_path=rel_file, reason=f"[UNPARSEABLE: BinaryNullByte ({byte_size:,} B)]"))
+                else:
+                    quarantine_log.append(
+                        QuarantineEntry(
+                            rel_path=rel_file,
+                            reason=f"[UNPARSEABLE: OversizeText ({byte_size // 1024:,} KiB > {max_size_bytes // 1024:,} KiB)]",
+                        )
                     )
-                )
                 continue
 
             try:
                 raw_bytes = fpath.read_bytes()
                 if b"\x00" in raw_bytes[:BINARY_SNIFF_BYTES]:
                     quarantine_log.append(QuarantineEntry(rel_path=rel_file, reason=f"[UNPARSEABLE: BinaryNullByte ({byte_size:,} B)]"))
+                    continue
+                utf8_norm_len = len(raw_bytes) - raw_bytes.count(b"\r\n")
+                if utf8_norm_len > max_size_bytes:
+                    quarantine_log.append(
+                        QuarantineEntry(
+                            rel_path=rel_file,
+                            reason=f"[UNPARSEABLE: OversizeText ({utf8_norm_len // 1024:,} KiB > {max_size_bytes // 1024:,} KiB)]",
+                        )
+                    )
                     continue
                 text = raw_bytes.decode("utf-8", errors="strict")
                 if "\r" in text:
@@ -1717,8 +2201,6 @@ def scan_repository(
                 continue
 
             c_hash = _compute_content_hash_8hex_from_bytes(raw_bytes)
-            # Derive normalized byte length directly from raw_bytes to avoid re-encoding up to 1 MiB of text.
-            utf8_norm_len = byte_size - raw_bytes.count(b"\r\n")
             tokens_est = _estimate_tokens_from_bytes(utf8_norm_len)
             is_atomic = bool(ATOMIC_MONOLITH_PATTERN.search(text))
 
@@ -1784,7 +2266,7 @@ def scan_repository(
                     rel_path=rel_file,
                     parent_dir=rel_dir,
                     subsystem=subsystem,
-                    byte_size=byte_size,
+                    byte_size=utf8_norm_len,
                     line_count=len(lines),
                     effective_loc=eff_loc,
                     tokens_est=tokens_est,
@@ -1866,8 +2348,17 @@ def _find_shards_and_sidecars(
     root: Path,
     include_sidecars: bool = True,
     ignore_spec: Optional[CompiledIgnoreSpec] = None,
+    ignore_ctx: Optional[_WorkspaceIgnoreContext] = None,
 ) -> Tuple[List[Path], List[Path]]:
-    spec = ignore_spec if ignore_spec is not None else compile_ignore_spec(load_ignore_patterns(root))
+    ctx = (
+        None
+        if ignore_spec is not None
+        else (
+            ignore_ctx
+            if ignore_ctx is not None
+            else _build_workspace_ignore_context(root, allow_git_subprocess=False)
+        )
+    )
     shards: List[Path] = []
     sidecars: List[Path] = []
     for dirpath, dirnames, filenames in os.walk(root, topdown=True, followlinks=False):
@@ -1877,9 +2368,13 @@ def _find_shards_and_sidecars(
         kept_dirs: List[str] = []
         for d in sorted(dirnames):
             rel_d = f"{rel_dir}/{d}".lstrip("/")
-            if is_ignored(rel_d, d, True, spec):
+            full_d = Path(dirpath) / d
+            if ignore_spec is not None:
+                if d.lower() == ".git" or _is_nested_git_boundary(full_d) or is_ignored(rel_d, d, True, ignore_spec):
+                    continue
+            elif ctx is not None and ctx.is_dir_excluded(rel_d, d, full_d):
                 continue
-            if (Path(dirpath) / d).is_symlink():
+            if full_d.is_symlink():
                 continue
             kept_dirs.append(d)
         dirnames[:] = kept_dirs
@@ -2827,56 +3322,81 @@ def build_documents(
 
 # --- ADR-015 & ADR-016 HC-02 / HC-06 Triage Dispatcher (--triage) & Atomic Ack (--ack) ---
 
+def _query_git_porcelain_status(
+    root: Path,
+) -> Optional[Tuple[Dict[str, str], Set[str]]]:
+    if not _has_own_git_marker(root):
+        return None
+    try:
+        proc = subprocess.run(
+            [_GIT_EXECUTABLE, "-C", str(root), "status", "--porcelain=v1", "-z", "--untracked-files=all"],
+            capture_output=True,
+            timeout=5,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if proc.returncode != 0:
+        return None
+    raw_out = proc.stdout.decode("utf-8", errors="replace") if proc.stdout else ""
+    porcelain_xy: Dict[str, str] = {}
+    untracked_paths: Set[str] = set()
+    tokens = raw_out.split("\0")
+    tok_idx = 0
+    while tok_idx < len(tokens):
+        entry = tokens[tok_idx]
+        tok_idx += 1
+        if len(entry) < 4:
+            continue
+        xy = entry[:2]
+        path_str = entry[3:].replace("\\", "/").lstrip("/")
+        if "R" in xy or "C" in xy:
+            tok_idx += 1
+        if path_str:
+            porcelain_xy[path_str] = xy
+            if xy == "??":
+                untracked_paths.add(path_str)
+    return porcelain_xy, untracked_paths
+
+
+def _collect_untracked_indexed_paths(
+    records: Sequence[FileRecord],
+    adr_records: Sequence[ADRRecord],
+    untracked_git_paths: Set[str],
+) -> List[str]:
+    if not untracked_git_paths:
+        return []
+    indexed_paths = {r.rel_path for r in records} | {a.rel_posix for a in adr_records}
+    return sorted(indexed_paths & untracked_git_paths)
+
+
+def _format_untracked_indexed_advisory(paths: Sequence[str]) -> str:
+    preview = ", ".join(paths[:5]) + (f" (+{len(paths) - 5} more)" if len(paths) > 5 else "")
+    return (
+        f"[ADVISORY: UNTRACKED_INDEXED_FILES] {len(paths)} unignored untracked Git file(s) "
+        f"indexed into TOKENME manifests ({preview}). Stage via `git add` before committing "
+        f"or exclude scratch files, then verify with `python tokenme-sync.py --check --staged`."
+    )
+
+
 def _resolve_batched_git_diff_metrics(
-    root: Path, stale_targets: List[Tuple[str, str, int]]
+    root: Path,
+    stale_targets: List[Tuple[str, str, int]],
+    preloaded_porcelain: Optional[Tuple[Dict[str, str], Set[str]]] = None,
 ) -> Dict[str, Tuple[Optional[int], Optional[int], Optional[float], Optional[str]]]:
     results: Dict[str, Tuple[Optional[int], Optional[int], Optional[float], Optional[str]]] = {}
-    if not stale_targets:
+    if not stale_targets or not _has_own_git_marker(root):
         return results
     try:
-        st_proc = subprocess.run(
-            ["git", "status", "--porcelain", "-z", "-uall"],
-            cwd=str(root),
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=5,
+        porcelain_state = (
+            preloaded_porcelain
+            if preloaded_porcelain is not None
+            else _query_git_porcelain_status(root)
         )
-        if st_proc.returncode != 0:
+        if porcelain_state is None:
             return results
-
-        prefix = ""
-        if not (root / ".git").exists():
-            pref_proc = subprocess.run(
-                ["git", "rev-parse", "--show-prefix"],
-                cwd=str(root),
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                timeout=5,
-            )
-            if pref_proc.returncode == 0:
-                prefix = pref_proc.stdout.strip().replace("\\", "/")
-
-        dirty_paths: Set[str] = set()
-        tokens = st_proc.stdout.split("\0")
-        tok_idx = 0
-        while tok_idx < len(tokens):
-            entry = tokens[tok_idx]
-            tok_idx += 1
-            if len(entry) < 4:
-                continue
-            xy = entry[:2]
-            if "R" in xy or "C" in xy:
-                tok_idx += 1
-            path_str = entry[3:].replace("\\", "/")
-            if prefix:
-                if not path_str.startswith(prefix):
-                    continue
-                path_str = path_str[len(prefix) :]
-            dirty_paths.add(path_str)
+        porcelain_xy, _ = porcelain_state
+        dirty_paths: Set[str] = set(porcelain_xy.keys())
 
         shard_commit_cache: Dict[str, str] = {}
         batches: Dict[str, List[Tuple[str, int, str]]] = {}
@@ -2888,8 +3408,7 @@ def _resolve_batched_git_diff_metrics(
             else:
                 if shard_rel_posix not in shard_commit_cache:
                     log_proc = subprocess.run(
-                        ["git", "log", "-n", "1", "--format=%H", "--", shard_rel_posix],
-                        cwd=str(root),
+                        [_GIT_EXECUTABLE, "-C", str(root), "log", "-n", "1", "--format=%H", "--", shard_rel_posix],
                         capture_output=True,
                         text=True,
                         encoding="utf-8",
@@ -2913,9 +3432,8 @@ def _resolve_batched_git_diff_metrics(
                 chunk = entries[start : start + chunk_size]
                 chunk_paths = [item[0] for item in chunk]
                 num_proc = subprocess.run(
-                    ["git", "diff", "--no-renames", "--relative", "--numstat", "-z", diff_base, "--"]
+                    [_GIT_EXECUTABLE, "-C", str(root), "diff", "--no-renames", "--relative", "--numstat", "-z", diff_base, "--"]
                     + chunk_paths,
-                    cwd=str(root),
                     capture_output=True,
                     text=True,
                     encoding="utf-8",
@@ -2971,8 +3489,9 @@ def run_triage_dispatcher(
     ADR-015 & ADR-016: Scans all shards and disk files in memory, emitting the deterministic
     maintenance queue without requiring the LLM agent to read clean manifests.
     """
+    ignore_ctx = _build_workspace_ignore_context(root)
     adr_records = discover_adr_records(
-        root, leaf_len=leaf_len, custom_dir=custom_adr_dir, include_sigs=False
+        root, leaf_len=leaf_len, custom_dir=custom_adr_dir, include_sigs=False, ignore_ctx=ignore_ctx
     )
     discovered_shards: List[Path] = []
     records, _, _, _ = scan_repository(
@@ -2982,7 +3501,9 @@ def run_triage_dispatcher(
         dry_run=True,
         adr_records=adr_records,
         discovered_shards=discovered_shards,
+        ignore_ctx=ignore_ctx,
     )
+    porcelain_state = _query_git_porcelain_status(root)
     shard_states, all_rows = harvest_existing_shards(root, shard_paths=discovered_shards)
     disk_map: Dict[str, FileRecord] = {r.rel_path: r for r in records}
     blocking_items: List[TriageItem] = []
@@ -3128,7 +3649,9 @@ def run_triage_dispatcher(
 
     if stale_rows:
         git_metrics_map = _resolve_batched_git_diff_metrics(
-            root, [(rp, hr.shard_rel_posix, rc.line_count) for rp, hr, rc, _ in stale_rows]
+            root,
+            [(rp, hr.shard_rel_posix, rc.line_count) for rp, hr, rc, _ in stale_rows],
+            preloaded_porcelain=porcelain_state,
         )
         for rel_path, h_row, rec, prior_drift in stale_rows:
             added, deleted, ratio, git_cmd = git_metrics_map.get(rel_path, (None, None, None, None))
@@ -3198,6 +3721,20 @@ def run_triage_dispatcher(
                 )
             )
 
+    if porcelain_state is not None:
+        indexed_untracked = _collect_untracked_indexed_paths(records, adr_records, porcelain_state[1])
+        if indexed_untracked:
+            advisory_items.append(
+                TriageItem(
+                    item_type="UNTRACKED_INDEXED_FILES (ADVISORY)",
+                    target_shard="TOKENME.txt",
+                    line_anchor="GIT_WORKTREE",
+                    tracked_file=", ".join(indexed_untracked[:5]),
+                    current_text=_format_untracked_indexed_advisory(indexed_untracked),
+                    recommended_action="Stage intended files with `git add` prior to commit (or exclude local scratch files), then run `python tokenme-sync.py --check --staged`.",
+                )
+            )
+
     all_items = blocking_items + advisory_items
     if not blocking_items and not advisory_items:
         print("=== TOKENME MAINTENANCE QUEUE (STATE: CLEAN | ITEMS: 0) ===")
@@ -3264,7 +3801,10 @@ def run_atomic_ack(
             )
             return 2
 
-    adr_records = discover_adr_records(root, leaf_len=leaf_len, custom_dir=custom_adr_dir)
+    ignore_ctx = _build_workspace_ignore_context(root)
+    adr_records = discover_adr_records(
+        root, leaf_len=leaf_len, custom_dir=custom_adr_dir, ignore_ctx=ignore_ctx
+    )
     discovered_shards: List[Path] = []
     records, quarantine_log, runtimes, workspace_sig_map = scan_repository(
         root,
@@ -3273,6 +3813,7 @@ def run_atomic_ack(
         dry_run=True,
         adr_records=adr_records,
         discovered_shards=discovered_shards,
+        ignore_ctx=ignore_ctx,
     )
     shard_states, all_rows = harvest_existing_shards(root, shard_paths=discovered_shards)
     rec_map = {r.rel_path: r for r in records}
@@ -3575,9 +4116,10 @@ def run_interactive_budget_override(
             )
             return 2
 
+    ignore_ctx = _build_workspace_ignore_context(root)
     try:
         adr_records = discover_adr_records(
-            root, leaf_len=leaf_len, custom_dir=custom_adr_dir, include_sigs=True
+            root, leaf_len=leaf_len, custom_dir=custom_adr_dir, include_sigs=True, ignore_ctx=ignore_ctx
         )
     except Exception as exc:
         print(f"[OVERRIDE REJECTED] Exit 2: ADR discovery failed: {exc}", file=sys.stderr)
@@ -3591,6 +4133,7 @@ def run_interactive_budget_override(
         dry_run=True,
         adr_records=adr_records,
         discovered_shards=discovered_shards,
+        ignore_ctx=ignore_ctx,
     )
     shard_states, all_rows = harvest_existing_shards(root, shard_paths=discovered_shards)
     merge_harvested_rows_and_hydrate_symbols(records, all_rows, workspace_sig_map, None)
@@ -3640,26 +4183,30 @@ def run_interactive_budget_override(
 
 # --- ADR-008, ADR-014 & ADR-016 HC-06 Integrity Verification (--check) ---
 
-def run_integrity_check(
-    root: Path, leaf_len: int, root_len: int, custom_adr_dir: Optional[str] = None
-) -> Tuple[int, List[str]]:
-    """
-    Verify Merkle STATE_ROOTs, ADR/sidecar hashes, [#ovrd] locks, and structural gates in read-only mode.
-
-    Returns (exit_code, errors):
-      0 = Clean (unexempted BUDGET_OVERAGE advisories emit to stderr without blocking)
-      2 = Merkle drift, child shard STATE_ROOT drift, ADR-014 AGENTS.md comment violation,
-          unfilled [BOOTSTRAP_REQUIRED], [STALE_EDGE], [SIG_DRIFT:], or invalid/forged [#ovrd:xxxxxx]
-    """
+def _run_integrity_check_with_state(
+    root: Path,
+    leaf_len: int,
+    root_len: int,
+    custom_adr_dir: Optional[str] = None,
+    ignore_ctx: Optional[_WorkspaceIgnoreContext] = None,
+) -> Tuple[
+    int,
+    List[str],
+    List[Path],
+    List[Path],
+    Dict[str, HarvestedRow],
+    List[ADRRecord],
+    Dict[str, str],
+]:
     errors: List[str] = []
     root_tokenme = root / "TOKENME.txt"
     if not root_tokenme.is_file():
-        return 2, ["Missing root `TOKENME.txt`."]
+        return 2, ["Missing root `TOKENME.txt`."], [], [], {}, [], {}
 
     try:
         root_text = root_tokenme.read_text(encoding="utf-8").replace("\r\n", "\n").strip()
     except OSError as exc:
-        return 1, [f"Failed to read `TOKENME.txt`: {exc}"]
+        return 1, [f"Failed to read `TOKENME.txt`: {exc}"], [], [], {}, [], {}
 
     # ADR-014 Single-State Instruction Isolation Check on AGENTS.md
     agents_file = root / "AGENTS.md"
@@ -3690,28 +4237,68 @@ def run_integrity_check(
         if recorded_root != expected_root:
             errors.append(f"Root STATE_ROOT mismatch: recorded `{recorded_root}` != computed `{expected_root}`.")
 
+    ctx = (
+        ignore_ctx
+        if ignore_ctx is not None
+        else _build_workspace_ignore_context(root, allow_git_subprocess=False)
+    )
+    adr_discover_err: Optional[str] = None
     try:
         adr_records = discover_adr_records(
-            root, leaf_len=leaf_len, custom_dir=custom_adr_dir, include_sigs=False
+            root, leaf_len=leaf_len, custom_dir=custom_adr_dir, include_sigs=False, ignore_ctx=ctx
         )
     except Exception as exc:
-        errors.append(str(exc))
+        adr_discover_err = str(exc)
         adr_records = []
-
-    m_count = re.search(r"^#\s*ADR_COUNT:\s*(\d+)", root_text, re.MULTILINE)
-    if m_count and int(m_count.group(1)) != len(adr_records):
-        errors.append(f"ADR_COUNT mismatch: `TOKENME.txt` records {m_count.group(1)}, disk has {len(adr_records)}.")
 
     root_lines = root_text.splitlines()
     root_scan = _scan_shard_lines(
         "TOKENME.txt", root_lines, collect_root_tables=True, collect_check_gates=True
     )
 
+    m_count = re.search(r"^#\s*ADR_COUNT:\s*(\d+)", root_text, re.MULTILINE)
+    adr_count_mismatch = bool(m_count and int(m_count.group(1)) != len(adr_records))
+    adr_entry_mismatch = any(
+        (f"`{adr.leaf_hash}`", f"`{adr.rel_posix}` `[L1-L{adr.line_count}]`") not in root_scan.adr_entries
+        for adr in adr_records
+    )
+    if (
+        ignore_ctx is None
+        and (adr_discover_err is not None or adr_count_mismatch or adr_entry_mismatch)
+        and _has_own_git_marker(root)
+    ):
+        queried = _query_git_visible_paths(root)
+        if queried is not None:
+            git_ctx = _WorkspaceIgnoreContext(
+                root=root,
+                hard_spec=ctx.hard_spec,
+                scoped_matcher=ctx.scoped_matcher,
+                git_visible_files=queried[0],
+                git_visible_dirs=queried[1],
+                hard_dir_cache=ctx.hard_dir_cache,
+            )
+            try:
+                adr_records = discover_adr_records(
+                    root, leaf_len=leaf_len, custom_dir=custom_adr_dir, include_sigs=False, ignore_ctx=git_ctx
+                )
+                adr_discover_err = None
+                ctx = git_ctx
+            except Exception as exc:
+                adr_discover_err = str(exc)
+                adr_records = []
+
+    if adr_discover_err is not None:
+        errors.append(adr_discover_err)
+
+    if m_count and int(m_count.group(1)) != len(adr_records):
+        errors.append(f"ADR_COUNT mismatch: `TOKENME.txt` records {m_count.group(1)}, disk has {len(adr_records)}.")
+
     for adr in adr_records:
         if (f"`{adr.leaf_hash}`", f"`{adr.rel_posix}` `[L1-L{adr.line_count}]`") not in root_scan.adr_entries:
             errors.append(f"ADR leaf drift or unindexed ADR: `{adr.rel_posix}` (`{adr.leaf_hash}`).")
 
-    shard_paths, sidecar_paths = _find_shards_and_sidecars(root, include_sidecars=True)
+    shard_paths, sidecar_paths = _find_shards_and_sidecars(root, include_sidecars=True, ignore_ctx=ctx)
+    all_rows: Dict[str, HarvestedRow] = {}
     unpopulated_non_py: List[str] = []
     budget_advisories: List[str] = []
     has_child_shards = bool(root_scan.shard_roots)
@@ -3750,6 +4337,7 @@ def run_integrity_check(
             )
 
         for h_row in scan.file_rows:
+            all_rows[h_row.rel_path] = h_row
             if h_row.ast_signature == "[AGENT_POPULATE_SYMBOLS]":
                 unpopulated_non_py.append(h_row.rel_path)
             if any(tok in h_row.role_summary for tok in UNFILLED_ROLE_PLACEHOLDERS):
@@ -3783,6 +4371,7 @@ def run_integrity_check(
     for adv in dict.fromkeys(budget_advisories):
         print(adv, file=sys.stderr)
 
+    l4_source_hashes: Dict[str, str] = {}
     # Verify L4 sidecar source hashes if any .l3.txt files exist
     for sp in sidecar_paths:
         try:
@@ -3790,17 +4379,300 @@ def run_integrity_check(
             m_src = _RE_L4_SRC_FILE.search(stxt)
             m_hsh = _RE_L4_SRC_HASH.search(stxt)
             if m_src and m_hsh:
-                raw_src_path = root / m_src.group(1).strip()
+                src_raw = m_src.group(1).strip()
+                src_rel = src_raw.replace("\\", "/").lstrip("/")
+                expected_h = m_hsh.group(1).strip()
+                raw_src_path = root / src_raw
                 if raw_src_path.is_file():
-                    live_h = stream_sha256_hex(raw_src_path, length=len(m_hsh.group(1).strip()))
-                    if live_h != m_hsh.group(1).strip():
+                    live_h = stream_sha256_hex(raw_src_path, length=len(expected_h))
+                    l4_source_hashes[src_rel] = live_h
+                    if live_h != expected_h:
                         errors.append(f"L4 sidecar `{sp.relative_to(root).as_posix()}` L4_SOURCE_HASH drift.")
                 else:
-                    errors.append(f"L4 sidecar `{sp.relative_to(root).as_posix()}` points to missing source `{m_src.group(1).strip()}`.")
+                    errors.append(f"L4 sidecar `{sp.relative_to(root).as_posix()}` points to missing source `{src_raw}`.")
         except OSError:
             pass
 
-    return (0 if not errors else 2), errors
+    return (
+        (0 if not errors else 2),
+        errors,
+        shard_paths,
+        sidecar_paths,
+        all_rows,
+        adr_records,
+        l4_source_hashes,
+    )
+
+
+def run_integrity_check(
+    root: Path, leaf_len: int, root_len: int, custom_adr_dir: Optional[str] = None
+) -> Tuple[int, List[str]]:
+    """
+    Verify Merkle STATE_ROOTs, ADR/sidecar hashes, [#ovrd] locks, and structural gates in read-only mode.
+
+    Returns (exit_code, errors):
+      0 = Clean (unexempted BUDGET_OVERAGE advisories emit to stderr without blocking)
+      2 = Merkle drift, child shard STATE_ROOT drift, ADR-014 AGENTS.md comment violation,
+          unfilled [BOOTSTRAP_REQUIRED], [STALE_EDGE], [SIG_DRIFT:], or invalid/forged [#ovrd:xxxxxx]
+
+    # Why not spawn git ls-files unconditionally in plain --check:
+    # Subprocess overhead breaks the < 2.0 ms filesystem-only verification guarantee.
+    """
+    code, errors, _, _, _, _, _ = _run_integrity_check_with_state(
+        root, leaf_len=leaf_len, root_len=root_len, custom_adr_dir=custom_adr_dir
+    )
+    return code, errors
+
+
+def _is_eligible_governed_disk_artifact(
+    disk_p: Path,
+    rel_posix: str,
+    max_size_bytes: int,
+    st: Optional[os.stat_result] = None,
+) -> bool:
+    if st is None:
+        try:
+            st = os.lstat(disk_p)
+        except OSError:
+            return False
+    if not stat.S_ISREG(st.st_mode) or st.st_size == 0:
+        return False
+    size = st.st_size
+    ext = disk_p.suffix.lower()
+    if ext in OPAQUE_EXTENSIONS:
+        if ext == ".pdf":
+            try:
+                with disk_p.open("rb"):
+                    return True
+            except OSError:
+                return False
+        if ext == ".svg":
+            if size >= MIN_SVG_ICON_BYTES:
+                return True
+            try:
+                raw_svg = disk_p.read_bytes().decode("utf-8", errors="ignore")
+            except OSError:
+                return False
+            return "<text" in raw_svg or "id=" in raw_svg
+        if ext in RASTER_CAD_EXTENSIONS:
+            if size < MIN_RASTER_BYTES:
+                return False
+            prefix_limit = (
+                65538
+                if ext in (".jpg", ".jpeg")
+                else (24 if ext == ".png" else (10 if ext == ".gif" else 0))
+            )
+            try:
+                with disk_p.open("rb") as f:
+                    hdr = f.read(prefix_limit) if prefix_limit else b""
+            except OSError:
+                return False
+            if prefix_limit:
+                dims, _ = _parse_raster_dimensions_and_meta(hdr, ext, size)
+                if dims is not None and dims[0] < MIN_RASTER_DIM_PX and dims[1] < MIN_RASTER_DIM_PX:
+                    return False
+            return True
+        return False
+    if size > max_size_bytes * 2:
+        return False
+    try:
+        with disk_p.open("rb") as f:
+            head = f.read(BINARY_SNIFF_BYTES)
+            if not head or b"\x00" in head:
+                return False
+            rest = f.read() if len(head) == BINARY_SNIFF_BYTES else b""
+    except OSError:
+        return False
+    raw_bytes = head + rest if rest else head
+    if (len(raw_bytes) - raw_bytes.count(b"\r\n")) > max_size_bytes:
+        return False
+    try:
+        text = raw_bytes.decode("utf-8", errors="strict")
+    except UnicodeDecodeError:
+        return False
+    extractor = SYMBOL_EXTRACTORS.get(ext)
+    if extractor is not None:
+        if "\r" in text:
+            text = text.replace("\r\n", "\n").replace("\r", "\n")
+        try:
+            if extractor is extract_python_native_symbols:
+                ast.parse(text)
+            else:
+                extractor(rel_posix, text)
+        except SyntaxError:
+            return False
+    return True
+
+
+def run_staged_index_check(
+    root: Path,
+    max_size_bytes: int,
+    leaf_len: int = DEFAULT_LEAF_HASH_LEN,
+    root_len: int = DEFAULT_ROOT_HASH_LEN,
+    custom_adr_dir: Optional[str] = None,
+) -> Tuple[int, List[str]]:
+    """Enforce bi-directional Git index parity and worktree content alignment for --check --staged."""
+    if not _has_own_git_marker(root):
+        return 1, ["'--check --staged' requires a Git repository root (<root>/.git not found)."]
+    try:
+        stage_proc = subprocess.run(
+            [_GIT_EXECUTABLE, "-C", str(root), "ls-files", "--stage", "-z"],
+            capture_output=True,
+            timeout=5,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return 1, ["'--check --staged' failed to query Git index (ensure 'git' is installed and repository is valid)."]
+    if stage_proc.returncode != 0:
+        return 1, ["'--check --staged' failed to query Git index (ensure 'git' is installed and repository is valid)."]
+    porcelain_state = _query_git_porcelain_status(root)
+    if porcelain_state is None:
+        return 1, ["'--check --staged' failed to query Git index (ensure 'git' is installed and repository is valid)."]
+    porcelain_xy, untracked_paths = porcelain_state
+
+    staged_entries: List[Tuple[str, str, str]] = []
+    visible_files_set: Set[str] = {u for u in untracked_paths if not u.endswith("/")}
+    stage_out = stage_proc.stdout.decode("utf-8", errors="replace") if stage_proc.stdout else ""
+    for raw_entry in stage_out.split("\0"):
+        if not raw_entry or "\t" not in raw_entry:
+            continue
+        meta, raw_path = raw_entry.split("\t", 1)
+        meta_parts = meta.split()
+        if len(meta_parts) < 3:
+            continue
+        mode, stage = meta_parts[0], meta_parts[2]
+        p = raw_path.replace("\\", "/").lstrip("/")
+        if not p:
+            continue
+        visible_files_set.add(p)
+        staged_entries.append((mode, stage, p))
+
+    ignore_ctx = _build_workspace_ignore_context(
+        root,
+        allow_git_subprocess=False,
+        preloaded_git_visible=(frozenset(visible_files_set), _collect_visible_dirs(visible_files_set)),
+    )
+    code, err_list, shard_paths, sidecar_paths, all_rows, adr_records, l4_source_hashes = (
+        _run_integrity_check_with_state(
+            root,
+            leaf_len=leaf_len,
+            root_len=root_len,
+            custom_adr_dir=custom_adr_dir,
+            ignore_ctx=ignore_ctx,
+        )
+    )
+    if code != 0:
+        return code, err_list
+
+    m_files: Set[str] = set(all_rows.keys())
+    m_adrs: Set[str] = {a.rel_posix for a in adr_records}
+    m_manifests: Set[str] = {p.relative_to(root).as_posix() for p in shard_paths}
+    m_sidecars: Set[str] = {p.relative_to(root).as_posix() for p in sidecar_paths}
+    m_agents: Set[str] = set()
+    root_agents = root / "AGENTS.md"
+    if root_agents.is_file() and not root_agents.is_symlink():
+        m_agents.add("AGENTS.md")
+    for sp in shard_paths:
+        if sp.parent != root:
+            child_agents = sp.parent / "AGENTS.md"
+            if child_agents.is_file() and not child_agents.is_symlink():
+                m_agents.add(child_agents.relative_to(root).as_posix())
+    m_cfg: Set[str] = set()
+    cfg_path = root / ".tokenme" / "config.json"
+    if cfg_path.is_file() and not cfg_path.is_symlink():
+        m_cfg.add(".tokenme/config.json")
+    m_gov: Set[str] = m_files | m_adrs | m_manifests | m_sidecars | m_agents | m_cfg
+
+    staged_errors: List[str] = []
+    for rel_path, h_row in sorted(all_rows.items()):
+        disk_p = root / rel_path
+        try:
+            st = os.lstat(disk_p)
+        except OSError:
+            st = None
+        if st is None or not stat.S_ISREG(st.st_mode):
+            staged_errors.append(
+                f"WORKTREE_INDEX_MISMATCH: `{rel_path}` is indexed in `{h_row.shard_rel_posix}` but missing on disk; run `python tokenme-sync.py --sync` and stage updated manifests."
+            )
+            continue
+        try:
+            if "[OPAQUE_L3]" in h_row.raw_row or "[L4_DEMOTED]" in h_row.raw_row:
+                cached_l4 = l4_source_hashes.get(rel_path)
+                if cached_l4 is not None and len(cached_l4) >= len(h_row.content_hash):
+                    live_hash = cached_l4[: len(h_row.content_hash)]
+                else:
+                    live_hash = stream_sha256_hex(disk_p, length=len(h_row.content_hash))
+            else:
+                live_hash = _compute_content_hash_8hex_from_bytes(disk_p.read_bytes())[: len(h_row.content_hash)]
+        except OSError:
+            staged_errors.append(
+                f"WORKTREE_INDEX_MISMATCH: `{rel_path}` could not be read on disk to verify `{h_row.shard_rel_posix}` manifest hash."
+            )
+            continue
+        if live_hash.lower() != h_row.content_hash.lower():
+            staged_errors.append(
+                f"WORKTREE_INDEX_MISMATCH: `{rel_path}` disk content hash (`{live_hash}`) diverges from `{h_row.shard_rel_posix}` manifest hash (`{h_row.content_hash}`); run `python tokenme-sync.py --sync` and stage updated manifests."
+            )
+
+    i_gov: Set[str] = set()
+    unmerged_paths: Set[str] = set()
+    seen_staged: Set[str] = set()
+    for mode, stage, p in staged_entries:
+        if mode not in ("100644", "100755"):
+            continue
+        if stage != "0":
+            unmerged_paths.add(p)
+        if p in seen_staged:
+            continue
+        seen_staged.add(p)
+        if p == "AGENTS.md" or p == ".tokenme/config.json":
+            i_gov.add(p)
+            continue
+        fname = p.rsplit("/", 1)[-1]
+        if (fname.startswith("TOKENME") and p.endswith(".txt")) or p.endswith(".l3.txt"):
+            parent_rel = p.rsplit("/", 1)[0] if "/" in p else ""
+            if not parent_rel or (
+                not ignore_ctx.is_hard_excluded_rel_path(parent_rel, True)
+                and not ignore_ctx.scoped_matcher.is_path_ignored_with_ancestors(parent_rel, is_dir=True)
+            ):
+                i_gov.add(p)
+            continue
+        if ignore_ctx.is_hard_excluded_rel_path(p, False):
+            continue
+        if p in m_gov:
+            i_gov.add(p)
+        else:
+            disk_p = root / p
+            try:
+                st = os.lstat(disk_p)
+            except (OSError, ValueError):
+                i_gov.add(p)
+            else:
+                if _is_eligible_governed_disk_artifact(disk_p, p, max_size_bytes, st=st):
+                    i_gov.add(p)
+
+    unmerged_xy = {"DD", "AU", "UD", "UA", "DU", "AA", "UU"}
+    for p in sorted(m_gov - i_gov):
+        staged_errors.append(
+            f"UNSTAGED_INDEXED_FILE: `{p}` is indexed in TOKENME manifests but is not staged in the Git index."
+        )
+    for p in sorted(i_gov - m_gov):
+        staged_errors.append(
+            f"UNINDEXED_STAGED_FILE: `{p}` is staged in the Git index but missing from TOKENME manifests."
+        )
+    for p in sorted(m_gov & i_gov):
+        if p in unmerged_paths:
+            staged_errors.append(
+                f"WORKTREE_INDEX_MISMATCH: `{p}` has unmerged conflict stages in the Git index."
+            )
+            continue
+        xy = porcelain_xy.get(p, "  ")
+        if (len(xy) >= 2 and xy[1] != " ") or xy in unmerged_xy:
+            staged_errors.append(
+                f"WORKTREE_INDEX_MISMATCH: `{p}` has unstaged working-tree changes (`{xy}`) diverging from the staged Git index."
+            )
+
+    return (0, []) if not staged_errors else (2, staged_errors)
 
 
 def atomic_commit_outputs(
@@ -3869,6 +4741,11 @@ def main() -> int:
     parser.add_argument("--force-init", action="store_true", help="Alias for --init --force (ADR-011).")
     parser.add_argument("--sync", "--fix", dest="sync", action="store_true", help="Synchronize coordinates, hashes, and STATE_ROOT.")
     parser.add_argument("--check", action="store_true", help="Fast read-only Merkle & validation check (exits 2 on drift/unfilled).")
+    parser.add_argument(
+        "--staged",
+        action="store_true",
+        help="With --check, enforce bi-directional Git index parity and zero unstaged drift on governed files.",
+    )
     parser.add_argument("--triage", action="store_true", help="Emit deterministic maintenance work queue (ADR-015).")
     parser.add_argument("--ack", nargs="+", metavar="FILE", help="Atomically acknowledge internal edits without prose changes (ADR-015).")
     parser.add_argument("--compact", action="store_true", help="Coalesce contracted shards below 35%% hysteresis floor (ADR-013).")
@@ -3886,6 +4763,21 @@ def main() -> int:
         args.init = True
         args.force = True
 
+    if args.staged and (
+        not args.check
+        or args.triage
+        or args.init
+        or args.sync
+        or bool(args.ack)
+        or args.compact
+        or args.override_budget is not None
+    ):
+        print(
+            "[ERROR] '--staged' is valid only with '--check' (run 'python tokenme-sync.py --check --staged').",
+            file=sys.stderr,
+        )
+        return 1
+
     root_path = Path(args.root).resolve()
     if not root_path.is_dir():
         print(f"[ERROR] Target directory does not exist: {root_path}", file=sys.stderr)
@@ -3901,7 +4793,7 @@ def main() -> int:
             strict_bytes=args.strict_bytes,
             custom_adr_dir=args.adr_dir,
         )
-        if args.check and any(it.item_type != "BUDGET_OVERAGE (ADVISORY)" for it in items):
+        if args.check and any(not it.item_type.endswith("(ADVISORY)") for it in items):
             return 2
         return code
 
@@ -3926,12 +4818,28 @@ def main() -> int:
         )
 
     if args.check:
-        code, err_list = run_integrity_check(
-            root_path, leaf_len=args.leaf_len, root_len=args.root_len, custom_adr_dir=args.adr_dir
-        )
+        if args.staged:
+            code, err_list = run_staged_index_check(
+                root_path,
+                max_size_bytes=max_size_bytes,
+                leaf_len=args.leaf_len,
+                root_len=args.root_len,
+                custom_adr_dir=args.adr_dir,
+            )
+            ok_msg = (
+                f"[OK] TOKENME v{SPEC_VERSION} Merkle STATE_ROOT, epistemic gates, and staged Git index parity verified CLEAN."
+            )
+        else:
+            code, err_list = run_integrity_check(
+                root_path, leaf_len=args.leaf_len, root_len=args.root_len, custom_adr_dir=args.adr_dir
+            )
+            ok_msg = f"[OK] TOKENME v{SPEC_VERSION} Merkle STATE_ROOT and epistemic gates verified CLEAN."
         if code == 0:
-            print(f"[OK] TOKENME v{SPEC_VERSION} Merkle STATE_ROOT and epistemic gates verified CLEAN.")
+            print(ok_msg)
             return 0
+        if code == 1 and args.staged:
+            print(f"[ERROR] {err_list[0]}", file=sys.stderr)
+            return 1
         print(f"[FAIL] Epistemic state check failed ({len(err_list)} issue(s)):", file=sys.stderr)
         for e in err_list:
             print(f"  - {e}", file=sys.stderr)
@@ -3955,8 +4863,11 @@ def main() -> int:
         print("[NOTICE] No `TOKENME.txt` found. Run `python tokenme-sync.py --init` to scaffold.", file=sys.stderr)
         return 1
 
+    ignore_ctx = _build_workspace_ignore_context(root_path)
     try:
-        adr_records = discover_adr_records(root_path, leaf_len=args.leaf_len, custom_dir=args.adr_dir)
+        adr_records = discover_adr_records(
+            root_path, leaf_len=args.leaf_len, custom_dir=args.adr_dir, ignore_ctx=ignore_ctx
+        )
     except Exception as exc:
         print(f"[ERROR] ADR discovery failed: {exc}", file=sys.stderr)
         return 1
@@ -3969,6 +4880,7 @@ def main() -> int:
         dry_run=args.dry_run,
         adr_records=adr_records,
         discovered_shards=discovered_shards,
+        ignore_ctx=ignore_ctx,
     )
 
     harvested_shards: Dict[str, HarvestedShardState] = {}
@@ -3976,6 +4888,11 @@ def main() -> int:
     if not args.init:
         harvested_shards, all_rows = harvest_existing_shards(root_path, shard_paths=discovered_shards)
         merge_harvested_rows_and_hydrate_symbols(records, all_rows, workspace_sig_map, advisories)
+        porcelain_state = _query_git_porcelain_status(root_path)
+        if porcelain_state is not None:
+            indexed_untracked = _collect_untracked_indexed_paths(records, adr_records, porcelain_state[1])
+            if indexed_untracked:
+                advisories.append(_format_untracked_indexed_advisory(indexed_untracked))
 
     outputs = build_documents(
         root=root_path,

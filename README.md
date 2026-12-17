@@ -56,7 +56,7 @@ AGENTS.md::* -> tokenme-sync.py::compute_merkle_state_root_from_text : Couples i
 | Path & Span | Archetype & Budget | Hash (`content:struct`) | Deterministic AST / Structural Signature | Declarative Role & Invariants |
 | :--- | :--- | :--- | :--- | :--- |
 | `AGENTS.md` `[L1-L57]` | `GOVERNANCE` (<=78 B) | `003cf908:6b8110` | `secs=1. Context Triad, 2. Epistemic State...` | Imperative agent governance rules and active Profile A sync laws. |
-| `tokenme-sync.py` `[L1-L2360]` | `ORCHESTRATOR` (<=490 B) | `b29f501a:6ed4b6` | `classes=FileRecord:434-456... ; defs=main/0...` | Reference v2.2.1 state compiler, triage dispatcher, and Merkle verifier. |
+| `tokenme-sync.py` `[L1-L2360]` | `ORCHESTRATOR` (<=490 B) | `b29f501a:6ed4b6` | `classes=FileRecord:434-456... ; defs=main/0...` | Reference v2.2.2 state compiler, triage dispatcher, and Merkle verifier. |
 ```
 
 ---
@@ -91,6 +91,7 @@ Once populated, `--sync` self-consumes the bootstrap comments (`0` permanent pro
 | `python tokenme-sync.py --sync` | Refresh `[L1-Ln]` spans, auto-ack comment edits, flag `[SIG_DRIFT]`, & re-stamp `STATE_ROOT` | Agent / Git Hook |
 | `python tokenme-sync.py --ack <file>` | Acknowledge internal code edits when a file's role summary remains valid | Agent / Human |
 | `python tokenme-sync.py --check` | Read-only `< 2.0 ms` Merkle `STATE_ROOT`, shard, sidecar, & lock verification (`Exit 2` on drift) | CI Pipeline |
+| `python tokenme-sync.py --check --staged` | Pre-commit Git index vs. `TOKENME` manifest & working-tree parity gate (`Exit 2` on split/drift) | Pre-Commit Hook |
 | `python tokenme-sync.py --sync --compact` | Coalesce shrunk subdirectory shards ($\le 35\%$ capacity) back into parent | Maintainer |
 | `python tokenme-sync.py --override-budget <target>` | Stamp human-only `[#ovrd:xxxxxx]` lock via interactive TTY + 4-char CSPRNG challenge | Human Only |
 
@@ -103,7 +104,7 @@ Once populated, `--sync` self-consumes the bootstrap comments (`0` permanent pro
 * **Zero Third-Party Dependencies (`0` Packages):** Uses **exclusively the Python $\ge 3.9$ standard library** (`ast`, `argparse`, `csv`, `fnmatch`, `hashlib`, `json`, `os`, `pathlib`, `re`, `secrets`, `struct`, `subprocess`, `sys`, `tempfile`). No `pip install`, no `node_modules`, no `tiktoken` Rust wheels, and zero transitive supply-chain attack surface.
 * **100% Offline & Zero Telemetry:** Opens **zero network sockets**, makes zero API calls, spawns zero background daemons, and creates zero hidden SQLite or vector cache directories.
 * **Subprocess & Filesystem Boundaries:**
-  * The only external subprocess ever invoked is read-only `git status` / `git log` / `git diff --numstat` inside `--triage` (with a hard `5s`/`10s` timeout and graceful non-git fallback).
+  * The only external subprocesses ever invoked are root-guarded, read-only `git ls-files` / `git status` / `git log` / `git diff --numstat` queries during Git-backed discovery, `--triage`, and `--check --staged` (with hard `5s`/`10s` timeouts and pure-Python worktree/`.gitignore` fallback; plain `--check` spawns zero subprocesses).
   * Symlinks, binary null-byte files, invalid UTF-8, files $> 1\text{ MiB}$, and Python syntax errors fail closed into `# === [QUARANTINE] ===` without crashing traversal.
   * Manifest writes stage to process-isolated temporary files (`tempfile.mkstemp` + `os.fsync`) and commit via atomic `os.replace()`.
 * **Least-Privilege CI & Local Self-Verification:** Repository workflows run under `permissions: contents: read`. Verify the implementation and the repository's own Merkle state locally in under 3 seconds:

@@ -1,5 +1,5 @@
 # TOKENME_VERSION: 2.2
-# STATE_ROOT: 2f24a919
+# STATE_ROOT: 4eb3adac
 # ADR_COUNT: 20
 
 # === [PURPOSE] ===
@@ -8,11 +8,18 @@ BOUNDARY: Repo AST, docs/decisions ADRs, and opaque assets -> Cryptographically 
 RUNTIME: Python >= 3.9 (Standard Library Only) [#sig:70b770]
 
 # === [TOPOLOGY] ===
+# [SIG_DRIFT: Structural signature shifted (11beb7 -> 55ca5a). Verify edge accuracy, then run `--ack` or delete [#sig:old] to re-lock.]
+# [SIG_DRIFT: Structural signature shifted (5440c6 -> a6f7d6). Verify edge accuracy, then run `--ack` or delete [#sig:old] to re-lock.]
+# [SIG_DRIFT: Structural signature shifted (462c7a -> e02d9d). Verify edge accuracy, then run `--ack` or delete [#sig:old] to re-lock.]
+# [SIG_DRIFT: Structural signature shifted (dea53c -> 19dc91). Verify edge accuracy, then run `--ack` or delete [#sig:old] to re-lock.]
+# [SIG_DRIFT: Structural signature shifted (81ada9 -> e481bc). Verify edge accuracy, then run `--ack` or delete [#sig:old] to re-lock.]
 tests/test_v2_1_1_tokenme_sync.py::TokenmeSyncV211TestSuite -> tokenme-sync.py::main : Verifies ADR-001..016 invariants via stdlib tests [#sig:11beb7]
 tokenme-sync.py::main -> TOKENME.txt::* : Compiles AST spans, dual hashes, and Merkle STATE_ROOT [#sig:5440c6]
 tokenme-sync.py::run_triage_dispatcher -> TOKENME.txt::* : Emits maintenance triage queue without reading clean shards [#sig:462c7a]
 tokenme-sync.py::run_atomic_ack -> TOKENME.txt::* : Seals edits in place and cascades Merkle STATE_ROOT [#sig:dea53c]
 tokenme-sync.py::run_integrity_check -> AGENTS.md::* : Verifies Single-State Isolation and Merkle STATE_ROOT [#sig:81ada9]
+tokenme-sync.py::run_staged_index_check -> TOKENME.txt::* : Enforces bi-directional Git index parity and worktree content alignment [#sig:587e2c]
+tests/test_v2_2_2_git_worktree_and_staged.py::TokenmeSyncV222WorktreeAndStagedTestSuite -> tokenme-sync.py::run_staged_index_check : Verifies worktree .git/submodule exclusion, info/exclude, and --check --staged gates [#sig:db9cfc]
 
 # === [ADRS] ===
 | Record ID | Date | Status & Supersession | Leaf Hash | Decision Artifact (`[RecordID]_[ISODate]_[TitleSlug].md`) |
@@ -41,6 +48,7 @@ tokenme-sync.py::run_integrity_check -> AGENTS.md::* : Verifies Single-State Iso
 # === [FILES] ===
 | Path & Span | Archetype & Budget | Hash (`content:struct`) | Deterministic AST / Structural Signature | Declarative Role & Invariants |
 | :--- | :--- | :--- | :--- | :--- |
+| `.git` `[L1-L1]` | `DOMAIN_CODE` (<=88 B) | `7018db37:7018db` | `[AGENT_POPULATE_SYMBOLS]` | [BOOTSTRAP_REQUIRED] |
 | `.gitattributes` `[L1-L4]` | `BUILD_CONFIG` (<=53 B) | `80d97453:80d974` | `keys=[text, eol, binary]` | LF text endings and binary asset rules. |
 | `.github/workflows/ci.yml` `[L1-L43]` | `BUILD_CONFIG` (<=53 B) | `a6c7dfde:3a480c` | `keys=[name, on, permissions, jobs]` | Cross-OS CI running tests and --check. |
 | `.github/workflows/notebook-sync.yml` `[L1-L38]` | `BUILD_CONFIG` (<=53 B) | `52b356ad:8d75e3` | `keys=[name, on, permissions, jobs]` | GitHub Actions workflow syncing repository shards to Google Drive and Notebooks. [#ovrd:915043] |
@@ -48,7 +56,7 @@ tokenme-sync.py::run_integrity_check -> AGENTS.md::* : Verifies Single-State Iso
 | `AGENTS.md` `[L1-L57]` | `GOVERNANCE` (<=78 B) | `003cf908:6b8110` | `secs=AGENTS.md — Imperative Gover, 1. Context Triad & Turn-1 Mi, 2. Epistemic State & Declara, 3. Decision Record Taxonomy , 4. Opaque Assets, .l3.txt Su` | Imperative agent governance rules and active v2.2 Profile A sync laws. |
 | `CITATION.cff` `[L1-L25]` | `BUILD_CONFIG` (<=53 B) | `34fb87a7:f1b2a0` | `keys=[cff-version, title, message, type, authors, doi, identifiers, repository-code, url, license, keywords]` | Academic citation metadata and Zenodo DOI registry. |
 | `LICENSE` `[L1-L28]` | `GOVERNANCE` (<=78 B) | `3b117773:5c658c` | `license=[Copyright (c) 2026 Elijah N. Dean / Dean]` | Dual license: CC-BY 4.0 for specifications and MIT for code/scripts. |
-| `README.md` `[L1-L171]` | `SPEC_DOC` (<=140 B) | `cea0b83f:4fff78` | `secs=TOKENME.txt, 1. The Repository Context Tr, 2. What TOKENME.txt Looks Li, 3. 60-Second Quickstart, Step 1: Drop tokenme-sync.py...` | Repository front door, 60-second quickstart, zero-dependency auditability, and spec index. |
+| `README.md` `[L1-L172]` | `SPEC_DOC` (<=140 B) | `4c6b92b7:21f498` | `secs=TOKENME.txt, 1. The Repository Context Tr, 2. What TOKENME.txt Looks Li, 3. 60-Second Quickstart, Step 1: Drop tokenme-sync.py...` | [SIG_DRIFT: 4fff78->21f498] Repository front door, 60-second quickstart, zero-dependency auditability, and spec index. |
 | `docs/CONTRIBUTING_EXTRACTORS.md` `[L1-L318]` | `SPEC_DOC` (<=187 B) | `2a442932:baafca` | `secs=Contributing Native Language, 1. Non-Negotiable Architectu, 2. The Extractor Data Contra, 2.1 Types & Return Schema (t, 2.2 Naming & Reuse Rules for...` | Contributor guide, lexer contract, and test template for stdlib SYMBOL_EXTRACTORS plugins. |
 | `docs/assets/TOKENME_triad.png` `[OPAQUE_L3]` | `OPAQUE_ASSET` (<=88 B) | `5a6a4a1b:d92781` | `RASTER_IMAGE (2238x1157px) ; meta=NONE` | Architectural diagram contrasting README.md, AGENTS.md, and TOKENME.txt. |
 | `docs/papers/Agent_Hardened_ADR_v1_0_1_Standard.md` `[L1-L301]` | `SPEC_DOC` (<=173 B) | `a15b03f8:b6f2dd` | `secs=Agent-Hardened Architecture , Abstract, 1. Epistemic Failure Modes o, 1.1 The Routing Trilemma (Bl, 1.2 Negative-Constraint Deca...` | Normative AADR v1.0.1 grammar: 3-tuple ADR/IDR filenames, 6-bullet preamble, Tombstone negative constraints, and stdlib parsing. |
@@ -57,7 +65,8 @@ tokenme-sync.py::run_integrity_check -> AGENTS.md::* : Verifies Single-State Iso
 | `docs/papers/TOKENME_v2_2_Specification.md` `[L1-L273]` | `SPEC_DOC` (<=173 B) | `acd021f7:96d940` | `secs=TOKENME.txt: A Declarative E, 1. Abstract, 2. The Problem: Context Over, 3. The Repository Context Tr, 3.1 Intentional Selection of...` | Normative TOKENME v2.2 specification, sharding math, Profile B config, and extractor API. |
 | `tests/__init__.py` `[L1-L1]` | `BARREL_INIT` (<=43 B) | `1d8f6b7d:eaefe1` | `module_script (no top-level class/def)` | Package marker for TOKENME test suites. |
 | `tests/harness.py` `[L1-L143]` | `TEST_SUITE` (<=99 B) | `4bf2b256:ea5810` | `classes=TokenmeTestCase(.setUp/0,.tearDown/0) ; defs=load_tokenme_sync_modul...` | Shared CLI runner, module loader, and shard hydration helpers for test suites. |
-| `tests/test_v2_1_1_tokenme_sync.py` `[L1-L597]` | `TEST_SUITE` (<=162 B) | `99e3abe9:f28e8a` | `classes=TokenmeSyncV211TestSuite[15m]` | Zero-dependency unittest suite verifying ADR-001 through ADR-016 invariants. |
+| `tests/test_v2_1_1_tokenme_sync.py` `[L1-L597]` | `TEST_SUITE` (<=162 B) | `8682cb0e:f28e8a` | `classes=TokenmeSyncV211TestSuite[15m]` | Zero-dependency unittest suite verifying ADR-001 through ADR-016 invariants. |
 | `tests/test_v2_2_0_tokenme_sync.py` `[L1-L652]` | `TEST_SUITE` (<=175 B) | `a38d79ad:324163` | `classes=TokenmeSyncV220TestSuite[9m]` | Zero-dependency unittest suite verifying ADR-018 v2.2 polyglot and drift-lock invariants. |
 | `tests/test_v2_2_1_adr017.py` `[L1-L500]` | `TEST_SUITE` (<=162 B) | `9ced841b:2e0e42` | `classes=TokenmeSyncV221ADR017TestSuite[7m]` | Zero-dependency unittest suite verifying ADR-017 non-blocking budget advisories, [#ovrd:xxxxxx] locks, TTY gating, and ADR-018 [SIG_DRIFT] composition. |
-| `tokenme-sync.py` `[L1-L4015]` | `ORCHESTRATOR` (<=490 B) | `b8fbfb3a:f219c5` | `classes=StateTierSpec:226-231, ArchetypeSpec:242-246, SymbolSpan:408-415, OpaqueAssetInfo:419-430, FileRecord:434-456, ADRRecord:460-468, CompiledIgnoreSpec:472-478, QuarantineEntry:482-484, HarvestedRow:488-498, NativeExtractionResult:502-510, HarvestedShardState:517-533, TriageItem:543-555, PolymorphicPythonScanner[10m] ; defs=utf8_byte_len/1, estimate_tokens/1, hop_split_token_ceilin...` | Reference v2.2.1 epistemic state compiler, polyglot registry, non-blocking budget advisor, [#ovrd] verifier, --triage, --ack, and Merkle verifier. |
+| `tests/test_v2_2_2_git_worktree_and_staged.py` `[L1-L465]` | `TEST_SUITE` (<=155 B) | `b5301cb8:d06ee7` | `classes=TokenmeSyncV222WorktreeAndStagedTestSuite[8m]` | [BOOTSTRAP_REQUIRED] |
+| `tokenme-sync.py` `[L1-L4932]` | `ORCHESTRATOR` (<=490 B) | `83af3a49:0413e3` | `classes=StateTierSpec:235-240, ArchetypeSpec:251-255, SymbolSpan:417-424, OpaqueAssetInfo:428-439, FileRecord:443-465, ADRRecord:469-477, CompiledIgnoreSpec:481-487, QuarantineEntry:491-493, HarvestedRow:497-507, NativeExtractionResult:511-519, HarvestedShardState:526-542, TriageItem:552-564, PolymorphicPythonScanner[10m] ; defs=utf8_byte_len/1, estimate_tokens/1, hop_split_token_ceilin...` | [SIG_DRIFT: f219c5->0413e3] Reference v2.2.2 epistemic state compiler, worktree-safe Git ignore/index verifier (--check --staged), polyglot registry, budget advisor, --triage, --ack, and Merkle verifier. |
