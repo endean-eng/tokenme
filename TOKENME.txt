@@ -1,5 +1,5 @@
 # TOKENME_VERSION: 3.0
-# STATE_ROOT: 7b8b5b3b
+# STATE_ROOT: f50e9176
 # ADR_COUNT: 24
 
 # === [PURPOSE] ===
@@ -21,7 +21,7 @@ tests/harness.py::TokenmeTestCase -> tokenme_sync.py::main : Drives stdlib CLI v
 | Scope | Shard Mount Path | Trigger Reason | Files | Est. Tokens | Child `STATE_ROOT` |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `docs/` | `./docs/TOKENME.docs.txt` | `MONOLITH_EJECT(854t)` | 7 | ~1144t | `001b050f` |
-| `tests/` | `./tests/TOKENME.tests.txt` | `MONOLITH_EJECT(1269t)` | 12 | ~1606t | `ed4b5682` |
+| `tests/` | `./tests/TOKENME.tests.txt` | `MONOLITH_EJECT(1259t)` | 12 | ~1548t | `e71e5b79` |
 | `decisions` | `./TOKENME.decisions.txt` | `ADR_COUNT(24>20)` | 24 | ~1907t | `d9ae00af` |
 
 # === [ADRS] ===
@@ -31,7 +31,7 @@ tests/harness.py::TokenmeTestCase -> tokenme_sync.py::main : Drives stdlib CLI v
 | Path & Span | Archetype & Budget | Hash (`content:struct`) | Deterministic AST / Structural Signature | Declarative Role & Invariants |
 | :--- | :--- | :--- | :--- | :--- |
 | `.gitattributes` `[L1-L4]` | `BUILD_CONFIG` (<=53 B) | `80d97453:80d974` | `keys=[text, eol, binary]` | LF text endings and binary asset rules. |
-| `.github/workflows/ci.yml` `[L1-L56]` | `BUILD_CONFIG` (<=53 B) | `6ae549bc:188cc2` | `keys=[name, on, permissions, env, jobs]` | [SIG_DRIFT: e8c99a->188cc2] Cross-OS CI running tests and --check. |
+| `.github/workflows/ci.yml` `[L1-L56]` | `BUILD_CONFIG` (<=53 B) | `ed8e52c0:cfa726` | `keys=[name, on, permissions, env, jobs]` | [SIG_DRIFT: e8c99a->cfa726] Cross-OS CI running tests and --check. |
 | `.github/workflows/notebook-sync.yml` `[L1-L38]` | `BUILD_CONFIG` (<=53 B) | `52b356ad:8d75e3` | `keys=[name, on, permissions, jobs]` | GitHub Actions workflow syncing repository shards to Google Drive and Notebooks. [#ovrd:915043] |
 | `.gitignore` `[L1-L41]` | `GOVERNANCE` (<=78 B) | `0bdaa0ee:d4e943` | `ignore_rules=30` | Git ignore patterns excluding caches, local state, and private *IDR*.md files. |
 | `AGENTS.md` `[L1-L63]` | `GOVERNANCE` (<=78 B) | `4ab75b42:338f9f` | `secs=AGENTS.md — Imperative Gover, 1. Context Triad & Turn-1 Mi, 2. Epistemic State & Declara, 3. Decision Record Taxonomy , 4. Opaque Assets, *.skim.txt` | Imperative rules, [ADRS] routing, *.skim/*.why gates, read-only .tokenme/. |
