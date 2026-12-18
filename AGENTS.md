@@ -1,6 +1,6 @@
 # AGENTS.md — Imperative Governance & Epistemic Routing Laws (`endean-eng/tokenme`)
 
-> **Scope:** Authoritative behavioral constraints for all coding agents (`architect`, `code`, `auditor`, `docs-maintainer`) operating in this repository [Ref: `ADR-001`..`ADR-022`].
+> **Scope:** Authoritative behavioral constraints for all coding agents (`architect`, `code`, `auditor`, `docs-maintainer`) operating in this repository [Ref: `ADR-001`..`ADR-023`].
 
 ---
 
@@ -14,14 +14,14 @@
    - Read `./TOKENME.txt` (and any mounted `<subdir>/TOKENME.<slug>.txt` child shards in `# === [SHARDS] ===` relevant to your active task scope) BEFORE executing broad directory searches (`grep`, `find`) or full-file reads.
    - Treat `# === [ADRS] ===` (and `./TOKENME.decisions.txt` when mounted) strictly as a blast-radius routing index: whenever a task touches a file, symbol, CLI flag, section, or parent ADR listed in an active (`Proposed`, `Accepted`, or `Implemented`) row's `touchpoints` or `lineage`, read that full ADR `.md` file before proposing or writing mutations. Keep ADR `touchpoints` strictly noun-only (zero summary verbs or sentence punctuation).
    - Use `[L1-Ln]` spans and AST coordinate signatures from `# === [FILES] ===` to issue surgical line-range reads.
-   - Where `ADR-020`, `ADR-018`, `ADR-016`, or `ADR-010` amends an earlier ADR, the highest-numbered active ADR strictly governs.
+   - Where `ADR-023`, `ADR-022`, `ADR-020`, `ADR-018`, `ADR-016`, or `ADR-010` amends an earlier ADR, the highest-numbered active ADR strictly governs.
 
 ---
 
-## 2. Epistemic State & Declarative Sync (`TOKENME` v3.0 — Profile A) [Ref: `ADR-011`, `ADR-014`..`ADR-022`]
+## 2. Epistemic State & Declarative Sync (`TOKENME` v3.0 — Profile A) [Ref: `ADR-011`, `ADR-014`..`ADR-023`]
 
 1. **Deterministic Triage Queue (`--triage`):**
-   - Run `python tokenme-sync.py --triage` to locate `[BOOTSTRAP_REQUIRED]`, `[STALE_EDGE]`, `[SIG_DRIFT]` (including inline `[SIG_DRIFT: s0->s1]` in `[FILES]` Column 5), `[ADR_DRIFT]`, `STALE_HASH (MINOR_DELTA | MAJOR_DELTA)`, `UNTRACKED_ARTIFACT`, or `ORPHANED_ENTRY` items across shards without reading clean manifests.
+   - Run `python tokenme-sync.py --triage` to locate `[BOOTSTRAP_REQUIRED]`, `[STALE_EDGE]`, `[SIG_DRIFT]` (including inline `[SIG_DRIFT: s0->s1]` in `[FILES]` Column 5), `[ADR_DRIFT]`, `WHY_ANCHOR_DRIFT`, `VERIFY_WHY_INVARIANT`, `TRANSIENT_CHECK_TRIGGERED`, `ORPHANED_WHY_ANCHOR`, `ACTIVE_TRANSIENT_HOLD (ADVISORY)`, `STALE_HASH (MINOR_DELTA | MAJOR_DELTA)`, `UNTRACKED_ARTIFACT`, or `ORPHANED_ENTRY` items across shards without reading clean manifests.
    - For `STALE_HASH (MINOR_DELTA)`, run the emitted `GIT_DIFF_CMD` rather than reading the entire file.
 2. **Stateless `[SIG_DRIFT: s0->s1]` / `[ADR_DRIFT]` Resolution & Zero-Edit Atomic Ack (`--ack`):**
    - Comment, docstring, and literal-only edits where the 6-hex structural signature (`struct_sig`) is unchanged auto-acknowledge during `python tokenme-sync.py --sync` (excluding `GOVERNANCE` files, which hash full normalized text).
@@ -45,11 +45,11 @@
    - Never retroactively rewrite historical ADR bodies when scope evolves. Create a superseding ADR, update the amended ADR's status metadata (`Accepted (Amended by ADR-NNN)` or `Implemented (Amended by ADR-NNN)`), and sync `TOKENME.txt`.
 3. **Zero-Dependency Standard-Library Invariant (`ADR-006`, `ADR-013`, `ADR-018`):**
    - `tokenme-sync.py` MUST remain a zero-dependency Python >= 3.9 standard-library script using the conservative UTF-8 byte estimator ($k_{\text{safe}} = 2.8\text{ B/tok}$). Never add `tiktoken` or third-party `pip` dependencies.
-   - After mutating source files, `AGENTS.md`, ADRs, or `*.skim.txt` sidecars, run `python tokenme-sync.py --sync` (adding `--compact` only when explicitly coalescing contracted shards below the 35% hysteresis floor) and verify with `python tokenme-sync.py --check` (`Exit 0`).
+   - After mutating source files, `AGENTS.md`, ADRs, `*.skim.txt`, or `*.why.txt` sidecars, run `python tokenme-sync.py --sync` (adding `--compact` only when explicitly coalescing contracted shards below the 35% hysteresis floor) and verify with `python tokenme-sync.py --check` (`Exit 0`).
 
 ---
 
-## 4. Opaque Assets, `*.skim.txt` Sidecars, & `[COLD_PAYLOAD]` Storage [Ref: `ADR-009`, `ADR-010`, `ADR-016`, `ADR-022`]
+## 4. Opaque Assets, `*.skim.txt` & `*.why.txt` Sidecars, & `[COLD_PAYLOAD]` Storage [Ref: `ADR-009`, `ADR-010`, `ADR-016`, `ADR-022`, `ADR-023`]
 
 1. **Hydration Queue & Modality Rules:**
    - **Standard Inline Assets (`[INLINE_ASSET]`):** Inspect the rendered image/SVG alongside pre-scraped metadata (`meta=...` in column 4 of `# === [FILES] ===`) and populate the 5th column (`Declarative Role & Invariants`) within its byte budget. Never hallucinate OCR text from surface textures.
@@ -58,3 +58,6 @@
 2. **Immutable Sidecar Header & Cold-Payload Access Prohibition:**
    - NEVER alter Lines 1–4 of any primary `*.skim.txt` sidecar (`# PAYLOAD_FILE`, `# PAYLOAD_HASH`, `# PAYLOAD_BYTES`) or sub-sidecar headers (`# PARENT_SKIM_FILE`, `# PAYLOAD_FILE`).
    - NEVER ingest a raw `[COLD_PAYLOAD]` binary whole into context. Read `<filename>.<ext>.skim.txt` first $\rightarrow$ locate target pages in `Page_Map_And_TOC` $\rightarrow$ query $\le 5$ pages per slice.
+3. **Causal Rationale & Pre-Mutation `*.why.txt` Gate (`ADR-023`):**
+   - **Comment-First Precedence:** Keep localized rationale and failed-optimization tombstones in inline source comments on comment-capable hand-maintained code (`.py`, `.ts`, `.rs`, `.go`, `.c`, `.ps1`); reserve opt-in `<filename>.<ext>.why.txt` sidecars for comment-hostile or tool-regenerated artifacts (`.json`, `.csv`, `.tsv`, `.svg`, `.step`, binaries) and whole-file invariants.
+   - **Pre-Mutation Read & Lock Gate:** Before modifying, interpolating, or deleting any file badged `[+why]` in `TOKENME*.txt` (or any non-code asset edited directly), check for and read any adjacent `<filename>.<ext>.why.txt` sidecar (`INVARIANT`, `TOMBSTONE`, `TRANSIENT`). Never manually forge `[#sig:xxxxxx]` or `[#check_sig:xxxxxx]` tags inside `*.why.txt`, and never bypass interactive human TTY confirmation on drifted `HUMAN_LOCKED` rows.

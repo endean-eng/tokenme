@@ -1,6 +1,6 @@
 # TOKENME_VERSION: 3.0
-# STATE_ROOT: b2dad1da
-# ADR_COUNT: 22
+# STATE_ROOT: 1cf027aa
+# ADR_COUNT: 23
 
 # === [ADRS] ===
 # path | hash_8hex | status | lineage | touchpoints
@@ -26,3 +26,4 @@ docs/decisions/ADR-019_2026-12-09_Control-Plane-and-Config.md | 10a2548f | Imple
 docs/decisions/ADR-020_2026-12-09_ADR-Blast-Radius-Indexing.md | da351297 | Implemented | Ext:008,011,015,017,018,019;Pres:001,006,013 | # === [ADRS] ===, TOKENME.decisions.txt, discover_adr_records(), --triage, --check
 docs/decisions/ADR-021_2026-12-17_Global-CLI-Packaging.md | d7dc88fb | Implemented | Ext:010,019,020;Pres:006,008,012,014,017 | pyproject.toml, tokenme_sync.py, tokenme-sync.py, tokenme/__main__.py, cli_entry(), DEFAULT_IGNORE_PATTERNS, STATE_ROOT
 docs/decisions/ADR-022_2026-12-17_Depth-Agnostic-Role-Nomenclature-And-Skim-Sidecars.md | b7087d4f | Implemented | Ext:003,009,019,020;Pres:001,002,006,008,012 | STATE_TIERS, *.skim.txt, PAYLOAD_HASH, [INLINE_ASSET], [COLD_PAYLOAD], --migrate-v3, .tokenme/config.json
+docs/decisions/ADR-023_2026-12-17_Causal-Rationale-Why-Sidecars-And-Mutation-Locks.md | 4b701719 | Implemented | Ext:011,015,017,022;Pres:001,002,006,008 | *.why.txt, [+why], HUMAN_LOCKED, STATE_ROOT, --triage, --ack, --check

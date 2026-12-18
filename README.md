@@ -35,7 +35,7 @@ flowchart TB
         Config[".tokenme/config.json (Optional v2 JSONC)"]
         Source["Source Tree, ADRs & Opaque Assets"]
     end
-    subgraph Engine["Zero-Dependency CLI & Verification Pipeline (tokenme / tokenme_sync.py v3.0.0)"]
+    subgraph Engine["Zero-Dependency CLI & Verification Pipeline (tokenme / tokenme_sync.py v3.1.0)"]
         direction LR
         Sync["--init / --sync / --compact / --migrate-v3"]
         Triage["--triage / --ack"]
@@ -45,7 +45,7 @@ flowchart TB
     Source --> Sync
     Config -.->|"Validated Tier A/B + Delta_cfg"| Sync
     Agents -->|"Coupled Merkle Preimage"| Sync
-    Sync --> Manifests["TOKENME.txt + Child/Decisions Shards + *.skim.txt Sidecars"]
+    Sync --> Manifests["TOKENME.txt + Child/Decisions Shards + *.skim.txt & *.why.txt Sidecars"]
     Manifests --> Triage
     Manifests --> Check
 ```
@@ -59,11 +59,11 @@ flowchart TB
 ```markdown
 # TOKENME_VERSION: 3.0
 # STATE_ROOT: 3ff2a096
-# ADR_COUNT: 22
+# ADR_COUNT: 23
 
 # === [PURPOSE] ===
 SYSTEM: Deterministic epistemic state compiler, triage dispatcher, and Merkle verifier for multi-agent repos.
-BOUNDARY: Source tree, docs/decisions ADRs, and AGENTS.md -> Verified TOKENME*.txt manifests and *.skim.txt sidecars.
+BOUNDARY: Source tree, docs/decisions ADRs, and AGENTS.md -> Verified TOKENME*.txt manifests and *.skim/*.why sidecars.
 RUNTIME: Python >= 3.9 (Standard Library Only) [#sig:4b91e2]
 
 # === [TOPOLOGY] ===
@@ -71,14 +71,14 @@ tokenme_sync.py::scan_repository -> tokenme_sync.py::build_documents : Feeds AST
 AGENTS.md::* -> tokenme_sync.py::compute_merkle_state_root_from_text : Couples imperative governance bytes into STATE_ROOT [#sig:462c7a]
 
 # === [ADRS] ===
-# DECISIONS_SHARD: ./TOKENME.decisions.txt (total=22, active=22)
+# DECISIONS_SHARD: ./TOKENME.decisions.txt (total=23, active=23)
 
 # === [FILES] ===
 | Path & Span | Archetype & Budget | Hash (`content:struct`) | Deterministic AST / Structural Signature | Declarative Role & Invariants |
 | :--- | :--- | :--- | :--- | :--- |
-| `AGENTS.md` `[L1-L65]` | `GOVERNANCE` (<=78 B) | `003cf908:6b8110` | `secs=1. Context Triad, 2. Epistemic State...` | Imperative governance, Forced-Read [ADRS] law, and read-only .tokenme/. |
+| `AGENTS.md` `[L1-L66]` | `GOVERNANCE` (<=78 B) | `003cf908:6b8110` | `secs=1. Context Triad, 2. Epistemic State...` | Imperative rules, [ADRS] routing, *.skim/*.why gates, read-only .tokenme/. |
 | `docs/assets/TOKENME_triad.png` `[INLINE_ASSET]` | `OPAQUE_ASSET` (<=88 B) | `5a6a4a1b:d92781` | `RASTER_IMAGE (2238x1157px) ; meta=NONE` | Architectural diagram contrasting README.md, AGENTS.md, and TOKENME.txt. |
-| `tokenme_sync.py` `[L1-L7400]` | `ORCHESTRATOR` (<=490 B) | `b29f501a:6ed4b6` | `classes=FileRecord... ; defs=main/1...` | Reference v3.0.0 state compiler, multi-stage *.skim.txt coupled-hash verifier, config_version 2 validator, --migrate-v3 upgrader, and Merkle verifier. |
+| `tokenme_sync.py` `[L1-L8900]` | `ORCHESTRATOR` (<=490 B) | `b29f501a:6ed4b6` | `classes=FileRecord... ; defs=main/1...` | Canonical v3.1.0 state compiler, multi-stage *.skim.txt & causal *.why.txt verifier, .svg geometry normalizer, config_version 2 validator, and Merkle verifier. |
 ```
 
 ---
@@ -129,7 +129,7 @@ Once populated, `--sync` self-consumes the bootstrap comments (`0` permanent pro
 | `tokenme --init` | Cold-start scaffold (`TOKENME.txt` + default `AGENTS.md`) | Human (Day 1) |
 | `tokenme --triage` | Zero-token maintenance work queue (`CLEAN` vs. `DIRTY` / `ADVISORIES`) | Agent / Pre-Commit |
 | `tokenme --sync` | Refresh `[L1-Ln]` spans, scrape `[ADRS]` blast-radius headers, flag `[SIG_DRIFT]`/`[ADR_DRIFT]`, & re-stamp `STATE_ROOT` | Agent / Git Hook |
-| `tokenme --ack <file>` | Acknowledge internal code or Tier-2 ADR edits when role summary / blast radius remains valid | Agent / Human |
+| `tokenme --ack <file>` | Acknowledge internal code, Tier-2 ADR, or `*.why.txt` anchor edits (`HUMAN_LOCKED` rows require interactive TTY CSPRNG confirmation) | Agent / Human |
 | `tokenme --check` | Read-only `< 2.0 ms` Merkle `STATE_ROOT`, `[ADRS]` coordinate gate, shard, & lock verification (`Exit 1`/`2`) | CI Pipeline |
 | `tokenme --check --staged` | Pre-commit Git index vs. `TOKENME` manifest & working-tree parity gate (`Exit 1`/`2` on split/drift) | Pre-Commit Hook |
 | `tokenme --sync --compact` | Coalesce shrunk subdirectory shards ($\le 35\%$) and `TOKENME.decisions.txt` ($\le 65\%$ merge floor) into parent | Maintainer |
@@ -164,7 +164,7 @@ Repositories work out of the box with zero configuration. When you need custom s
 
 `tokenme-sync.py` is designed to be dropped into commercial, air-gapped, or security-sensitive repositories and audited end-to-end in minutes:
 
-* **Zero Third-Party Dependencies (`0` Packages):** Uses **exclusively the Python $\ge 3.9$ standard library** (`ast`, `argparse`, `csv`, `fnmatch`, `hashlib`, `json`, `os`, `pathlib`, `re`, `secrets`, `struct`, `subprocess`, `sys`, `tempfile`). No `pip install`, no `node_modules`, no `tiktoken` Rust wheels, and zero transitive supply-chain attack surface.
+* **Zero Third-Party Dependencies (`0` Packages):** Uses **exclusively the Python $\ge 3.9$ standard library** (`ast`, `argparse`, `csv`, `fnmatch`, `hashlib`, `json`, `os`, `pathlib`, `re`, `secrets`, `struct`, `subprocess`, `sys`, `tempfile`, `xml.etree.ElementTree`). No `pip install`, no `node_modules`, no `tiktoken` Rust wheels, and zero transitive supply-chain attack surface.
 * **100% Offline & Zero Telemetry:** Opens **zero network sockets**, makes zero API calls, spawns zero background daemons, and creates zero hidden SQLite or vector cache directories.
 * **Subprocess & Filesystem Boundaries:**
   * The only external subprocesses ever invoked are root-guarded, read-only `git ls-files` / `git check-ignore` / `git status` / `git log` / `git diff --numstat` queries during Git-backed discovery, `--triage`, `--check --staged`, and `.tokenme/config.json` tracking verification (with hard `5s`/`10s` timeouts and pure-Python worktree/`.gitignore` fallback; zero-config `--check` spawns zero subprocesses).
@@ -184,7 +184,8 @@ Repositories work out of the box with zero configuration. When you need custom s
 * **Polyglot Manifest Registry:** Native stdlib extraction for Python `ast` (`Class.method`, arities, `@bound` ADR tags), Markdown headings (`[Section]`), JSON/JSONC keys, CSV `@RowID` records, and `GOVERNANCE` files—plus persistent `syms=[...]` / `keys=[...]` Column 4 declarations for JS/TS, Apps Script, Go, Rust, C/C++, and PowerShell.
 * **Non-Blocking Byte Budgets & Unforgeable `[#ovrd]` Locks:** Archetype-calibrated byte budgets emit out-of-band `stderr` advisories (`[WARN: BUDGET_OVERAGE]`) rather than failing `--check` or polluting manifests. Complex entries can be exempted by a human via TTY-gated `--override-budget`, stamping `SHA256("TOKENME_OVRD_V1:" + Norm(S))[:6]`.
 * **Hop-Distance Sharding & Multi-Stage `*.skim.txt` Sidecars (`ADR-022`):** Large subdirectories automatically spawn `<subdir>/TOKENME.<slug>.txt` domain shards (`MONOLITHIC_MANIFEST` / `ROOT_ROUTER` / `DOMAIN_SHARD`) with hysteresis retention against thrashing. Small visuals summarize inline (`[INLINE_ASSET]`), while heavy PDFs and schematics (`[COLD_PAYLOAD]`) pair with co-located `<asset>.skim.txt` and optional `<asset>.<part>.skim.txt` sub-sidecars whose canonical bytes roll up cryptographically into `# === [FILES] ===` and `# STATE_ROOT`. Existing v2.x repositories upgrade atomically via `tokenme --migrate-v3`.
-* **Declarative `.tokenme/config.json` Control Plane (`ADR-019`, `ADR-022`):** Optional stdlib double-quote JSONC configuration (`config_version: 2`) tunes Tier A/B sharding curves, `cold_*` binary demotion limits, additive ignores, and longest-suffix `extension_map` routing (intercepting `TOKENME*.txt` and exact compound-suffix `*.skim.txt` sidecars prior to lookup) with fail-closed `Exit 2` deadband/legacy checks and semantic-delta ($\Delta_{\mathrm{cfg}}$) `# STATE_ROOT` binding.
+* **Opt-In `*.why.txt` Causal Write-Gate Sidecars, `HUMAN_LOCKED` TTY Gates & `.svg` Geometry Hashing (`ADR-023`):** While hand-maintained source code keeps rationale in inline comments (**Comment-First Precedence**), comment-hostile and tool-regenerated artifacts (`.json`, `.csv`, `.tsv`, `.svg`, `.step`, binaries) can pair with an opt-in `<filename>.<ext>.why.txt` 4-column table (`INVARIANT`, `TOMBSTONE`, `TRANSIENT`) locking sub-file anchors (`[#sig:6hex]`) and cross-file upstream watches (`Check: <path>::<anchor>` `[#check_sig:6hex]`). `--sync` badges parent rows with `[+why]` (excluded from Column 5 byte budgets and `[#ovrd]` locks) and folds canonical `*.why.txt` bytes conditionally into the owning shard's `# STATE_ROOT`; `HUMAN_LOCKED` rows block headless `--ack` behind an interactive `CONIN$` / `/dev/tty` 4-character CSPRNG challenge, while stdlib `xml.etree.ElementTree` `.svg` geometry normalization ignores Inkscape/Sodipodi/RDF metadata saves.
+* **Declarative `.tokenme/config.json` Control Plane (`ADR-019`, `ADR-022`):** Optional stdlib double-quote JSONC configuration (`config_version: 2`) tunes Tier A/B sharding curves, `cold_*` binary demotion limits, additive ignores, and longest-suffix `extension_map` routing (intercepting `TOKENME*.txt` and exact compound-suffix `*.skim.txt` / `*.why.txt` sidecars prior to lookup) with fail-closed `Exit 2` deadband/legacy checks and semantic-delta ($\Delta_{\mathrm{cfg}}$) `# STATE_ROOT` binding.
 * **Hybrid `# === [ADRS] ===` Blast-Radius Indexing & `TOKENME.decisions.txt` Sharding (`ADR-020`):** Separates decision routing coordinates (`touchpoints`) and directed lineage (`Ext:`, `Pres:`, `Sup:`, `SupBy:`) from normative rule prose via Tier-1 multi-dialect stdlib header scraping (`* **Touchpoints:**`, YAML frontmatter, Nygard `## Status`) and Tier-2 hash-locked fallback, backed by touchpoint-stripped full-text hashing ($B_{\mathrm{strip}}$), `Exit 1` lexical anti-prose coordinate checks, inactive compaction, and hysteresis-gated `TOKENME.decisions.txt` ejection ($> 20$ ADRs).
 * **Dual-Surface PEP 621 Packaging & Invocation-Invariant `STATE_ROOT` (`ADR-021`):** Ships a zero-dependency `pyproject.toml` (`setuptools>=61.0`) exposing `tokenme`, `tokenme-sync`, `python -m tokenme`, and a `PYTHONSAFEPATH=1`-safe `tokenme-sync.py` wrapper around canonical root `tokenme_sync.py` (staying `INLINE_IN_ROOT`), pruning `*.egg-info`/`*.whl`/`*.egg` artifacts and adapting ephemeral terminal hints while keeping persisted disk templates 100% `sys.argv[0]`-invariant.
 
@@ -212,7 +213,7 @@ Deep-dive derivations, enterprise shared-drive schemas, and the complete Merkle-
 | **[`Complexity & Token Economics`](docs/papers/Complexity_and_Economics.md)** | Formal retrieval bounds, cumulative $\mathcal{O}(S^2)$ multi-turn billing analysis, and mipmap routing economics. |
 | **[`Enterprise Epistemics White Paper`](docs/papers/Enterprise_Epistemics_v2_0_Whitepaper.md)** | Extending `TOKENME` beyond Git into shared SMB/NTFS engineering drives via `/.tokenme/index.jsonl` and Levels 1–3 compliance. |
 | **[`Contributing Language Extractors`](docs/CONTRIBUTING_EXTRACTORS.md)** | Step-by-step stdlib lexer guide, `NativeExtractionResult` contract, and `unittest` template for adding non-Python `SYMBOL_EXTRACTORS` plugins. |
-| **[`Architecture Decision Records (ADR-001..022)`](docs/decisions/)** | Chronological, leaf-hashed engineering rationale and rejected-alternative postmortems governing every rule in `TOKENME` v2.0–v3.0. |
+| **[`Architecture Decision Records (ADR-001..023)`](docs/decisions/)** | Chronological, leaf-hashed engineering rationale and rejected-alternative postmortems governing every rule in `TOKENME` v2.0–v3.0 (`v3.1.0` CLI). |
 
 ---
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-tokenme_sync.py (v3.0.0)
+tokenme_sync.py (v3.1.0)
 Zero-dependency, fail-closed structural reference scaffolder, polymorphic AST/polyglot
 signature locker, hop-distance sharding & hysteresis engine, deterministic agent triage
 dispatcher, and Multi-Tier Merkle state synchronizer for the TOKENME (v3.0) specification.
@@ -19,6 +19,12 @@ Implements & Harmonizes:
   - ADR-020: Hybrid # === [ADRS] === Blast-Radius Indexing, Multi-Dialect Scraping & TOKENME.decisions.txt Sharding
   - ADR-021: PEP 621 Global CLI Packaging, Dual-Surface Entrypoints, and Static Artifact Invariance
   - ADR-022: Depth-Agnostic Role Nomenclature, Multi-Stage *.skim.txt Sidecars, and Atomic --migrate-v3
+  - ADR-023: Opt-In Causal *.why.txt Write-Gate Sidecars, HUMAN_LOCKED TTY Ack Gates, and Stdlib .svg Geometry Normalization
+
+Changelog (v3.1.0):
+  - Added opt-in co-located *.why.txt causal write-gate sidecar parsing, [+why] Column 5 parent badging (insulated from byte budgets and [#ovrd] locks), and conditional shard/root # STATE_ROOT Merkle coupling.
+  - Added anchor-locked [#sig:6hex] / [#check_sig:6hex] validation, TRANSIENT advisories, cross-file Check: upstream watches, and interactive TTY CSPRNG gating for HUMAN_LOCKED --ack confirmations.
+  - Added stdlib xml.etree.ElementTree .svg geometry normalization isolating cut/schematic anchors from Inkscape/Sodipodi/RDF metadata churn.
 
 Changelog (v3.0.0):
   - Retired L0-L4 schema tokens in favor of depth-agnostic role names (MONOLITHIC_MANIFEST, ROOT_ROUTER, DOMAIN_SHARD, # DECISIONS_SHARD:, [INLINE_ASSET], [COLD_PAYLOAD], PAYLOAD_*).
@@ -90,11 +96,12 @@ import struct
 import subprocess
 import sys
 import tempfile
+import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Dict, FrozenSet, List, Optional, Sequence, Set, Tuple, Union
 
-VERSION = "3.0.0"
+VERSION = "3.1.0"
 SPEC_VERSION = "3.0"
 
 # --- ADR-013 & ADR-016 HC-03 Conservative UTF-8 Byte-to-Token Divisor ---
@@ -181,6 +188,7 @@ RE_TOPOLOGY_EDGE = re.compile(
 )
 RE_SIG_TAG = re.compile(r"\s*\[#sig:([0-9a-fA-F]{6})\]")
 RE_OVRD_TAG = re.compile(r"\s*\[#ovrd:([0-9a-fA-F]{6})\]")
+RE_WHY_BADGE = re.compile(r"\s*\[\+why\]")
 RE_TOPOLOGY_OVRD_LINE = re.compile(r"^#\s*\[#ovrd:([0-9a-fA-F]{6})\]\s*$")
 RE_LEGACY_FILE_BUDGET_PREFIX = re.compile(r"^\[BUDGET_EXCEEDED:\s*[^\]]+\]\s*")
 RE_COL2_BUDGET_BYTES = re.compile(r"\(<=\s*(\d+)\s*B\)")
@@ -198,6 +206,28 @@ _RE_ADR_STATUS = re.compile(
 )
 _RE_ADR_ISO_DATE = re.compile(r"(\d{4}-\d{2}-\d{2})")
 SKIM_SIDECAR_SUFFIX = ".skim.txt"
+WHY_SIDECAR_SUFFIX = ".why.txt"
+WHY_CLASSES: FrozenSet[str] = frozenset({"INVARIANT", "TOMBSTONE", "TRANSIENT"})
+_RE_WHY_HEADER = re.compile(r"^#\s*TOKENME\s+WHY\s+SIDECAR\s*\|\s*TARGET:\s*(.+?)\s*$")
+_RE_WHY_ANCHOR_CELL = re.compile(
+    r"^(?:`([^`]+)`|([^\s`\[]+|\[[^\]]+\]))(?:\s*`?\[#sig:([0-9a-fA-F]{6})\]`?)?$"
+)
+_RE_WHY_CHECK = re.compile(
+    r"(`?Check:\s*(?P<file>[A-Za-z0-9_./-]+)::(?P<anchor>\[[^\]]+\]|[^\s`\]]+)`?)"
+    r"(?:\s*`?\[#check_sig:(?P<csig>[0-9a-fA-F]{6})\]`?)?"
+)
+_RE_WHY_HUMAN_LOCKED = re.compile(r"\bHUMAN_LOCKED\b")
+_RE_PIPE_SEP_CELL = re.compile(r"^:?-{3,}:?$")
+_SVG_IGNORED_NS_SUBSTRINGS: Tuple[str, ...] = (
+    "inkscape.org",
+    "sodipodi.sourceforge.net",
+    "purl.org/dc",
+    "creativecommons.org/ns",
+    "w3.org/1999/02/22-rdf-syntax-ns",
+)
+_SVG_IGNORED_LOCAL_TAGS: FrozenSet[str] = frozenset({"metadata", "namedview", "title", "desc"})
+_SVG_IGNORED_LOCAL_ATTRS: FrozenSet[str] = frozenset({"space"})
+_SVG_TEXT_RENDER_TAGS: FrozenSet[str] = frozenset({"text", "tspan", "textpath"})
 LEGACY_L3_SIDECAR_SUFFIX = ".l3.txt"
 _RE_SKIM_PART_SLUG = re.compile(r"^[A-Za-z0-9_-]+$")
 _RE_L4_SRC_FILE = re.compile(r"^#\s*L4_SOURCE_FILE:\s*(.+)$", re.MULTILINE)
@@ -278,6 +308,7 @@ DEFAULT_AGENTS_MD_TEMPLATE = """# AGENTS.md — Agentic Governance & Epistemic R
 - For non-Python files referenced by `[TOPOLOGY]` anchors, replace `[AGENT_POPULATE_SYMBOLS]` in `[FILES]` Column 4 with `syms=[fnA, Class.method]` or `keys=[k1, k2]`; unreferenced `[AGENT_POPULATE_SYMBOLS]` stubs are non-blocking advisories.
 - Never write freeform prose in `[PURPOSE]` or `[TOPOLOGY]`; strictly obey the inline `SYSTEM:`/`BOUNDARY:`/`RUNTIME:` and `<File::Anchor> -> <File::Anchor> : <Mechanism>` grammars. Never manually write `[#sig:xxxxxx]` tags; let `python tokenme-sync.py` auto-stamp cryptographic locks.
 - Treat `.tokenme/` (`.tokenme/config.json`) as human-governed and read-only; never create or modify `.tokenme/config.json` to alter byte ceilings, sharding/hysteresis thresholds, or ignore rules to suppress `[WARN: BUDGET_OVERAGE]` or drift diagnostics.
+- Enforce Comment-First Precedence: keep localized rationale and tombstones in inline comments on hand-maintained source code; reserve opt-in `<filename>.<ext>.why.txt` sidecars for comment-hostile/regenerated artifacts (`.json`, `.csv`, `.svg`, `.step`, binaries) and whole-file invariants. Before mutating, interpolating, or deleting any file badged `[+why]` (or any non-code asset edited directly), check for and read any adjacent `<filename>.<ext>.why.txt` sidecar.
 """
 
 DEFAULT_IGNORE_DIRS: Set[str] = {
@@ -300,7 +331,7 @@ DEFAULT_IGNORE_PATTERNS: List[str] = [
     "*.ico", "*.mp3", "*.mp4", "*.wav", "*.avi", "*.mov", "*.doc",
     "*.docx", "*.xls", "*.xlsx", "*.ppt", "*.pptx", "*.woff", "*.woff2",
     "*.ttf", "*.eot", "*.otf", "*.db", "*.sqlite", "*.sqlite3",
-    "TOKENME*.txt", "*/TOKENME*.txt", "*.skim.txt", "llms*.txt",
+    "TOKENME*.txt", "*/TOKENME*.txt", "*.skim.txt", "*.why.txt", "llms*.txt",
     ".DS_Store", "Thumbs.db", ".tokenme-sync.*.tmp",
     "*.egg-info", "*.egg-info/*", "*.whl", "*.egg",
 ]
@@ -1272,6 +1303,406 @@ def is_skim_sidecar_filename(name: str) -> bool:
     return len(name) > len(SKIM_SIDECAR_SUFFIX) and name.lower().endswith(SKIM_SIDECAR_SUFFIX)
 
 
+def is_why_sidecar_filename(name: str) -> bool:
+    return len(name) > len(WHY_SIDECAR_SUFFIX) and name.lower().endswith(WHY_SIDECAR_SUFFIX)
+
+
+_WHY_TABLE_HEADER_CELLS: Tuple[str, str, str, str] = (
+    "anchor",
+    "class",
+    "constraint & causal rationale",
+    "authority / clear_condition",
+)
+
+
+def parse_why_sidecar_bytes(rel_why: str, raw_bytes: bytes) -> ParsedWhySidecar:
+    """Parse and validate a *.why.txt causal sidecar header and 4-column pipe table."""
+    expected_target = rel_why[: -len(WHY_SIDECAR_SUFFIX)]
+    try:
+        text = raw_bytes.decode("utf-8", errors="strict")
+    except UnicodeDecodeError:
+        return ParsedWhySidecar(
+            rel_why=rel_why,
+            expected_target=expected_target,
+            declared_target=None,
+            leading_lines=[],
+            rows=[],
+            syntax_errors=[(1, "Invalid UTF-8 in *.why.txt sidecar.")],
+            raw_bytes=raw_bytes,
+        )
+
+    norm_text = text.replace("\r\n", "\n").replace("\r", "\n")
+    lines = norm_text.splitlines()
+    syntax_errors: List[Tuple[int, str]] = []
+    leading_lines: List[str] = []
+    rows: List[WhySidecarRow] = []
+    declared_target: Optional[str] = None
+
+    idx = 0
+    n_lines = len(lines)
+    while idx < n_lines and not lines[idx].strip():
+        idx += 1
+
+    if idx >= n_lines:
+        return ParsedWhySidecar(
+            rel_why=rel_why,
+            expected_target=expected_target,
+            declared_target=None,
+            leading_lines=[],
+            rows=[],
+            syntax_errors=[(1, "Empty *.why.txt sidecar.")],
+            raw_bytes=raw_bytes,
+        )
+
+    m_hdr = _RE_WHY_HEADER.match(lines[idx].strip())
+    if m_hdr is None:
+        syntax_errors.append(
+            (idx + 1, "Missing required '# TOKENME WHY SIDECAR | TARGET: <path>' header.")
+        )
+        leading_lines.append(lines[idx].strip())
+    else:
+        declared_target = _norm_sidecar_rel_path(m_hdr.group(1))
+        leading_lines.append(f"# TOKENME WHY SIDECAR | TARGET: {declared_target}")
+    idx += 1
+
+    table_hdr_idx: Optional[int] = None
+    while idx < n_lines:
+        stripped = lines[idx].strip()
+        if not stripped or stripped.startswith("#"):
+            leading_lines.append(lines[idx])
+            idx += 1
+            continue
+        if stripped.startswith("|") and stripped.endswith("|"):
+            table_hdr_idx = idx
+            break
+        syntax_errors.append((idx + 1, "Unexpected non-comment line before why-sidecar table header."))
+        idx += 1
+
+    if table_hdr_idx is None:
+        syntax_errors.append((max(1, n_lines), "Missing 4-column why-sidecar Markdown table header."))
+        return ParsedWhySidecar(
+            rel_why=rel_why,
+            expected_target=expected_target,
+            declared_target=declared_target,
+            leading_lines=leading_lines,
+            rows=[],
+            syntax_errors=syntax_errors,
+            raw_bytes=raw_bytes,
+        )
+
+    hdr_cells = [c.strip() for c in lines[table_hdr_idx].strip()[1:-1].split("|")]
+    if len(hdr_cells) != 4 or tuple(c.lower() for c in hdr_cells) != _WHY_TABLE_HEADER_CELLS:
+        syntax_errors.append(
+            (
+                table_hdr_idx + 1,
+                "Invalid why-sidecar table header; expected '| Anchor | Class | Constraint & Causal Rationale | Authority / Clear_Condition |'.",
+            )
+        )
+
+    sep_idx = table_hdr_idx + 1
+    if sep_idx >= n_lines:
+        syntax_errors.append((table_hdr_idx + 1, "Missing why-sidecar table alignment separator row."))
+        return ParsedWhySidecar(
+            rel_why=rel_why,
+            expected_target=expected_target,
+            declared_target=declared_target,
+            leading_lines=leading_lines,
+            rows=[],
+            syntax_errors=syntax_errors,
+            raw_bytes=raw_bytes,
+        )
+
+    sep_stripped = lines[sep_idx].strip()
+    sep_cells = (
+        [c.strip() for c in sep_stripped[1:-1].split("|")]
+        if sep_stripped.startswith("|") and sep_stripped.endswith("|")
+        else []
+    )
+    if len(sep_cells) != 4 or not all(_RE_PIPE_SEP_CELL.match(c) for c in sep_cells):
+        syntax_errors.append((sep_idx + 1, "Invalid 4-column why-sidecar table alignment separator."))
+
+    for row_idx in range(sep_idx + 1, n_lines):
+        line_no = row_idx + 1
+        stripped = lines[row_idx].strip()
+        if not stripped:
+            continue
+        if not (stripped.startswith("|") and stripped.endswith("|")):
+            syntax_errors.append((line_no, "Expected pipe-delimited 4-column why-sidecar table row."))
+            continue
+        cells = [c.strip() for c in stripped[1:-1].split("|")]
+        if len(cells) != 4:
+            syntax_errors.append((line_no, f"Why-sidecar row must have exactly 4 cells (found {len(cells)})."))
+            continue
+
+        col1, col2, col3, col4 = cells
+        m_anc = _RE_WHY_ANCHOR_CELL.match(col1)
+        if m_anc is None:
+            syntax_errors.append((line_no, f"Invalid anchor cell syntax: `{col1}`."))
+            continue
+        g1 = m_anc.group(1)
+        g2 = m_anc.group(2)
+        anchor = (g1 if g1 is not None else (g2 or "")).strip()
+        g3 = m_anc.group(3)
+        recorded_sig = g3.lower() if g3 is not None else None
+        if not anchor or anchor.startswith("[#sig:"):
+            syntax_errors.append((line_no, f"Missing anchor identifier in Column 1: `{col1}`."))
+            continue
+
+        if len(col2) >= 2 and col2.startswith("`") and col2.endswith("`"):
+            cls_name = col2[1:-1].strip()
+        else:
+            cls_name = col2
+        if cls_name not in WHY_CLASSES:
+            syntax_errors.append(
+                (line_no, f"Invalid why class `{cls_name}`; expected one of INVARIANT, TOMBSTONE, TRANSIENT.")
+            )
+            continue
+
+        if not col3 or any(tok in col3 for tok in UNFILLED_ROLE_PLACEHOLDERS):
+            syntax_errors.append((line_no, "Column 3 rationale must be non-empty and hydrated."))
+            continue
+
+        if not col4 or any(tok in col4 for tok in UNFILLED_ROLE_PLACEHOLDERS):
+            syntax_errors.append((line_no, "Column 4 authority / clear condition must be non-empty and hydrated."))
+            continue
+
+        is_human_locked = bool(_RE_WHY_HUMAN_LOCKED.search(col4))
+        m_chk = _RE_WHY_CHECK.search(col4)
+        watch_prefix: Optional[str] = None
+        watch_file: Optional[str] = None
+        watch_anchor: Optional[str] = None
+        check_sig: Optional[str] = None
+        watch_span: Optional[Tuple[int, int]] = None
+        if m_chk is not None:
+            watch_prefix = m_chk.group(1)
+            watch_file = _norm_sidecar_rel_path(m_chk.group("file"))
+            watch_anchor = m_chk.group("anchor").strip()
+            raw_csig = m_chk.group("csig")
+            check_sig = raw_csig.lower() if raw_csig is not None else None
+            watch_span = m_chk.span()
+
+        rows.append(
+            WhySidecarRow(
+                line_no=line_no,
+                anchor=anchor,
+                recorded_sig=recorded_sig,
+                cls_name=cls_name,
+                rationale=col3,
+                authority_raw=col4,
+                is_human_locked=is_human_locked,
+                watch_prefix=watch_prefix,
+                watch_file=watch_file,
+                watch_anchor=watch_anchor,
+                check_sig=check_sig,
+                watch_span=watch_span,
+            )
+        )
+
+    if not rows and not syntax_errors:
+        syntax_errors.append((table_hdr_idx + 1, "Why-sidecar table must contain at least one constraint row."))
+
+    return ParsedWhySidecar(
+        rel_why=rel_why,
+        expected_target=expected_target,
+        declared_target=declared_target,
+        leading_lines=leading_lines,
+        rows=rows,
+        syntax_errors=syntax_errors,
+        raw_bytes=raw_bytes,
+    )
+
+
+def _render_why_sidecar_text(
+    parsed: ParsedWhySidecar,
+    row_sigs: Sequence[Tuple[Optional[str], Optional[str]]],
+) -> str:
+    out_lines: List[str] = list(parsed.leading_lines)
+    out_lines.append("| Anchor | Class | Constraint & Causal Rationale | Authority / Clear_Condition |")
+    out_lines.append("| :--- | :--- | :--- | :--- |")
+    for row, (sig, csig) in zip(parsed.rows, row_sigs):
+        col1_out = f"`{row.anchor}` `[#sig:{sig}]`" if sig is not None else f"`{row.anchor}`"
+        col2_out = f"`{row.cls_name}`"
+        col3_out = row.rationale
+        if row.watch_span is not None and row.watch_prefix is not None:
+            start_i, end_i = row.watch_span
+            replacement = (
+                f"{row.watch_prefix} `[#check_sig:{csig}]`"
+                if csig is not None
+                else row.watch_prefix
+            )
+            col4_out = row.authority_raw[:start_i] + replacement + row.authority_raw[end_i:]
+        else:
+            col4_out = row.authority_raw
+        out_lines.append(f"| {col1_out} | {col2_out} | {col3_out} | {col4_out} |")
+    return "\n".join(out_lines) + "\n"
+
+
+def sync_why_sidecars(
+    root: Path,
+    discovered_why_sidecars: Sequence[Path],
+    records: Sequence[FileRecord],
+    workspace_sig_map: Dict[str, Dict[str, str]],
+) -> Tuple[Dict[Path, str], Dict[str, bytes]]:
+    """Stamp unstamped [#sig] / [#check_sig] locks on valid *.why.txt sidecars and badge parent FileRecords."""
+    # Why: Never overwrite existing drifted [#sig] or [#check_sig] locks during --sync; only --ack updates drifted locks.
+    rec_map = {r.rel_path: r for r in records}
+    why_writes: Dict[Path, str] = {}
+    why_bytes_by_rel: Dict[str, bytes] = {}
+    for wp in sorted(discovered_why_sidecars, key=lambda p: p.as_posix()):
+        rel_why = wp.relative_to(root).as_posix()
+        try:
+            raw_b = wp.read_bytes()
+        except OSError:
+            continue
+        parsed = parse_why_sidecar_bytes(rel_why, raw_b)
+        target_rec = rec_map.get(parsed.expected_target)
+        if target_rec is not None:
+            target_rec.has_why_sidecar = True
+        if (
+            not parsed.syntax_errors
+            and parsed.declared_target == parsed.expected_target
+            and target_rec is not None
+        ):
+            target_sigs = workspace_sig_map.get(parsed.expected_target, {})
+            row_sigs: List[Tuple[Optional[str], Optional[str]]] = []
+            changed = False
+            for row in parsed.rows:
+                out_sig = row.recorded_sig
+                if out_sig is None and row.anchor in target_sigs:
+                    out_sig = target_sigs[row.anchor]
+                    changed = True
+                out_csig = row.check_sig
+                if (
+                    row.watch_file is not None
+                    and row.watch_anchor is not None
+                    and out_csig is None
+                ):
+                    watch_sigs = workspace_sig_map.get(row.watch_file, {})
+                    if row.watch_anchor in watch_sigs:
+                        out_csig = watch_sigs[row.watch_anchor]
+                        changed = True
+                row_sigs.append((out_sig, out_csig))
+            if changed:
+                rendered = _render_why_sidecar_text(parsed, row_sigs)
+                why_writes[wp] = rendered
+                raw_b = rendered.encode("utf-8")
+        why_bytes_by_rel[rel_why] = raw_b
+    return why_writes, why_bytes_by_rel
+
+
+def _load_why_sidecars_readonly(
+    root: Path,
+    discovered_why_sidecars: Sequence[Path],
+    records: Sequence[FileRecord],
+) -> Dict[str, bytes]:
+    rec_map = {r.rel_path: r for r in records}
+    why_bytes_by_rel: Dict[str, bytes] = {}
+    for wp in sorted(discovered_why_sidecars, key=lambda p: p.as_posix()):
+        rel_why = wp.relative_to(root).as_posix()
+        try:
+            raw_b = wp.read_bytes()
+        except OSError:
+            continue
+        expected_target = rel_why[: -len(WHY_SIDECAR_SUFFIX)]
+        target_rec = rec_map.get(expected_target)
+        if target_rec is not None:
+            target_rec.has_why_sidecar = True
+        why_bytes_by_rel[rel_why] = raw_b
+    return why_bytes_by_rel
+
+
+def _extract_single_file_anchor_sigs(
+    root: Path,
+    rel_file: str,
+    cfg: EffectiveConfig,
+    harvested_row: Optional[HarvestedRow] = None,
+    opaque_hashes_out: Optional[Dict[str, str]] = None,
+) -> Optional[Dict[str, str]]:
+    """Extract live structural anchor signatures for a single file referenced by *.why.txt."""
+    # Why: Targeted per-file extraction avoids full-repo AST walks during --check, preserving < 2.0 ms hot-path latency.
+    fpath = root / rel_file
+    try:
+        st = os.lstat(fpath)
+    except OSError:
+        return None
+    if not stat.S_ISREG(st.st_mode) or st.st_size == 0:
+        return None
+    ext = fpath.suffix.lower()
+    if ext in OPAQUE_EXTENSIONS:
+        opaque_info = inspect_opaque_candidate(fpath, rel_file, cfg=cfg)
+        if opaque_info is None:
+            return None
+        if opaque_hashes_out is not None:
+            opaque_hashes_out[rel_file] = opaque_info.source_hash
+        if opaque_info.modality == "VECTOR_SVG" and opaque_info.svg_anchor_sigs is not None:
+            return dict(opaque_info.svg_anchor_sigs)
+        s_sig = short_sig_hex(
+            f"{opaque_info.modality}:{opaque_info.dimensions}:{opaque_info.pre_scraped_meta}"
+        )
+        return {"*": s_sig}
+    max_size_bytes = cfg.discovery.max_file_size_kb * 1024
+    if st.st_size > max_size_bytes * 2:
+        return None
+    read_limit = max_size_bytes * 2 + 1
+    sniff_len = min(BINARY_SNIFF_BYTES, read_limit)
+    try:
+        with fpath.open("rb") as f_in:
+            head_bytes = f_in.read(sniff_len)
+            if not head_bytes or b"\x00" in head_bytes:
+                return None
+            if len(head_bytes) < sniff_len:
+                raw_bytes = head_bytes
+            else:
+                rem = read_limit - len(head_bytes)
+                raw_bytes = head_bytes + f_in.read(rem) if rem > 0 else head_bytes
+    except OSError:
+        return None
+    if len(raw_bytes) > max_size_bytes * 2:
+        return None
+    utf8_norm_len = len(raw_bytes) - raw_bytes.count(b"\r\n")
+    if utf8_norm_len > max_size_bytes:
+        return None
+    try:
+        text = raw_bytes.decode("utf-8", errors="strict")
+    except UnicodeDecodeError:
+        return None
+    if "\r" in text:
+        text = text.replace("\r\n", "\n").replace("\r", "\n")
+    lines = text.splitlines()
+    if not lines:
+        return None
+    extractor = SYMBOL_EXTRACTORS.get(ext)
+    if extractor is not None:
+        try:
+            if extractor is extract_python_native_symbols:
+                res = extract_python_native_symbols(
+                    rel_file, text, precomputed_lines=lines, cfg=cfg
+                )
+            else:
+                res = extractor(rel_file, text)
+        except SyntaxError:
+            return None
+        return dict(res.symbol_sigs)
+    arch = classify_archetype(rel_file, is_opaque=False, source_text=text, cfg=cfg)
+    sigs, _ = scan_non_python_structural_sigs(
+        rel_file,
+        text,
+        archetype=arch,
+        precomputed_lines=lines,
+        cfg=cfg,
+    )
+    if harvested_row is not None and harvested_row.ast_signature:
+        clean_col4 = sanitize_table_code_cell(harvested_row.ast_signature)
+        m_syms = RE_AGENT_DECLARED_SYMS.match(clean_col4)
+        if m_syms is not None:
+            wildcard_sig = sigs.get("*", "000000")
+            for tok in m_syms.group("body_list").split(","):
+                tok_clean = tok.strip()
+                if tok_clean and tok_clean.lower() not in {"none", "side-effect", "side-effect-only"}:
+                    sigs[tok_clean] = wildcard_sig
+    return sigs
+
+
 def _compute_coupled_skim_hash_from_bytes(
     payload_source_hash: str,
     primary_bytes: bytes,
@@ -1406,6 +1837,8 @@ def classify_archetype(
     raw_name = p.name
     if is_skim_sidecar_filename(raw_name):
         return "OPAQUE_ASSET"
+    if is_why_sidecar_filename(raw_name):
+        return "GOVERNANCE"
     if raw_name.startswith("TOKENME") and raw_name.endswith(".txt"):
         return "GOVERNANCE"
     active_cfg = cfg if cfg is not None else DEFAULT_EFFECTIVE_CONFIG
@@ -1495,6 +1928,7 @@ class OpaqueAssetInfo:
     asset_class: str = "[BOOTSTRAP_REQUIRED]"
     visual_summary: str = "[BOOTSTRAP_REQUIRED]"
     pending_stub_bytes: Optional[bytes] = None
+    svg_anchor_sigs: Optional[Dict[str, str]] = None
 
     @property
     def is_l4_demoted(self) -> bool:
@@ -1525,6 +1959,34 @@ class FileRecord:
     fault_status: Optional[str] = None
     role_summary: str = "[BOOTSTRAP_REQUIRED]"
     assigned_shard: str = "TOKENME.txt"
+    has_why_sidecar: bool = False
+
+
+@dataclass
+class WhySidecarRow:
+    line_no: int
+    anchor: str
+    recorded_sig: Optional[str]
+    cls_name: str
+    rationale: str
+    authority_raw: str
+    is_human_locked: bool
+    watch_prefix: Optional[str] = None
+    watch_file: Optional[str] = None
+    watch_anchor: Optional[str] = None
+    check_sig: Optional[str] = None
+    watch_span: Optional[Tuple[int, int]] = None
+
+
+@dataclass
+class ParsedWhySidecar:
+    rel_why: str
+    expected_target: str
+    declared_target: Optional[str]
+    leading_lines: List[str]
+    rows: List[WhySidecarRow]
+    syntax_errors: List[Tuple[int, str]]
+    raw_bytes: bytes
 
 
 @dataclass
@@ -2201,6 +2663,104 @@ def scan_non_python_structural_sigs(
 
 # --- ADR-009 & ADR-010 Opaque & Vector Inspection Pipeline ---
 
+def _split_xml_qname(qname: str) -> Tuple[str, str]:
+    if qname.startswith("{") and "}" in qname:
+        idx = qname.find("}")
+        return qname[1:idx], qname[idx + 1 :]
+    return "", qname
+
+
+def _analyze_svg_tree(raw_svg: str, collect_meta: bool = False) -> Tuple[Dict[str, str], Optional[str]]:
+    """Normalize an SVG XML tree via stdlib ElementTree to extract geometry-only anchor hashes."""
+    # Why: Stripping Inkscape/Sodipodi/RDF metadata and comments prevents cosmetic editor saves from tripping HUMAN_LOCKED blocks.
+    try:
+        root_elem = ET.fromstring(raw_svg)
+    except (ET.ParseError, ValueError):
+        fallback_sigs = {"*": short_sig_hex(" ".join(raw_svg.split()))}
+        if not collect_meta:
+            return fallback_sigs, None
+        titles_fb = _RE_SVG_TITLE.findall(raw_svg)
+        texts_fb = _RE_SVG_TEXT.findall(raw_svg)
+        cleaned_fb: List[str] = []
+        for item in titles_fb[:2] + texts_fb[:4]:
+            c = " ".join(_RE_SVG_TAG.sub(" ", item).split())
+            if c:
+                cleaned_fb.append(c[:60])
+        return fallback_sigs, (" ; ".join(cleaned_fb) if cleaned_fb else "SVG_PATHS_ONLY")
+
+    sigs: Dict[str, str] = {}
+    titles: List[str] = []
+    texts: List[str] = []
+
+    def _visit(elem: ET.Element) -> Optional[str]:
+        ns_uri, local_name = _split_xml_qname(elem.tag)
+        ns_low = ns_uri.lower()
+        local_low = local_name.lower()
+        if any(sub in ns_low for sub in _SVG_IGNORED_NS_SUBSTRINGS):
+            return None
+        if local_low in _SVG_IGNORED_LOCAL_TAGS:
+            if collect_meta and local_low == "title" and len(titles) < 2:
+                title_txt = " ".join(" ".join(elem.itertext()).split())
+                if title_txt:
+                    titles.append(title_txt[:60])
+            return None
+
+        if collect_meta and local_low == "text" and len(texts) < 4:
+            text_txt = " ".join(" ".join(elem.itertext()).split())
+            if text_txt:
+                texts.append(text_txt[:60])
+
+        retained_attrs: List[Tuple[str, str]] = []
+        for attr_qname, attr_val in elem.attrib.items():
+            a_ns, a_local = _split_xml_qname(attr_qname)
+            a_ns_low = a_ns.lower()
+            a_local_low = a_local.lower()
+            if any(sub in a_ns_low for sub in _SVG_IGNORED_NS_SUBSTRINGS):
+                continue
+            if (
+                a_local_low in _SVG_IGNORED_LOCAL_ATTRS
+                or a_local_low == "xmlns"
+                or attr_qname.lower().startswith("xmlns:")
+            ):
+                continue
+            canon_attr = a_local if (not a_ns or a_ns == ns_uri) else f"{{{a_ns}}}{a_local}"
+            norm_val = " ".join(attr_val.split())
+            retained_attrs.append((canon_attr, norm_val))
+        retained_attrs.sort()
+        attrs_str = ",".join(f"{k}={v}" for k, v in retained_attrs)
+
+        text_part = " ".join((elem.text or "").split()) if local_low in _SVG_TEXT_RENDER_TAGS else ""
+        child_digests: List[str] = []
+        for child in elem:
+            cd = _visit(child)
+            if cd is not None:
+                child_digests.append(cd)
+        node_payload = f"{local_name}({attrs_str})[{text_part}|{','.join(child_digests)}]"
+        node_digest = hashlib.sha256(node_payload.encode("utf-8")).hexdigest()
+
+        raw_id = elem.attrib.get("id")
+        if raw_id is not None:
+            elem_id = raw_id.strip()
+            if elem_id:
+                elem_sig = node_digest[:STRUCT_SIG_HASH_LEN]
+                sigs[elem_id] = elem_sig
+                sigs[f"#{elem_id}"] = elem_sig
+        return node_digest
+
+    root_digest = _visit(root_elem)
+    sigs["*"] = root_digest[:STRUCT_SIG_HASH_LEN] if root_digest is not None else short_sig_hex("")
+    if not collect_meta:
+        return sigs, None
+    cleaned = titles + texts
+    meta_str = " ; ".join(cleaned) if cleaned else "SVG_PATHS_ONLY"
+    return sigs, meta_str
+
+
+def compute_svg_geometry_sigs(raw_svg: str) -> Dict[str, str]:
+    """Return normalized SVG geometry signatures keyed by '*' and element id / #id anchors."""
+    return _analyze_svg_tree(raw_svg, collect_meta=False)[0]
+
+
 def _parse_raster_dimensions_and_meta(hdr: bytes, ext: str, size: int) -> Tuple[Optional[Tuple[int, int]], str]:
     dims: Optional[Tuple[int, int]] = None
     meta_items: List[str] = []
@@ -2250,6 +2810,7 @@ def inspect_opaque_candidate(
     if (
         ext not in OPAQUE_EXTENSIONS
         or is_skim_sidecar_filename(filepath.name)
+        or is_why_sidecar_filename(filepath.name)
         or filepath.name.lower().endswith(LEGACY_L3_SIDECAR_SUFFIX)
     ):
         return None
@@ -2306,18 +2867,10 @@ def inspect_opaque_candidate(
         except OSError:
             return None
         raw_svg = raw_bytes.decode("utf-8", errors="ignore")
-        has_text = "<text" in raw_svg
-        has_id = "id=" in raw_svg
-        if size < MIN_SVG_ICON_BYTES and not has_text and not has_id:
+        if size < MIN_SVG_ICON_BYTES and "<text" not in raw_svg and "id=" not in raw_svg:
             return None
-        titles = _RE_SVG_TITLE.findall(raw_svg)
-        texts = _RE_SVG_TEXT.findall(raw_svg)
-        cleaned: List[str] = []
-        for item in (titles[:2] + texts[:4]):
-            c = " ".join(_RE_SVG_TAG.sub(" ", item).split())
-            if c:
-                cleaned.append(c[:60])
-        meta_str = " ; ".join(cleaned) if cleaned else "SVG_PATHS_ONLY"
+        svg_sigs, extracted_meta = _analyze_svg_tree(raw_svg, collect_meta=True)
+        meta_str = extracted_meta if extracted_meta is not None else "SVG_PATHS_ONLY"
         src_hash = hashlib.sha256(raw_bytes).hexdigest()[:12]
         demoted = size > raster_byte_limit
         return OpaqueAssetInfo(
@@ -2328,6 +2881,7 @@ def inspect_opaque_candidate(
             pre_scraped_meta=meta_str,
             is_cold_payload=demoted,
             sidecar_rel_path=f"{rel_file}{SKIM_SIDECAR_SUFFIX}" if demoted else None,
+            svg_anchor_sigs=svg_sigs,
         )
 
     if ext == ".pdf":
@@ -2948,12 +3502,28 @@ def discover_adr_records(
     return records
 
 
+def serialize_why_sidecars_preimage(
+    entries: Sequence[Tuple[str, bytes]],
+) -> Optional[bytes]:
+    """Serialize shard-owned *.why.txt payloads into a canonical sorted preimage for STATE_ROOT."""
+    # Why: Returning None when empty keeps # STATE_ROOT preimages bit-for-bit identical to v3.0.0.
+    if not entries:
+        return None
+    sorted_entries = sorted(entries, key=lambda item: item[0])
+    parts: List[bytes] = []
+    for rel_why, raw_b in sorted_entries:
+        norm_b = raw_b.replace(b"\r\n", b"\n").strip()
+        parts.append(rel_why.encode("utf-8") + b"\n" + norm_b)
+    return b"\n".join(parts)
+
+
 def compute_merkle_state_root_from_text(
     tokenme_text: str,
     agents_path: Optional[Path],
     root_len: int = DEFAULT_ROOT_HASH_LEN,
     agents_bytes: Optional[bytes] = None,
     config_delta_bytes: Optional[bytes] = None,
+    why_sidecars_bytes: Optional[bytes] = None,
 ) -> str:
     """Compute coupled Merkle STATE_ROOT over AGENTS.md (or pre-read agents_bytes) and masked TOKENME text."""
     if not (8 <= root_len <= 64):
@@ -2964,10 +3534,13 @@ def compute_merkle_state_root_from_text(
         agents_payload = agents_bytes
     else:
         agents_payload = canonical_bytes(agents_path) if (agents_path and agents_path.is_file()) else b""
+    parts: List[bytes] = [agents_payload]
     if config_delta_bytes:
-        combined = agents_payload + b"\n---\n" + config_delta_bytes + b"\n---\n" + masked_tokenme
-    else:
-        combined = agents_payload + b"\n---\n" + masked_tokenme
+        parts.append(config_delta_bytes)
+    if why_sidecars_bytes is not None:
+        parts.append(why_sidecars_bytes)
+    parts.append(masked_tokenme)
+    combined = b"\n---\n".join(parts)
     return hashlib.sha256(combined).hexdigest()[:root_len]
 
 
@@ -2976,12 +3549,14 @@ def stamp_state_root_in_text(
     agents_path: Optional[Path],
     root_len: int = DEFAULT_ROOT_HASH_LEN,
     config_delta_bytes: Optional[bytes] = None,
+    why_sidecars_bytes: Optional[bytes] = None,
 ) -> Tuple[str, str]:
     digest = compute_merkle_state_root_from_text(
         tokenme_text,
         agents_path,
         root_len=root_len,
         config_delta_bytes=config_delta_bytes,
+        why_sidecars_bytes=why_sidecars_bytes,
     )
     stamped = STATE_ROOT_PATTERN.sub(rf"\g<1>{digest}\g<3>", tokenme_text)
     return stamped, digest
@@ -3583,6 +4158,7 @@ def scan_repository(
     cfg: Optional[EffectiveConfig] = None,
     discovered_skim_sidecars: Optional[List[Path]] = None,
     discovered_legacy_l3: Optional[List[Path]] = None,
+    discovered_why_sidecars: Optional[List[Path]] = None,
 ) -> Tuple[List[FileRecord], List[QuarantineEntry], List[str], Dict[str, Dict[str, str]]]:
     """
     Scans the repository, building FileRecords and the global workspace_sig_map[rel_path][anchor] = 6-hex.
@@ -3641,6 +4217,13 @@ def scan_repository(
                         if discovered_skim_sidecars is not None:
                             discovered_skim_sidecars.append(fp)
                 continue
+            if is_why_sidecar_filename(fn):
+                is_git_vis = ctx.git_visible_files is not None and rel_f in ctx.git_visible_files
+                if is_git_vis or not ctx.scoped_matcher.is_entry_ignored(rel_f, fn, is_dir=False):
+                    fp = Path(dirpath) / fn
+                    if fp.is_file() and not fp.is_symlink() and discovered_why_sidecars is not None:
+                        discovered_why_sidecars.append(fp)
+                continue
             if fn.lower().endswith(LEGACY_L3_SIDECAR_SUFFIX):
                 is_git_vis = ctx.git_visible_files is not None and rel_f in ctx.git_visible_files
                 if is_git_vis or not ctx.scoped_matcher.is_entry_ignored(rel_f, fn, is_dir=False):
@@ -3665,6 +4248,8 @@ def scan_repository(
                     discovered_shards.append(fpath)
                 continue
             if fname.lower().endswith(LEGACY_L3_SIDECAR_SUFFIX) and discovered_legacy_l3 is not None:
+                continue
+            if is_why_sidecar_filename(fname):
                 continue
             if ctx.is_file_excluded(rel_file, fname):
                 continue
@@ -3699,7 +4284,12 @@ def scan_repository(
                     arch, opaque_info.est_pages * 25, cfg=active_cfg
                 )
                 c_hash = opaque_info.source_hash[:FILE_CONTENT_HASH_LEN]
-                s_sig = short_sig_hex(f"{opaque_info.modality}:{opaque_info.dimensions}:{opaque_info.pre_scraped_meta}")
+                if opaque_info.modality == "VECTOR_SVG" and opaque_info.svg_anchor_sigs is not None:
+                    anchor_sigs_map = dict(opaque_info.svg_anchor_sigs)
+                    s_sig = anchor_sigs_map["*"]
+                else:
+                    s_sig = short_sig_hex(f"{opaque_info.modality}:{opaque_info.dimensions}:{opaque_info.pre_scraped_meta}")
+                    anchor_sigs_map = {"*": s_sig}
                 ast_col = f"{opaque_info.modality} ({opaque_info.dimensions}) ; meta={opaque_info.pre_scraped_meta}"
                 rec = FileRecord(
                     rel_path=rel_file,
@@ -3715,7 +4305,7 @@ def scan_repository(
                     content_hash=c_hash,
                     struct_sig=s_sig,
                     ast_signature_str=ast_col,
-                    anchor_sigs={"*": s_sig},
+                    anchor_sigs=anchor_sigs_map,
                     is_python=False,
                     is_opaque=True,
                     opaque_info=opaque_info,
@@ -3732,7 +4322,7 @@ def scan_repository(
                     sync_skim_sidecar_file(
                         root, rec, leaf_len=leaf_len, dry_run=dry_run, child_skim_paths=child_paths
                     )
-                workspace_sig_map[rel_file] = {"*": s_sig}
+                workspace_sig_map[rel_file] = anchor_sigs_map
                 records.append(rec)
                 continue
 
@@ -3961,7 +4551,10 @@ def _find_shards_and_sidecars(
     ignore_ctx: Optional[_WorkspaceIgnoreContext] = None,
     legacy_l3_out: Optional[List[Path]] = None,
     strict_legacy_l3: bool = False,
+    why_sidecars_out: Optional[List[Path]] = None,
 ) -> Tuple[List[Path], List[Path]]:
+    """Walk the repository once to discover TOKENME shards, *.skim.txt, legacy *.l3.txt, and *.why.txt sidecars."""
+    # Why not return a 3-tuple: tests/harness.py:L82 and tests/test_v2_2_0_tokenme_sync.py:L648 unpack a 2-tuple (shards, skim_sidecars).
     ctx = (
         None
         if ignore_spec is not None
@@ -4003,6 +4596,17 @@ def _find_shards_and_sidecars(
                         p = Path(dirpath) / fname
                         if p.is_file() and not p.is_symlink():
                             sidecars.append(p)
+            elif is_why_sidecar_filename(fname):
+                if why_sidecars_out is not None:
+                    is_git_vis = (
+                        ctx is not None
+                        and ctx.git_visible_files is not None
+                        and rel_file in ctx.git_visible_files
+                    )
+                    if ctx is None or is_git_vis or not ctx.scoped_matcher.is_entry_ignored(rel_file, fname, is_dir=False):
+                        p = Path(dirpath) / fname
+                        if p.is_file() and not p.is_symlink():
+                            why_sidecars_out.append(p)
             elif fname.lower().endswith(LEGACY_L3_SIDECAR_SUFFIX):
                 if legacy_l3_out is not None:
                     is_git_vis = (
@@ -4403,6 +5007,8 @@ def _hash_ovrd_clean(text: str) -> str:
 
 def normalize_for_ovrd(text: str) -> str:
     _, cleaned = _strip_role_prefixes(text)
+    if "[+why]" in cleaned:
+        cleaned = RE_WHY_BADGE.sub("", cleaned)
     if "[#sig:" in cleaned:
         cleaned = RE_SIG_TAG.sub("", cleaned)
     if "[#ovrd:" in cleaned:
@@ -4492,6 +5098,8 @@ def _verify_file_role_ovrd(
     compute_expected_always: bool = False,
 ) -> Tuple[Optional[Tuple[str, str]], str, str, List[str], bool]:
     prior_drift, bare_role = _strip_role_prefixes(role_summary, sanitize_pipes=True)
+    if "[+why]" in bare_role:
+        bare_role = RE_WHY_BADGE.sub("", bare_role).strip()
     if "[#ovrd:" in bare_role:
         row_ovrds = [m.group(1).lower() for m in RE_OVRD_TAG.finditer(bare_role)]
         prose_only = RE_OVRD_TAG.sub("", bare_role).strip()
@@ -4892,16 +5500,22 @@ _FILES_TABLE_HEADER_BYTES = utf8_byte_len("\n".join(_FILES_TABLE_HEADER)) + 1
 
 
 def _render_file_table_row(rec: FileRecord) -> str:
+    """Render a 5-column # === [FILES] === row, appending [+why] outside budget/ovrd locks when badged."""
+    # Why: Never append [+why] onto unfilled [BOOTSTRAP_REQUIRED] cells so exact placeholder checks still match.
     if rec.is_opaque and rec.opaque_info:
         span_tag = "[COLD_PAYLOAD]" if rec.opaque_info.is_cold_payload else "[INLINE_ASSET]"
     else:
         span_tag = f"[L1-L{rec.line_count}]"
 
     drift_pair, bare_role = _strip_role_prefixes(rec.role_summary, sanitize_pipes=True)
+    if "[+why]" in bare_role:
+        bare_role = RE_WHY_BADGE.sub("", bare_role).strip()
     if drift_pair is not None:
         role_clean = f"[SIG_DRIFT: {drift_pair[0]}->{drift_pair[1]}] {bare_role}"
     else:
         role_clean = bare_role
+    if rec.has_why_sidecar and not any(tok in bare_role for tok in UNFILLED_ROLE_PLACEHOLDERS):
+        role_clean = f"{role_clean} [+why]"
 
     hash_cell = f"{rec.content_hash}:{rec.struct_sig}"
     ast_clean = sanitize_table_code_cell(rec.ast_signature_str)
@@ -5037,6 +5651,7 @@ def build_documents(
     compact_mode: bool = False,
     advisories: Optional[List[str]] = None,
     cfg: Optional[EffectiveConfig] = None,
+    why_sidecars_by_rel: Optional[Dict[str, bytes]] = None,
 ) -> Dict[Path, str]:
     active_cfg = cfg if cfg is not None else DEFAULT_EFFECTIVE_CONFIG
     sh = active_cfg.sharding
@@ -5192,7 +5807,7 @@ def build_documents(
                             else:
                                 target_rec = sub_rec_by_path.get(sf)
                                 if target_rec is not None and f"-> {df}::{ds}" not in target_rec.role_summary:
-                                    clean_base = RE_OVRD_TAG.sub("", target_rec.role_summary).strip()
+                                    clean_base = RE_WHY_BADGE.sub("", RE_OVRD_TAG.sub("", target_rec.role_summary)).strip()
                                     target_rec.role_summary = f"{clean_base} [Coupling: -> {df}::{ds}]"
                                     mutated_paths.add(sf)
                     for m_path in mutated_paths:
@@ -5251,6 +5866,21 @@ def build_documents(
     for ic in inline_candidates:
         unsharded_records.extend(ic.sub_recs)
 
+    for r in unsharded_records:
+        r.assigned_shard = "TOKENME.txt"
+    for sc_cand in sharded_candidates:
+        for r in sc_cand.sub_recs:
+            r.assigned_shard = sc_cand.rel_shard_posix
+
+    shard_why_map: Dict[str, List[Tuple[str, bytes]]] = {}
+    if why_sidecars_by_rel:
+        rec_by_path = {r.rel_path: r for r in records}
+        for rel_why, raw_b in sorted(why_sidecars_by_rel.items()):
+            expected_target = rel_why[: -len(WHY_SIDECAR_SUFFIX)]
+            owner_rec = rec_by_path.get(expected_target)
+            owner_shard = owner_rec.assigned_shard if owner_rec is not None else "TOKENME.txt"
+            shard_why_map.setdefault(owner_shard, []).append((rel_why, raw_b))
+
     for sc_cand in sorted(sharded_candidates, key=lambda c: c.sub_name):
         for r in sc_cand.sub_recs:
             r.assigned_shard = sc_cand.rel_shard_posix
@@ -5282,8 +5912,15 @@ def build_documents(
 
         raw_shard_text = "\n".join(shard_lines).rstrip() + "\n"
         local_agents = root / sc_cand.sub_name / "AGENTS.md"
+        child_why_bytes = serialize_why_sidecars_preimage(
+            shard_why_map.get(sc_cand.rel_shard_posix, ())
+        )
         stamped_shard_text, child_root = stamp_state_root_in_text(
-            raw_shard_text, local_agents, root_len=root_len, config_delta_bytes=None
+            raw_shard_text,
+            local_agents,
+            root_len=root_len,
+            config_delta_bytes=None,
+            why_sidecars_bytes=child_why_bytes,
         )
         outputs[root / sc_cand.rel_shard_posix] = stamped_shard_text
         mounted_shards.append(
@@ -5455,11 +6092,13 @@ def build_documents(
     root_lines.extend(render_quarantine_section(quarantine_log))
 
     raw_root_text = "\n".join(root_lines).rstrip() + "\n"
+    root_why_bytes = serialize_why_sidecars_preimage(shard_why_map.get("TOKENME.txt", ()))
     stamped_root_text, _ = stamp_state_root_in_text(
         raw_root_text,
         root / "AGENTS.md",
         root_len=root_len,
         config_delta_bytes=active_cfg.config_delta_bytes,
+        why_sidecars_bytes=root_why_bytes,
     )
     outputs[root / "TOKENME.txt"] = stamped_root_text
     return outputs
@@ -5680,6 +6319,7 @@ def _validate_skim_sidecars(
                     entry.is_file()
                     and not entry.is_symlink()
                     and not is_skim_sidecar_filename(nm)
+                    and not is_why_sidecar_filename(nm)
                     and not nm.lower().endswith(LEGACY_L3_SIDECAR_SUFFIX)
                     and not (nm.startswith("TOKENME") and nm.endswith(".txt"))
                 ):
@@ -5868,6 +6508,284 @@ def _validate_skim_sidecars(
     return check_errors, triage_findings, asset_coupled_digests
 
 
+def _validate_why_sidecars(
+    root: Path,
+    why_paths: Sequence[Path],
+    all_rows: Dict[str, HarvestedRow],
+    live_sigs_by_file: Dict[str, Dict[str, str]],
+    cli_cmd: str,
+    preloaded_parsed: Optional[Sequence[ParsedWhySidecar]] = None,
+    valid_targets: Optional[Set[str]] = None,
+) -> Tuple[List[str], List[TriageItem], List[TriageItem]]:
+    """Validate *.why.txt sidecars, anchor locks, Check: watches, and [+why] parity for --check and --triage."""
+    # Why: Sharing one validator between --check and --triage with preloaded_parsed prevents rule drift and duplicate disk reads.
+    check_errors: List[str] = []
+    blocking_items: List[TriageItem] = []
+    advisory_items: List[TriageItem] = []
+
+    parsed_list: List[ParsedWhySidecar]
+    if preloaded_parsed is not None:
+        parsed_list = list(preloaded_parsed)
+    else:
+        parsed_list = []
+        for wp in sorted(why_paths, key=lambda p: p.as_posix()):
+            rel_why = wp.relative_to(root).as_posix()
+            try:
+                raw_b = wp.read_bytes()
+            except OSError as exc:
+                check_errors.append(f"Failed to read why sidecar `{rel_why}`: {exc}")
+                blocking_items.append(
+                    TriageItem(
+                        item_type="WHY_SYNTAX_ERROR",
+                        target_shard=rel_why,
+                        line_anchor="Line 1",
+                        current_text=f"Failed to read why sidecar: {exc}",
+                        recommended_action=f"Repair readability of `{rel_why}` and run `{cli_cmd} --sync`.",
+                    )
+                )
+                continue
+            parsed_list.append(parse_why_sidecar_bytes(rel_why, raw_b))
+
+    why_targets_present: Set[str] = set()
+    for pw in parsed_list:
+        rel_why = pw.rel_why
+        why_targets_present.add(pw.expected_target)
+        if pw.syntax_errors:
+            for ln_no, err_msg in pw.syntax_errors:
+                check_errors.append(f"Why sidecar `{rel_why}` Line {ln_no}: {err_msg}")
+                blocking_items.append(
+                    TriageItem(
+                        item_type="WHY_SYNTAX_ERROR",
+                        target_shard=rel_why,
+                        line_anchor=f"Line {ln_no}",
+                        tracked_file=pw.expected_target,
+                        current_text=err_msg,
+                        recommended_action=f"Fix 4-column table grammar at Line {ln_no} in `{rel_why}` and run `{cli_cmd} --sync`.",
+                    )
+                )
+            continue
+
+        if pw.declared_target != pw.expected_target:
+            check_errors.append(
+                f"Why sidecar `{rel_why}` TARGET mismatch: declared `{pw.declared_target}` != expected `{pw.expected_target}`."
+            )
+            blocking_items.append(
+                TriageItem(
+                    item_type="ORPHANED_WHY_ANCHOR",
+                    target_shard=rel_why,
+                    line_anchor="Line 1",
+                    tracked_file=pw.expected_target,
+                    current_text=f"Declared TARGET `{pw.declared_target}` != expected `{pw.expected_target}`.",
+                    recommended_action=f"Update `# TOKENME WHY SIDECAR | TARGET:` in `{rel_why}` or retire orphaned sidecar.",
+                )
+            )
+            continue
+
+        target_known = (
+            pw.expected_target in valid_targets
+            if valid_targets is not None
+            else pw.expected_target in all_rows
+        )
+        if not target_known:
+            check_errors.append(
+                f"Orphaned why sidecar `{rel_why}`: parent `{pw.expected_target}` is not indexed in TOKENME manifests."
+            )
+            blocking_items.append(
+                TriageItem(
+                    item_type="ORPHANED_WHY_ANCHOR",
+                    target_shard=rel_why,
+                    line_anchor="Line 1",
+                    tracked_file=pw.expected_target,
+                    current_text=f"Parent target `{pw.expected_target}` does not exist on disk.",
+                    recommended_action=f"Update `# TOKENME WHY SIDECAR | TARGET:` in `{rel_why}` or retire orphaned sidecar.",
+                )
+            )
+            continue
+
+        target_sigs = live_sigs_by_file.get(pw.expected_target)
+        if target_sigs is None:
+            check_errors.append(
+                f"Orphaned why sidecar `{rel_why}`: parent `{pw.expected_target}` is missing or unreadable on disk."
+            )
+            blocking_items.append(
+                TriageItem(
+                    item_type="ORPHANED_WHY_ANCHOR",
+                    target_shard=rel_why,
+                    line_anchor="Line 1",
+                    tracked_file=pw.expected_target,
+                    current_text=f"Parent target `{pw.expected_target}` is missing or unreadable on disk.",
+                    recommended_action=f"Update `# TOKENME WHY SIDECAR | TARGET:` in `{rel_why}` or retire orphaned sidecar.",
+                )
+            )
+            continue
+
+        for wrow in pw.rows:
+            row_clean = True
+            if wrow.anchor not in target_sigs:
+                row_clean = False
+                check_errors.append(
+                    f"ORPHANED_WHY_ANCHOR in `{rel_why}` Line {wrow.line_no}: anchor `{wrow.anchor}` missing from `{pw.expected_target}`."
+                )
+                blocking_items.append(
+                    TriageItem(
+                        item_type="ORPHANED_WHY_ANCHOR",
+                        target_shard=rel_why,
+                        line_anchor=f"Line {wrow.line_no}",
+                        tracked_file=pw.expected_target,
+                        current_text=f"Anchor `{wrow.anchor}` not found in `{pw.expected_target}` ({wrow.rationale})",
+                        recommended_action=f"Update or retire deleted anchor `{wrow.anchor}` at Line {wrow.line_no} in `{rel_why}`.",
+                    )
+                )
+            else:
+                live_sig = target_sigs[wrow.anchor]
+                if wrow.recorded_sig is None:
+                    row_clean = False
+                    check_errors.append(
+                        f"Unstamped why anchor `{wrow.anchor}` in `{rel_why}` Line {wrow.line_no}; run `{cli_cmd} --sync`."
+                    )
+                    blocking_items.append(
+                        TriageItem(
+                            item_type="WHY_ANCHOR_DRIFT",
+                            target_shard=rel_why,
+                            line_anchor=f"Line {wrow.line_no}",
+                            tracked_file=pw.expected_target,
+                            current_text=f"Unstamped anchor `{wrow.anchor}`: {wrow.rationale}",
+                            hash_delta=f"NONE -> {live_sig}",
+                            recommended_action=f"Run `{cli_cmd} --sync` to stamp initial `[#sig:{live_sig}]` lock.",
+                        )
+                    )
+                elif wrow.recorded_sig != live_sig:
+                    row_clean = False
+                    drift_kind = "VERIFY_WHY_INVARIANT" if wrow.is_human_locked else "WHY_ANCHOR_DRIFT"
+                    check_errors.append(
+                        f"{drift_kind} in `{rel_why}` Line {wrow.line_no}: anchor `{wrow.anchor}` drifted (`{wrow.recorded_sig}` != `{live_sig}`)."
+                    )
+                    if wrow.is_human_locked:
+                        rec_act = (
+                            f"HUMAN_LOCKED invariant violated on `{pw.expected_target}::{wrow.anchor}`. "
+                            f"Revert change or have a human run `{cli_cmd} --ack {pw.expected_target}` in an interactive TTY."
+                        )
+                    else:
+                        rec_act = (
+                            f"Verify rationale at Line {wrow.line_no} in `{rel_why}`; "
+                            f"run `{cli_cmd} --ack {pw.expected_target}` if mutation is intentional."
+                        )
+                    blocking_items.append(
+                        TriageItem(
+                            item_type=drift_kind,
+                            target_shard=rel_why,
+                            line_anchor=f"Line {wrow.line_no}",
+                            tracked_file=pw.expected_target,
+                            current_text=wrow.rationale,
+                            hash_delta=f"{wrow.recorded_sig} -> {live_sig}",
+                            recommended_action=rec_act,
+                        )
+                    )
+
+            if wrow.watch_file is not None and wrow.watch_anchor is not None:
+                watch_sigs = live_sigs_by_file.get(wrow.watch_file)
+                if watch_sigs is None or wrow.watch_anchor not in watch_sigs:
+                    row_clean = False
+                    check_errors.append(
+                        f"ORPHANED_WHY_ANCHOR in `{rel_why}` Line {wrow.line_no}: watched target `{wrow.watch_file}::{wrow.watch_anchor}` is missing."
+                    )
+                    blocking_items.append(
+                        TriageItem(
+                            item_type="ORPHANED_WHY_ANCHOR",
+                            target_shard=rel_why,
+                            line_anchor=f"Line {wrow.line_no}",
+                            tracked_file=pw.expected_target,
+                            current_text=f"Watched anchor `{wrow.watch_file}::{wrow.watch_anchor}` not found ({wrow.rationale})",
+                            recommended_action=f"Repair or retire broken `Check:` directive at Line {wrow.line_no} in `{rel_why}`.",
+                        )
+                    )
+                else:
+                    live_csig = watch_sigs[wrow.watch_anchor]
+                    if wrow.check_sig is None:
+                        row_clean = False
+                        check_errors.append(
+                            f"Unstamped Check watch `{wrow.watch_file}::{wrow.watch_anchor}` in `{rel_why}` Line {wrow.line_no}; run `{cli_cmd} --sync`."
+                        )
+                        blocking_items.append(
+                            TriageItem(
+                                item_type="WHY_ANCHOR_DRIFT",
+                                target_shard=rel_why,
+                                line_anchor=f"Line {wrow.line_no}",
+                                tracked_file=pw.expected_target,
+                                current_text=f"Unstamped Check watch `{wrow.watch_file}::{wrow.watch_anchor}`: {wrow.rationale}",
+                                hash_delta=f"NONE -> {live_csig}",
+                                recommended_action=f"Run `{cli_cmd} --sync` to stamp initial `[#check_sig:{live_csig}]` watch.",
+                            )
+                        )
+                    elif wrow.check_sig != live_csig:
+                        row_clean = False
+                        check_errors.append(
+                            f"TRANSIENT_CHECK_TRIGGERED in `{rel_why}` Line {wrow.line_no}: watched `{wrow.watch_file}::{wrow.watch_anchor}` drifted (`{wrow.check_sig}` != `{live_csig}`)."
+                        )
+                        blocking_items.append(
+                            TriageItem(
+                                item_type="TRANSIENT_CHECK_TRIGGERED",
+                                target_shard=rel_why,
+                                line_anchor=f"Line {wrow.line_no}",
+                                tracked_file=pw.expected_target,
+                                current_text=f"Upstream `{wrow.watch_file}::{wrow.watch_anchor}` changed: {wrow.rationale}",
+                                hash_delta=f"{wrow.check_sig} -> {live_csig}",
+                                recommended_action=(
+                                    f"Review upstream `{wrow.watch_file}::{wrow.watch_anchor}`; "
+                                    f"resolve hold and retire row in `{rel_why}`, or run `{cli_cmd} --ack {pw.expected_target}`."
+                                ),
+                            )
+                        )
+
+            if row_clean and wrow.cls_name == "TRANSIENT":
+                advisory_items.append(
+                    TriageItem(
+                        item_type="ACTIVE_TRANSIENT_HOLD (ADVISORY)",
+                        target_shard=rel_why,
+                        line_anchor=f"Line {wrow.line_no}",
+                        tracked_file=pw.expected_target,
+                        current_text=f"{wrow.anchor}: {wrow.rationale} | Clear: {wrow.authority_raw}",
+                        recommended_action=(
+                            f"Optional advisory (non-blocking): Review clear condition at Line {wrow.line_no} in `{rel_why}` and retire row once resolved."
+                        ),
+                    )
+                )
+
+    for rel_p, h_row in sorted(all_rows.items()):
+        has_badge = "[+why]" in h_row.role_summary
+        has_sidecar = rel_p in why_targets_present
+        if has_sidecar and not has_badge:
+            check_errors.append(
+                f"Missing `[+why]` badge on `{rel_p}` in `{h_row.shard_rel_posix}`; run `{cli_cmd} --sync`."
+            )
+            blocking_items.append(
+                TriageItem(
+                    item_type="WHY_ANCHOR_DRIFT",
+                    target_shard=h_row.shard_rel_posix,
+                    line_anchor=f"Line {h_row.line_number}",
+                    tracked_file=rel_p,
+                    current_text=f"Parent row `{rel_p}` is missing `[+why]` badge for `{rel_p}{WHY_SIDECAR_SUFFIX}`.",
+                    recommended_action=f"Run `{cli_cmd} --sync` to stamp `[+why]` badge and couple `# STATE_ROOT`.",
+                )
+            )
+        elif has_badge and not has_sidecar:
+            check_errors.append(
+                f"Stale `[+why]` badge on `{rel_p}` in `{h_row.shard_rel_posix}` (missing `{rel_p}{WHY_SIDECAR_SUFFIX}`); run `{cli_cmd} --sync`."
+            )
+            blocking_items.append(
+                TriageItem(
+                    item_type="WHY_ANCHOR_DRIFT",
+                    target_shard=h_row.shard_rel_posix,
+                    line_anchor=f"Line {h_row.line_number}",
+                    tracked_file=rel_p,
+                    current_text=f"Stale `[+why]` badge on `{rel_p}` after `{rel_p}{WHY_SIDECAR_SUFFIX}` removal.",
+                    recommended_action=f"Run `{cli_cmd} --sync` to strip stale `[+why]` badge and reseal `# STATE_ROOT`.",
+                )
+            )
+
+    return check_errors, blocking_items, advisory_items
+
+
 def run_triage_dispatcher(
     root: Path,
     max_size_bytes: int,
@@ -5889,14 +6807,15 @@ def run_triage_dispatcher(
         root,
         leaf_len=eff_adr_len,
         custom_dir=custom_adr_dir,
-        include_sigs=False,
+        include_sigs=True,
         ignore_ctx=ignore_ctx,
         cfg=active_cfg,
     )
     discovered_shards: List[Path] = []
     discovered_skim_sidecars: List[Path] = []
     discovered_legacy_l3: List[Path] = []
-    records, _, _, _ = scan_repository(
+    discovered_why_sidecars: List[Path] = []
+    records, _, _, workspace_sig_map = scan_repository(
         root,
         max_size_bytes=max_size_bytes,
         leaf_len=leaf_len,
@@ -5907,6 +6826,7 @@ def run_triage_dispatcher(
         cfg=active_cfg,
         discovered_skim_sidecars=discovered_skim_sidecars,
         discovered_legacy_l3=discovered_legacy_l3,
+        discovered_why_sidecars=discovered_why_sidecars,
     )
     preloaded_shard_texts: Dict[str, str] = {}
     legacy_reason = _detect_legacy_v2_artifacts(
@@ -6028,8 +6948,15 @@ def run_triage_dispatcher(
         prior_drift, prose_only, expected_ovrd, row_ovrds, has_valid_ovrd = _verify_file_role_ovrd(
             h_row.role_summary
         )
+        is_non_skim_svg = (
+            rec.opaque_info is not None
+            and rec.opaque_info.modality == "VECTOR_SVG"
+            and not rec.opaque_info.sidecar_rel_path
+        )
         has_live_drift = h_row.content_hash.lower() != rec.content_hash.lower() and (
-            rec.is_opaque or h_row.struct_sig.lower() != rec.struct_sig.lower() or strict_bytes
+            (rec.is_opaque and not is_non_skim_svg)
+            or h_row.struct_sig.lower() != rec.struct_sig.lower()
+            or strict_bytes
         )
         if prior_drift is not None or has_live_drift:
             stale_rows.append((rel_path, h_row, rec, prior_drift))
@@ -6324,6 +7251,30 @@ def run_triage_dispatcher(
                 )
             )
 
+    if discovered_why_sidecars:
+        for rel_p, h_row in all_rows.items():
+            rec = disk_map.get(rel_p)
+            if rec is not None and h_row.ast_signature:
+                clean_col4 = sanitize_table_code_cell(h_row.ast_signature)
+                m_syms = RE_AGENT_DECLARED_SYMS.match(clean_col4)
+                if m_syms is not None:
+                    sig_bucket = workspace_sig_map.setdefault(rel_p, {"*": rec.struct_sig})
+                    for tok in m_syms.group("body_list").split(","):
+                        tok_clean = tok.strip()
+                        if tok_clean and tok_clean.lower() not in {"none", "side-effect", "side-effect-only"}:
+                            sig_bucket[tok_clean] = rec.struct_sig
+
+    _, why_blocking, why_advisories = _validate_why_sidecars(
+        root,
+        discovered_why_sidecars,
+        all_rows=all_rows,
+        live_sigs_by_file=workspace_sig_map,
+        cli_cmd=cli_cmd,
+        valid_targets=set(disk_map) if discovered_why_sidecars else set(),
+    )
+    blocking_items.extend(why_blocking)
+    advisory_items.extend(why_advisories)
+
     blocking_items.extend(adr_blocking_items)
 
     for rel_adr, h_adr, live_adr, drift_pair in stale_adrs:
@@ -6440,12 +7391,24 @@ def run_atomic_ack(
     active_cfg = cfg if cfg is not None else DEFAULT_EFFECTIVE_CONFIG
     eff_adr_len = _resolve_adr_hash_len(leaf_len, adr_hash_len)
     normalized_targets: List[str] = []
+    seen_targets: Set[str] = set()
     for raw_f in ack_files:
         rel_s = _normalize_repo_rel_path(root, raw_f)
         if rel_s is None:
             print(f"[ERROR] File outside repository root: {raw_f}", file=sys.stderr)
             return 2
-        normalized_targets.append(rel_s)
+        if is_why_sidecar_filename(Path(rel_s).name):
+            parent_rel = rel_s[: -len(WHY_SIDECAR_SUFFIX)]
+            if not parent_rel or not (root / parent_rel).is_file():
+                print(
+                    f"[WHY ACK REJECTED] Exit 2: Orphaned why sidecar `{rel_s}` has no parent file `{parent_rel}` on disk.",
+                    file=sys.stderr,
+                )
+                return 2
+            rel_s = parent_rel
+        if rel_s not in seen_targets:
+            seen_targets.add(rel_s)
+            normalized_targets.append(rel_s)
 
     for target in normalized_targets:
         if not (root / target).is_file():
@@ -6457,10 +7420,16 @@ def run_atomic_ack(
 
     ignore_ctx = _build_workspace_ignore_context(root, cfg=active_cfg)
     adr_records = discover_adr_records(
-        root, leaf_len=eff_adr_len, custom_dir=custom_adr_dir, ignore_ctx=ignore_ctx, cfg=active_cfg
+        root,
+        leaf_len=eff_adr_len,
+        custom_dir=custom_adr_dir,
+        include_sigs=True,
+        ignore_ctx=ignore_ctx,
+        cfg=active_cfg,
     )
     discovered_shards: List[Path] = []
     discovered_legacy_l3: List[Path] = []
+    discovered_why_sidecars: List[Path] = []
     records, quarantine_log, runtimes, workspace_sig_map = scan_repository(
         root,
         max_size_bytes=max_size_bytes,
@@ -6471,6 +7440,7 @@ def run_atomic_ack(
         ignore_ctx=ignore_ctx,
         cfg=active_cfg,
         discovered_legacy_l3=discovered_legacy_l3,
+        discovered_why_sidecars=discovered_why_sidecars,
     )
     preloaded_shard_texts: Dict[str, str] = {}
     legacy_reason = _detect_legacy_v2_artifacts(
@@ -6557,6 +7527,93 @@ def run_atomic_ack(
             cleaned_edges.append((ln_no, stripped_edge))
         st.topology_entries = cleaned_edges
 
+    why_by_target: Dict[str, Path] = {}
+    why_bytes_by_rel: Dict[str, bytes] = {}
+    for wp in sorted(discovered_why_sidecars, key=lambda p: p.as_posix()):
+        rel_why = wp.relative_to(root).as_posix()
+        try:
+            raw_b = wp.read_bytes()
+        except OSError:
+            continue
+        why_bytes_by_rel[rel_why] = raw_b
+        expected_target = rel_why[: -len(WHY_SIDECAR_SUFFIX)]
+        why_by_target[expected_target] = wp
+        target_rec = rec_map.get(expected_target)
+        if target_rec is not None:
+            target_rec.has_why_sidecar = True
+
+    why_writes: Dict[Path, str] = {}
+    for target in normalized_targets:
+        wp = why_by_target.get(target)
+        if wp is None:
+            continue
+        rel_why = wp.relative_to(root).as_posix()
+        raw_b = why_bytes_by_rel[rel_why]
+        pw = parse_why_sidecar_bytes(rel_why, raw_b)
+        if pw.syntax_errors:
+            first_ln, first_err = pw.syntax_errors[0]
+            print(
+                f"[WHY ACK REJECTED] Exit 2: Syntax error in `{rel_why}` Line {first_ln}: {first_err}",
+                file=sys.stderr,
+            )
+            return 2
+        if pw.declared_target != target:
+            print(
+                f"[WHY ACK REJECTED] Exit 2: `{rel_why}` TARGET `{pw.declared_target}` does not match `{target}`.",
+                file=sys.stderr,
+            )
+            return 2
+        target_sigs = workspace_sig_map.get(target, {})
+        new_row_sigs: List[Tuple[Optional[str], Optional[str]]] = []
+        human_locked_drifts: List[str] = []
+        any_changed = False
+        for wrow in pw.rows:
+            if wrow.anchor not in target_sigs:
+                print(
+                    f"[WHY ACK REJECTED] Exit 2: ORPHANED_WHY_ANCHOR `{wrow.anchor}` in `{rel_why}` Line {wrow.line_no} is missing from `{target}`.",
+                    file=sys.stderr,
+                )
+                return 2
+            live_sig = target_sigs[wrow.anchor]
+            anchor_drifted = wrow.recorded_sig != live_sig
+            if anchor_drifted:
+                any_changed = True
+            out_csig: Optional[str] = None
+            check_drifted = False
+            if wrow.watch_file is not None and wrow.watch_anchor is not None:
+                watch_sigs = workspace_sig_map.get(wrow.watch_file, {})
+                if wrow.watch_anchor not in watch_sigs:
+                    print(
+                        f"[WHY ACK REJECTED] Exit 2: ORPHANED_WHY_ANCHOR watched target `{wrow.watch_file}::{wrow.watch_anchor}` in `{rel_why}` Line {wrow.line_no} is missing.",
+                        file=sys.stderr,
+                    )
+                    return 2
+                live_csig = watch_sigs[wrow.watch_anchor]
+                check_drifted = wrow.check_sig != live_csig
+                if check_drifted:
+                    any_changed = True
+                out_csig = live_csig
+            if wrow.is_human_locked and (anchor_drifted or check_drifted):
+                parts_desc: List[str] = []
+                if anchor_drifted:
+                    parts_desc.append(f"{wrow.anchor} ({wrow.recorded_sig or 'NONE'}->{live_sig})")
+                if check_drifted and wrow.watch_file is not None and wrow.watch_anchor is not None:
+                    parts_desc.append(
+                        f"Check {wrow.watch_file}::{wrow.watch_anchor} ({wrow.check_sig or 'NONE'}->{out_csig})"
+                    )
+                human_locked_drifts.append(
+                    f"  - Line {wrow.line_no}: {'; '.join(parts_desc)} - {wrow.rationale}"
+                )
+            new_row_sigs.append((live_sig, out_csig))
+        if human_locked_drifts:
+            drifted_summary = "\n".join(human_locked_drifts)
+            if not _confirm_interactive_tty_why_ack(rel_why, drifted_summary):
+                return 2
+        if any_changed:
+            restamped_text = _render_why_sidecar_text(pw, new_row_sigs)
+            why_writes[wp] = restamped_text
+            why_bytes_by_rel[rel_why] = restamped_text.encode("utf-8")
+
     _flush_pending_skim_stubs(root, records)
 
     outputs = build_documents(
@@ -6570,12 +7627,13 @@ def run_atomic_ack(
         root_len=root_len,
         advisories=advisories,
         cfg=active_cfg,
+        why_sidecars_by_rel=why_bytes_by_rel,
     )
     for adv in dict.fromkeys(advisories):
         print(adv, file=sys.stderr)
     atomic_commit_outputs(
         root,
-        outputs,
+        {**why_writes, **outputs},
         clean_stale_shards=True,
         known_existing_shards=discovered_shards,
     )
@@ -6593,16 +7651,22 @@ def _is_interactive_tty() -> bool:
     return True
 
 
-def _confirm_interactive_tty_override(
-    target_label: str, metrics_desc: str, expected_sig: str
+def _prompt_tty_csprng_challenge(
+    banner_text: str,
+    action_desc: str,
+    reject_prefix: str,
+    abort_prefix: str,
+    require_tty_msg: str,
 ) -> bool:
-    if not _is_interactive_tty():
+    """Prompt an interactive controlling terminal (CONIN$ / /dev/tty) for a 4-char CSPRNG confirmation code."""
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        print(f"{reject_prefix} Exit 2: {require_tty_msg}", file=sys.stderr)
         return False
     challenge = "".join(secrets.choice(_CHALLENGE_ALPHABET) for _ in range(4))
     tty_dev = "CONIN$" if os.name == "nt" else "/dev/tty"
     prompt = (
-        f"[BUDGET OVERRIDE] Target: {target_label} ({metrics_desc})\n"
-        f"Enter 4-character challenge code [{challenge}] to stamp [#ovrd:{expected_sig}]: "
+        f"{banner_text}\n"
+        f"Enter 4-character challenge code [{challenge}] to {action_desc}: "
     )
     try:
         with open(tty_dev, "r", encoding="utf-8") as tty_in:
@@ -6611,17 +7675,48 @@ def _confirm_interactive_tty_override(
             resp = tty_in.readline().strip()
     except OSError as exc:
         print(
-            f"[OVERRIDE REJECTED] Exit 2: Unable to open controlling terminal ({tty_dev}): {exc}",
+            f"{reject_prefix} Exit 2: Unable to open controlling terminal ({tty_dev}): {exc}",
             file=sys.stderr,
         )
         return False
     if resp != challenge:
-        print("[OVERRIDE ABORTED] Exit 2: Challenge code mismatch.", file=sys.stderr)
+        print(f"{abort_prefix} Exit 2: Challenge code mismatch.", file=sys.stderr)
         return False
     return True
 
 
+def _confirm_interactive_tty_override(
+    target_label: str, metrics_desc: str, expected_sig: str
+) -> bool:
+    return _prompt_tty_csprng_challenge(
+        banner_text=f"[BUDGET OVERRIDE] Target: {target_label} ({metrics_desc})",
+        action_desc=f"stamp [#ovrd:{expected_sig}]",
+        reject_prefix="[OVERRIDE REJECTED]",
+        abort_prefix="[OVERRIDE ABORTED]",
+        require_tty_msg="`--override-budget` requires an interactive human TTY session.",
+    )
+
+
 _DEFAULT_CONFIRM_INTERACTIVE_TTY_OVERRIDE = _confirm_interactive_tty_override
+
+
+def _confirm_interactive_tty_why_ack(
+    rel_why_posix: str, drifted_rows_summary: str
+) -> bool:
+    """Require interactive TTY CSPRNG confirmation before acknowledging drifted HUMAN_LOCKED *.why.txt constraints."""
+    return _prompt_tty_csprng_challenge(
+        banner_text=f"[HUMAN_LOCKED WHY ACK] Sidecar: {rel_why_posix}\n{drifted_rows_summary}",
+        action_desc=f"re-lock HUMAN_LOCKED constraints in {rel_why_posix}",
+        reject_prefix="[WHY ACK REJECTED]",
+        abort_prefix="[WHY ACK ABORTED]",
+        require_tty_msg=(
+            f"'{rel_why_posix}' contains drifted HUMAN_LOCKED causal constraint(s); "
+            "interactive human TTY confirmation is required."
+        ),
+    )
+
+
+_DEFAULT_CONFIRM_INTERACTIVE_TTY_WHY_ACK = _confirm_interactive_tty_why_ack
 
 
 def _parse_override_target(
@@ -6830,6 +7925,7 @@ def run_interactive_budget_override(
 
     discovered_shards: List[Path] = []
     discovered_legacy_l3: List[Path] = []
+    discovered_why_sidecars: List[Path] = []
     records, quarantine_log, runtimes, workspace_sig_map = scan_repository(
         root,
         max_size_bytes=max_size_bytes,
@@ -6840,6 +7936,7 @@ def run_interactive_budget_override(
         ignore_ctx=ignore_ctx,
         cfg=active_cfg,
         discovered_legacy_l3=discovered_legacy_l3,
+        discovered_why_sidecars=discovered_why_sidecars,
     )
     preloaded_shard_texts: Dict[str, str] = {}
     legacy_reason = _detect_legacy_v2_artifacts(
@@ -6853,6 +7950,7 @@ def run_interactive_budget_override(
     )
     merge_harvested_rows_and_hydrate_symbols(records, all_rows, workspace_sig_map, None)
     merge_harvested_adr_rows(adr_records, shard_states)
+    why_bytes_by_rel = _load_why_sidecars_readonly(root, discovered_why_sidecars, records)
     has_child_shards = any(k != "TOKENME.txt" for k in shard_states)
 
     if mode == "PURPOSE":
@@ -6887,6 +7985,7 @@ def run_interactive_budget_override(
         root_len=root_len,
         advisories=post_advisories,
         cfg=active_cfg,
+        why_sidecars_by_rel=why_bytes_by_rel,
     )
     atomic_commit_outputs(
         root,
@@ -6920,6 +8019,8 @@ def _run_integrity_check_with_state(
     List[ADRRecord],
     Dict[str, str],
 ]:
+    """Run read-only Merkle STATE_ROOT, ADR, *.skim.txt, and *.why.txt integrity checks, returning state for --staged."""
+    # Why: Shard discovery and file-row harvesting precede STATE_ROOT verification so shard-grouped *.why.txt bytes can bind conditionally.
     if cfg is None:
         try:
             active_cfg = load_repo_config(root)
@@ -6983,30 +8084,21 @@ def _run_integrity_check_with_state(
         except OSError:
             pass
 
-    m_root = STATE_ROOT_PATTERN.search(root_text)
-    if not m_root:
-        errors_exit2.append("Root `TOKENME.txt` is missing `# STATE_ROOT: <hex>` header.")
-    else:
-        recorded_root = m_root.group(2)
-        expected_root = compute_merkle_state_root_from_text(
-            root_text,
-            agents_file,
-            root_len=len(recorded_root) if len(recorded_root) >= 8 else root_len,
-            agents_bytes=agents_canonical,
-            config_delta_bytes=active_cfg.config_delta_bytes,
-        )
-        if recorded_root != expected_root:
-            errors_exit2.append(f"Root STATE_ROOT mismatch: recorded `{recorded_root}` != computed `{expected_root}`.")
-
     ctx = (
         ignore_ctx
         if ignore_ctx is not None
         else _build_workspace_ignore_context(root, allow_git_subprocess=False, cfg=active_cfg)
     )
     legacy_l3_paths: List[Path] = []
+    why_paths: List[Path] = []
     shard_paths, sidecar_paths = _find_shards_and_sidecars(
-        root, include_sidecars=True, ignore_ctx=ctx, legacy_l3_out=legacy_l3_paths
+        root,
+        include_sidecars=True,
+        ignore_ctx=ctx,
+        legacy_l3_out=legacy_l3_paths,
+        why_sidecars_out=why_paths,
     )
+    all_sidecar_paths = sidecar_paths + why_paths
     preloaded_shard_texts: Dict[str, str] = {"TOKENME.txt": root_text}
     legacy_reason = _detect_legacy_v2_artifacts(
         root, shard_paths, legacy_l3_paths, preloaded_texts=preloaded_shard_texts
@@ -7016,7 +8108,7 @@ def _run_integrity_check_with_state(
             2,
             [_format_legacy_v2_error(legacy_reason)],
             shard_paths,
-            sidecar_paths,
+            all_sidecar_paths,
             {},
             [],
             {},
@@ -7185,40 +8277,88 @@ def _run_integrity_check_with_state(
         )
 
     all_rows: Dict[str, HarvestedRow] = {}
+    shard_scans: Dict[str, HarvestedShardState] = {"TOKENME.txt": root_scan}
+    shard_texts: Dict[str, str] = {"TOKENME.txt": root_text}
+    for h_row in root_scan.file_rows:
+        all_rows[h_row.rel_path] = h_row
+
+    for shard_path in shard_paths:
+        rel_sh = shard_path.relative_to(root).as_posix()
+        if rel_sh == "TOKENME.txt":
+            continue
+        if rel_sh == DECISIONS_SHARD_FILENAME and dec_txt is not None:
+            txt = dec_txt
+        elif rel_sh in preloaded_shard_texts:
+            txt = preloaded_shard_texts[rel_sh].strip()
+        else:
+            txt = shard_path.read_text(encoding="utf-8", errors="ignore").replace("\r\n", "\n").strip()
+        if rel_sh == DECISIONS_SHARD_FILENAME and decisions_scan is not None:
+            scan = decisions_scan
+        else:
+            scan = _scan_shard_lines(rel_sh, txt.splitlines(), collect_check_gates=True)
+        shard_texts[rel_sh] = txt
+        shard_scans[rel_sh] = scan
+        for h_row in scan.file_rows:
+            all_rows[h_row.rel_path] = h_row
+
+    parsed_whys: List[ParsedWhySidecar] = []
+    shard_why_map: Dict[str, List[Tuple[str, bytes]]] = {}
+    for wp in sorted(why_paths, key=lambda p: p.as_posix()):
+        rel_why = wp.relative_to(root).as_posix()
+        try:
+            raw_b = wp.read_bytes()
+        except OSError as exc:
+            errors_exit2.append(f"Failed to read why sidecar `{rel_why}`: {exc}")
+            continue
+        pw = parse_why_sidecar_bytes(rel_why, raw_b)
+        parsed_whys.append(pw)
+        owner_row = all_rows.get(pw.expected_target)
+        owner_shard = owner_row.shard_rel_posix if owner_row is not None else "TOKENME.txt"
+        shard_why_map.setdefault(owner_shard, []).append((rel_why, raw_b))
+
+    m_root = STATE_ROOT_PATTERN.search(root_text)
+    if not m_root:
+        errors_exit2.append("Root `TOKENME.txt` is missing `# STATE_ROOT: <hex>` header.")
+    else:
+        recorded_root = m_root.group(2)
+        root_why_bytes = serialize_why_sidecars_preimage(shard_why_map.get("TOKENME.txt", ()))
+        expected_root = compute_merkle_state_root_from_text(
+            root_text,
+            agents_file,
+            root_len=len(recorded_root) if len(recorded_root) >= 8 else root_len,
+            agents_bytes=agents_canonical,
+            config_delta_bytes=active_cfg.config_delta_bytes,
+            why_sidecars_bytes=root_why_bytes,
+        )
+        if recorded_root != expected_root:
+            errors_exit2.append(f"Root STATE_ROOT mismatch: recorded `{recorded_root}` != computed `{expected_root}`.")
+
     unpopulated_non_py: List[str] = []
     budget_advisories: List[str] = []
     has_child_shards = bool(root_scan.shard_roots)
     for shard_path in shard_paths:
         rel_sh = shard_path.relative_to(root).as_posix()
-        if rel_sh == "TOKENME.txt":
-            scan = root_scan
-        else:
-            if rel_sh == DECISIONS_SHARD_FILENAME and dec_txt is not None:
-                txt = dec_txt
-            elif rel_sh in preloaded_shard_texts:
-                txt = preloaded_shard_texts[rel_sh].strip()
-            else:
-                txt = shard_path.read_text(encoding="utf-8", errors="ignore").replace("\r\n", "\n").strip()
+        scan = shard_scans[rel_sh]
+        if rel_sh != "TOKENME.txt":
+            txt = shard_texts[rel_sh]
             m_sr = STATE_ROOT_PATTERN.search(txt)
             if not m_sr:
                 errors_exit2.append(f"Child shard `{rel_sh}` is missing `# STATE_ROOT: <hex>` header.")
             else:
                 rec_sr = m_sr.group(2)
+                child_why_bytes = serialize_why_sidecars_preimage(shard_why_map.get(rel_sh, ()))
                 exp_sr = compute_merkle_state_root_from_text(
                     txt,
                     shard_path.parent / "AGENTS.md",
                     root_len=len(rec_sr) if len(rec_sr) >= 8 else root_len,
                     agents_bytes=agents_canonical if shard_path.parent == root else None,
+                    why_sidecars_bytes=child_why_bytes,
                 )
                 if rec_sr != exp_sr:
                     errors_exit2.append(f"Child shard `{rel_sh}` STATE_ROOT mismatch: recorded `{rec_sr}` != computed `{exp_sr}`.")
                 mount_cell = f"`./{rel_sh}`"
                 if mount_cell in root_scan.shard_roots and root_scan.shard_roots[mount_cell] != f"`{rec_sr}`":
                     errors_exit2.append(f"Root `# === [SHARDS] ===` table has stale Child `STATE_ROOT` for `{rel_sh}`.")
-            if rel_sh == DECISIONS_SHARD_FILENAME and decisions_scan is not None:
-                scan = decisions_scan
-            else:
-                scan = _scan_shard_lines(rel_sh, txt.splitlines(), collect_check_gates=True)
 
         for line_no, marker in scan.check_marker_hits:
             errors_exit2.append(
@@ -7233,11 +8373,15 @@ def _run_integrity_check_with_state(
                 f"Validation gate failed in `{rel_sh}` at Line {line_no}: unacknowledged `[SIG_DRIFT:]`."
             )
 
+        marker_hit_lines = {ln for ln, _ in scan.check_marker_hits}
         for h_row in scan.file_rows:
-            all_rows[h_row.rel_path] = h_row
             if h_row.ast_signature == "[AGENT_POPULATE_SYMBOLS]":
                 unpopulated_non_py.append(h_row.rel_path)
             if any(tok in h_row.role_summary for tok in UNFILLED_ROLE_PLACEHOLDERS):
+                if h_row.line_number not in marker_hit_lines:
+                    errors_exit2.append(
+                        f"Validation gate failed in `{rel_sh}` at Line {h_row.line_number}: unfilled role placeholder on `{h_row.rel_path}`."
+                    )
                 continue
             _, prose_only, expected_ovrd, row_ovrds, has_valid_ovrd = _verify_file_role_ovrd(
                 h_row.role_summary
@@ -7263,13 +8407,52 @@ def _run_integrity_check_with_state(
         for block_id, _, detail in block_findings.budget_overages:
             budget_advisories.append(f"[WARN: BUDGET_OVERAGE] {rel_sh}:[{block_id}] {detail}")
 
+    precomputed_payload_hashes: Dict[str, str] = {}
+    live_sigs_by_file: Dict[str, Dict[str, str]] = {}
+    if parsed_whys:
+        referenced_files: Set[str] = set()
+        for pw in parsed_whys:
+            if (
+                pw.syntax_errors
+                or pw.declared_target != pw.expected_target
+                or pw.expected_target not in all_rows
+            ):
+                continue
+            referenced_files.add(pw.expected_target)
+            for wrow in pw.rows:
+                if wrow.watch_file is not None:
+                    referenced_files.add(wrow.watch_file)
+        for rf in sorted(referenced_files):
+            sigs = _extract_single_file_anchor_sigs(
+                root,
+                rf,
+                cfg=active_cfg,
+                harvested_row=all_rows.get(rf),
+                opaque_hashes_out=precomputed_payload_hashes,
+            )
+            if sigs is not None:
+                live_sigs_by_file[rf] = sigs
+
+    why_errors, _, _ = _validate_why_sidecars(
+        root,
+        why_paths,
+        all_rows=all_rows,
+        live_sigs_by_file=live_sigs_by_file,
+        cli_cmd=_cli_cmd_hint(),
+        preloaded_parsed=parsed_whys,
+    )
+    errors_exit2.extend(why_errors)
+
     if unpopulated_non_py:
         print(_format_unpopulated_symbols_advisory(unpopulated_non_py), file=sys.stderr)
     for adv in dict.fromkeys(budget_advisories):
         print(adv, file=sys.stderr)
 
     skim_errors, _, asset_coupled_digests = _validate_skim_sidecars(
-        root, sidecar_paths, compute_coupled_digest=True
+        root,
+        sidecar_paths,
+        precomputed_payload_hashes=precomputed_payload_hashes or None,
+        compute_coupled_digest=True,
     )
     errors_exit2.extend(skim_errors)
 
@@ -7298,7 +8481,7 @@ def _run_integrity_check_with_state(
         exit_code,
         errors,
         shard_paths,
-        sidecar_paths,
+        all_sidecar_paths,
         all_rows,
         adr_records,
         coupled_or_opaque_hashes,
@@ -7556,7 +8739,12 @@ def run_staged_index_check(
             i_gov.add(p)
             continue
         fname = p.rsplit("/", 1)[-1]
-        if (fname.startswith("TOKENME") and p.endswith(".txt")) or is_skim_sidecar_filename(fname):
+        # Why: *.why.txt is in DEFAULT_IGNORE_PATTERNS, so route it into i_gov ahead of is_hard_excluded_rel_path.
+        if (
+            (fname.startswith("TOKENME") and p.endswith(".txt"))
+            or is_skim_sidecar_filename(fname)
+            or is_why_sidecar_filename(fname)
+        ):
             parent_rel = p.rsplit("/", 1)[0] if "/" in p else ""
             if not parent_rel or (
                 not ignore_ctx.is_hard_excluded_rel_path(parent_rel, True)
@@ -7976,6 +9164,7 @@ def run_migrate_v3(
         upgraded_shard_texts[rel_sh] = _upgrade_legacy_shard_text(raw_txt)
 
     post_shards: List[Path] = []
+    discovered_why_sidecars: List[Path] = []
     records, quarantine_log, runtimes, workspace_sig_map = scan_repository(
         root,
         max_size_bytes=max_size_bytes,
@@ -7986,6 +9175,7 @@ def run_migrate_v3(
         ignore_ctx=ignore_ctx,
         cfg=eff_cfg,
         discovered_legacy_l3=[],
+        discovered_why_sidecars=discovered_why_sidecars,
     )
     harvested_shards, all_rows = harvest_existing_shards(
         root, shard_paths=existing_shards, preloaded_texts=upgraded_shard_texts
@@ -8018,6 +9208,7 @@ def run_migrate_v3(
         ack_targets=migrate_ack_targets,
     )
     merge_harvested_adr_rows(adr_records, harvested_shards)
+    why_bytes_by_rel = _load_why_sidecars_readonly(root, discovered_why_sidecars, records)
 
     outputs = build_documents(
         root=root,
@@ -8032,6 +9223,7 @@ def run_migrate_v3(
         compact_mode=compact_mode,
         advisories=advisories,
         cfg=eff_cfg,
+        why_sidecars_by_rel=why_bytes_by_rel,
     )
     for adv in dict.fromkeys(advisories):
         print(adv, file=sys.stderr)
@@ -8279,6 +9471,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     enforce_legacy_guard = not (args.init and args.force)
     discovered_shards: List[Path] = []
     discovered_legacy_l3: List[Path] = []
+    discovered_why_sidecars: List[Path] = []
     records, quarantine_log, runtimes, workspace_sig_map = scan_repository(
         root_path,
         max_size_bytes=max_size_bytes,
@@ -8289,6 +9482,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         ignore_ctx=ignore_ctx,
         cfg=cfg,
         discovered_legacy_l3=discovered_legacy_l3 if enforce_legacy_guard else None,
+        discovered_why_sidecars=discovered_why_sidecars,
     )
 
     preloaded_shard_texts: Dict[str, str] = {}
@@ -8327,6 +9521,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             if indexed_untracked:
                 advisories.append(_format_untracked_indexed_advisory(indexed_untracked))
 
+    why_writes, why_bytes_by_rel = sync_why_sidecars(
+        root_path,
+        discovered_why_sidecars,
+        records,
+        workspace_sig_map,
+    )
+
     outputs = build_documents(
         root=root_path,
         records=records,
@@ -8340,14 +9541,16 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         compact_mode=args.compact,
         advisories=advisories,
         cfg=cfg,
+        why_sidecars_by_rel=why_bytes_by_rel,
     )
     for adv in dict.fromkeys(advisories):
         print(adv, file=sys.stderr)
 
     if not args.dry_run:
+        commit_outputs = {**why_writes, **outputs}
         atomic_commit_outputs(
             root_path,
-            outputs,
+            commit_outputs,
             clean_stale_shards=True,
             known_existing_shards=discovered_shards,
         )

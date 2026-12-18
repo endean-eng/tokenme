@@ -69,7 +69,7 @@ class TokenmeSyncV211TestSuite(TokenmeTestCase):
 
     def test_01_utf8_byte_token_estimation_and_hop_curve(self) -> None:
         """Verifies ADR-013 k_safe=2.8 token estimator and ADR-012/016 clamped hop relaxation curve."""
-        self.assertEqual(ts.VERSION, "3.0.0")
+        self.assertEqual(ts.VERSION, "3.1.0")
         self.assertEqual(ts.SPEC_VERSION, "3.0")
         self.assertEqual(ts.utf8_byte_len("abc"), 3)
         self.assertEqual(ts.estimate_tokens(""), 0)
