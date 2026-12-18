@@ -1,5 +1,5 @@
-# TOKENME_VERSION: 2.4
-# STATE_ROOT: 743bbbf6
+# TOKENME_VERSION: 3.0
+# STATE_ROOT: 38e16506
 # ADR_COUNT: 22
 
 # === [PURPOSE] ===
@@ -8,45 +8,38 @@ BOUNDARY: Repo AST, docs/decisions ADRs, and opaque assets -> Cryptographically 
 RUNTIME: Python >= 3.9 (Standard Library Only) [#sig:0c987c]
 
 # === [TOPOLOGY] ===
-# [SIG_DRIFT: Structural signature shifted (068946 -> 4c5221). Verify edge accuracy, then run `--ack` or delete [#sig:old] to re-lock.]
-# [SIG_DRIFT: Structural signature shifted (361218 -> c67f98). Verify edge accuracy, then run `--ack` or delete [#sig:old] to re-lock.]
-# [SIG_DRIFT: Structural signature shifted (986fe5 -> 6d31b6). Verify edge accuracy, then run `--ack` or delete [#sig:old] to re-lock.]
-# [SIG_DRIFT: Structural signature shifted (633b3f -> 29b062). Verify edge accuracy, then run `--ack` or delete [#sig:old] to re-lock.]
-# [SIG_DRIFT: Structural signature shifted (36ddad -> 463603). Verify edge accuracy, then run `--ack` or delete [#sig:old] to re-lock.]
-# [SIG_DRIFT: Structural signature shifted (4e9787 -> 5d07b7). Verify edge accuracy, then run `--ack` or delete [#sig:old] to re-lock.]
-# [SIG_DRIFT: Structural signature shifted (1cf00b -> 76be1a). Verify edge accuracy, then run `--ack` or delete [#sig:old] to re-lock.]
-tokenme_sync.py::main -> TOKENME.txt::* : Compiles AST spans, dual hashes, and Merkle STATE_ROOT [#sig:068946]
-tokenme_sync.py::run_triage_dispatcher -> TOKENME.txt::* : Emits zero-read maintenance triage queue [#sig:361218]
-tokenme_sync.py::run_atomic_ack -> TOKENME.txt::* : Seals acknowledged edits and STATE_ROOT [#sig:986fe5]
-tokenme_sync.py::run_integrity_check -> AGENTS.md::* : Verifies Single-State Isolation and STATE_ROOT [#sig:633b3f]
-tokenme_sync.py::run_staged_index_check -> TOKENME.txt::* : Enforces staged Git index parity [#sig:36ddad]
+tokenme_sync.py::main -> TOKENME.txt::* : Compiles AST spans, dual hashes, and Merkle STATE_ROOT [#sig:4c5221]
+tokenme_sync.py::run_triage_dispatcher -> TOKENME.txt::* : Emits zero-read maintenance triage queue [#sig:c67f98]
+tokenme_sync.py::run_atomic_ack -> TOKENME.txt::* : Seals acknowledged edits and STATE_ROOT [#sig:6d31b6]
+tokenme_sync.py::run_integrity_check -> AGENTS.md::* : Verifies Single-State Isolation and STATE_ROOT [#sig:29b062]
+tokenme_sync.py::run_staged_index_check -> TOKENME.txt::* : Enforces staged Git index parity [#sig:463603]
 tokenme/__main__.py::* -> tokenme_sync.py::cli_entry : Module entrypoint delegating python -m tokenme [#sig:d16e78]
-tokenme-sync.py::main -> tokenme_sync.py::main : PYTHONSAFEPATH-safe backward-compatible CLI shim [#sig:4e9787]
-tests/harness.py::TokenmeTestCase -> tokenme_sync.py::main : Drives stdlib CLI verification suites [#sig:1cf00b]
+tokenme-sync.py::main -> tokenme_sync.py::main : PYTHONSAFEPATH-safe backward-compatible CLI shim [#sig:5d07b7]
+tests/harness.py::TokenmeTestCase -> tokenme_sync.py::main : Drives stdlib CLI verification suites [#sig:76be1a]
 
 # === [SHARDS] ===
 | Scope | Shard Mount Path | Trigger Reason | Files | Est. Tokens | Child `STATE_ROOT` |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `docs/` | `./docs/TOKENME.docs.txt` | `MONOLITH_EJECT(742t)` | 6 | ~1032t | `d4e6c065` |
-| `tests/` | `./tests/TOKENME.tests.txt` | `MONOLITH_EJECT(1076t)` | 10 | ~1365t | `35643b74` |
-| `decisions` | `./TOKENME.decisions.txt` | `ADR_COUNT(22>20)` | 22 | ~1727t | `0ca56f63` |
+| `docs/` | `./docs/TOKENME.docs.txt` | `MONOLITH_EJECT(766t)` | 6 | ~1056t | `12395342` |
+| `tests/` | `./tests/TOKENME.tests.txt` | `MONOLITH_EJECT(1036t)` | 10 | ~1325t | `eae99dbb` |
+| `decisions` | `./TOKENME.decisions.txt` | `ADR_COUNT(22>20)` | 22 | ~1727t | `b2dad1da` |
 
 # === [ADRS] ===
-# L2_DECISIONS_SHARD: ./TOKENME.decisions.txt (total=22, active=22)
+# DECISIONS_SHARD: ./TOKENME.decisions.txt (total=22, active=22)
 
 # === [FILES] ===
 | Path & Span | Archetype & Budget | Hash (`content:struct`) | Deterministic AST / Structural Signature | Declarative Role & Invariants |
 | :--- | :--- | :--- | :--- | :--- |
 | `.gitattributes` `[L1-L4]` | `BUILD_CONFIG` (<=53 B) | `80d97453:80d974` | `keys=[text, eol, binary]` | LF text endings and binary asset rules. |
-| `.github/workflows/ci.yml` `[L1-L53]` | `BUILD_CONFIG` (<=53 B) | `64458cde:29737c` | `keys=[name, on, permissions, jobs]` | [SIG_DRIFT: 65d40e->29737c] Cross-OS CI running tests and --check. |
+| `.github/workflows/ci.yml` `[L1-L53]` | `BUILD_CONFIG` (<=53 B) | `64458cde:29737c` | `keys=[name, on, permissions, jobs]` | Cross-OS CI running tests and --check. |
 | `.github/workflows/notebook-sync.yml` `[L1-L38]` | `BUILD_CONFIG` (<=53 B) | `52b356ad:8d75e3` | `keys=[name, on, permissions, jobs]` | GitHub Actions workflow syncing repository shards to Google Drive and Notebooks. [#ovrd:915043] |
 | `.gitignore` `[L1-L41]` | `GOVERNANCE` (<=78 B) | `0bdaa0ee:d4e943` | `ignore_rules=30` | Git ignore patterns excluding caches, local state, and private *IDR*.md files. |
-| `AGENTS.md` `[L1-L60]` | `GOVERNANCE` (<=78 B) | `b0dc743d:1bd4d8` | `secs=AGENTS.md — Imperative Gover, 1. Context Triad & Turn-1 Mi, 2. Epistemic State & Declara, 3. Decision Record Taxonomy , 4. Opaque Assets, *.skim.txt` | [SIG_DRIFT: 803f56->1bd4d8] Imperative governance, Forced-Read [ADRS] law, and read-only .tokenme/. |
+| `AGENTS.md` `[L1-L60]` | `GOVERNANCE` (<=78 B) | `b0dc743d:1bd4d8` | `secs=AGENTS.md — Imperative Gover, 1. Context Triad & Turn-1 Mi, 2. Epistemic State & Declara, 3. Decision Record Taxonomy , 4. Opaque Assets, *.skim.txt` | Imperative governance, Forced-Read [ADRS] law, and read-only .tokenme/. |
 | `CITATION.cff` `[L1-L25]` | `BUILD_CONFIG` (<=53 B) | `34fb87a7:f1b2a0` | `keys=[cff-version, title, message, type, authors, doi, identifiers, repository-code, url, license, keywords]` | Academic citation metadata and Zenodo DOI registry. |
 | `LICENSE` `[L1-L28]` | `GOVERNANCE` (<=78 B) | `3b117773:5c658c` | `license=[Copyright (c) 2026 Elijah N. Dean / Dean]` | Dual license: CC-BY 4.0 for specifications and MIT for code/scripts. |
-| `README.md` `[L1-L238]` | `SPEC_DOC` (<=165 B) | `eac32cdf:f5f2f7` | `secs=TOKENME.txt, 1. The Repository Context Tr, 2. What TOKENME.txt Looks Li, 3. 60-Second Quickstart, Step 1: Install tokenme Glob...` | [SIG_DRIFT: a3b05c->f5f2f7] Repository front door, 60-second quickstart, v3.0 *.skim.txt & config_version 2 docs, --migrate-v3, auditability, and spec index. |
-| `pyproject.toml` `[L1-L52]` | `BUILD_CONFIG` (<=53 B) | `6bd0118d:fc7727` | `keys=[build-system, project, tool]` | [SIG_DRIFT: e11975->fc7727] Zero-dep PEP 621 manifest and CLI entrypoints. |
+| `README.md` `[L1-L238]` | `SPEC_DOC` (<=165 B) | `eac32cdf:f5f2f7` | `secs=TOKENME.txt, 1. The Repository Context Tr, 2. What TOKENME.txt Looks Li, 3. 60-Second Quickstart, Step 1: Install tokenme Glob...` | Repository front door, 60-second quickstart, v3.0 *.skim.txt & config_version 2 docs, --migrate-v3, auditability, and spec index. |
+| `pyproject.toml` `[L1-L52]` | `BUILD_CONFIG` (<=53 B) | `6bd0118d:fc7727` | `keys=[build-system, project, tool]` | Zero-dep PEP 621 manifest and CLI entrypoints. |
 | `tokenme-sync.py` `[L1-L36]` | `ORCHESTRATOR` (<=123 B) | `0aebd0bc:c4f2a0` | `defs=main/1:30-32` | PYTHONSAFEPATH-safe shim to tokenme_sync. |
 | `tokenme/__init__.py` `[L1-L7]` | `BARREL_INIT` (<=43 B) | `4d310f40:eaefe1` | `module_script (no top-level class/def)` | Re-exports VERSION, cli_entry, and main. |
 | `tokenme/__main__.py` `[L1-L8]` | `ORCHESTRATOR` (<=123 B) | `02946f0a:eaefe1` | `module_script (no top-level class/def)` | Enables python -m tokenme execution. |
-| `tokenme_sync.py` `[L1-L8372]` | `ORCHESTRATOR` (<=490 B) | `8219807d:f1cd36` | `classes=StateTierSpec:336-341, ArchetypeSpec:352-356, ConfigValidationError:372-373, ShardingConfig:377-390, ControlLoopConfig:394-398, DiscoveryConfig:402-415, ArchetypesConfig:419-423, EffectiveConfig:427-435, SymbolSpan:1473-1480, OpaqueAssetInfo(.is_l4_demoted/0), FileRecord:1505-1527, ADRRecord:1531-1546, HarvestedADRRow:1550-1558, CompiledIgnoreSpec:1562-1569, QuarantineEntry:1573...` | [SIG_DRIFT: 55550d->f1cd36] Reference v3.0.0 epistemic state compiler, multi-stage *.skim.txt coupled-hash verifier, config_version 2 validator, --migrate-v3 upgrader, ADR blast-radius indexer, --triage, --ack, and Merkle verifier. |
+| `tokenme_sync.py` `[L1-L8372]` | `ORCHESTRATOR` (<=490 B) | `8219807d:f1cd36` | `classes=StateTierSpec:336-341, ArchetypeSpec:352-356, ConfigValidationError:372-373, ShardingConfig:377-390, ControlLoopConfig:394-398, DiscoveryConfig:402-415, ArchetypesConfig:419-423, EffectiveConfig:427-435, SymbolSpan:1473-1480, OpaqueAssetInfo(.is_l4_demoted/0), FileRecord:1505-1527, ADRRecord:1531-1546, HarvestedADRRow:1550-1558, CompiledIgnoreSpec:1562-1569, QuarantineEntry:1573...` | Reference v3.0.0 epistemic state compiler, multi-stage *.skim.txt coupled-hash verifier, config_version 2 validator, --migrate-v3 upgrader, ADR blast-radius indexer, --triage, --ack, and Merkle verifier. |
