@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ast
 import contextlib
+import importlib.metadata
 import importlib.util
 import io
 import os
@@ -367,8 +368,17 @@ class TokenmeSyncV241ADR021PackagingTestSuite(TokenmeTestCase):
         path-redirect warnings; resolving Path(self.tmp_dir).resolve() first
         canonicalizes the path across Python 3.9--3.14 on Windows CI.
         """
-        if importlib.util.find_spec("setuptools") is None or importlib.util.find_spec("pip") is None:
+        if importlib.util.find_spec("pip") is None:
+         self.skipTest("setuptools>=64.0 and pip are required for offline editable venv smoke test.")
+        try:
+            st_version = importlib.metadata.version("setuptools")
+        except importlib.metadata.PackageNotFoundError:
             self.skipTest("setuptools>=64.0 and pip are required for offline editable venv smoke test.")
+        m_major = re.match(r"^(\d+)", st_version.strip())
+        if m_major is None or int(m_major.group(1)) < 64:
+         self.skipTest(
+             f"PEP 660 setuptools>=64.0 is required for offline editable venv smoke test (found {st_version})."
+         )
         st_build_meta = importlib.import_module("setuptools.build_meta")
         if not hasattr(st_build_meta, "build_editable"):
             self.skipTest("PEP 660 setuptools>=64.0 (build_editable) is required for offline editable venv smoke test.")
