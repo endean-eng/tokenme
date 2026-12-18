@@ -1,5 +1,5 @@
 # TOKENME_VERSION: 3.0
-# STATE_ROOT: afca7364
+# STATE_ROOT: 001b050f
 # ADR_COUNT: 24
 
 # === [PURPOSE] ===
@@ -19,5 +19,6 @@ docs/assets/TOKENME_triad.png::* -> README.md::* : Illustrates Context Triad sep
 | `docs/assets/TOKENME_triad.png` `[INLINE_ASSET]` | `OPAQUE_ASSET` (<=88 B) | `5a6a4a1b:d92781` | `RASTER_IMAGE (2238x1157px) ; meta=NONE` | Context Triad diagram contrasting README.md, AGENTS.md, and TOKENME.txt boundaries. |
 | `docs/papers/Agent_Hardened_ADR_v1_0_1_Standard.md` `[L1-L301]` | `SPEC_DOC` (<=173 B) | `a15b03f8:b6f2dd` | `secs=Agent-Hardened Architecture , Abstract, 1. Epistemic Failure Modes o, 1.1 The Routing Trilemma (Bl, 1.2 Negative-Constraint Deca...` | Normative AADR v1.0.1 grammar: 3-tuple ADR/IDR filenames, 6-bullet preamble, Tombstone negative constraints, and stdlib parsing. |
 | `docs/papers/Complexity_and_Economics.md` `[L1-L252]` | `SPEC_DOC` (<=162 B) | `be132920:3d8665` | `secs=The Complexity and Economics, Formalizing the $\mathcal{O}, Abstract, 1. Formal Problem Definition, The Epistemic Retrieval Obje...` | Formal O(1) vs O(N) retrieval complexity and handoff tokenomics derivation. |
+| `docs/papers/Dean_2026_Recursive_Spec_Driven_Development.pdf` `[INLINE_ASSET]` | `OPAQUE_ASSET` (<=88 B) | `d16b1de5:a79f1f` | `FLAT_PDF (1p) ; meta=FLAT_PDF:1p` | RSDD white paper: closed-loop AADRs, cold diff audits, and 19-build telemetry. |
 | `docs/papers/Enterprise_Epistemics_v2_0_Whitepaper.md` `[L1-L290]` | `SPEC_DOC` (<=175 B) | `541da52e:9b79d7` | `secs=TOKENME (.txt) v2.0: Multi-R, Abstract, 1. Introduction: Applied AI , 2. Information-Theoretic Cri, 2.1 Why Traditional File Tag...` | Foundational v2.0 white paper formalizing Mipmap hierarchy and L4 sidecars. |
 | `docs/papers/TOKENME_v2_2_Specification.md` `[L1-L273]` | `SPEC_DOC` (<=173 B) | `acd021f7:96d940` | `secs=TOKENME.txt: A Declarative E, 1. Abstract, 2. The Problem: Context Over, 3. The Repository Context Tr, 3.1 Intentional Selection of...` | Normative TOKENME v2.2 specification, sharding math, Profile B config, and extractor API. |
