@@ -3,10 +3,8 @@ from __future__ import annotations
 import json
 import os
 import shutil
-import subprocess
 import unittest
 from pathlib import Path
-from typing import List
 
 try:
     from tests.harness import TokenmeTestCase, load_tokenme_sync_module
@@ -23,42 +21,11 @@ class TokenmeSyncV230ADR019ConfigTestSuite(TokenmeTestCase):
     ts_mod = ts
     tmp_prefix = "tokenme_test_v230_adr019_"
 
-    def _write_config(self, repo_dir: Path, raw: bytes) -> Path:
-        cfg_dir = repo_dir / ".tokenme"
-        cfg_dir.mkdir(parents=True, exist_ok=True)
-        cfg_path = cfg_dir / "config.json"
-        cfg_path.write_bytes(raw)
-        return cfg_path
-
     def _extract_state_root(self, tokenme_text: str) -> str:
         m = ts.STATE_ROOT_PATTERN.search(tokenme_text)
         self.assertIsNotNone(m)
         assert m is not None
         return m.group(2)
-
-    def _git(
-        self, cwd: Path, args: List[str], check: bool = True
-    ) -> subprocess.CompletedProcess:
-        proc = subprocess.run(
-            ["git"] + args,
-            cwd=str(cwd),
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            check=False,
-        )
-        if check and proc.returncode != 0:
-            self.fail(
-                f"git {' '.join(args)} failed ({proc.returncode}): {proc.stderr or proc.stdout}"
-            )
-        return proc
-
-    def _init_git_repo(self, repo_dir: Path) -> None:
-        self._git(repo_dir, ["init"])
-        self._git(repo_dir, ["config", "user.email", "test@tokenme.local"])
-        self._git(repo_dir, ["config", "user.name", "Tokenme Test"])
-        self._git(repo_dir, ["config", "core.autocrlf", "false"])
 
     def test_01_dump_config_roundtrip_and_zero_churn_state_root(self) -> None:
         empty_dir = self.tmp_dir / "empty_uninit"
@@ -104,7 +71,7 @@ class TokenmeSyncV230ADR019ConfigTestSuite(TokenmeTestCase):
             "  // reordered keys with extra whitespace\n"
             '  "archetypes": {},\n'
             '  "discovery": {"max_file_size_kb": 1024},\n'
-            '  "config_version": 1\n'
+            '  "config_version": 2\n'
             "}\n"
         )
         self._write_config(repo_cfg, reformatted_default.encode("utf-8"))
@@ -113,7 +80,7 @@ class TokenmeSyncV230ADR019ConfigTestSuite(TokenmeTestCase):
 
         override_v1 = (
             "{\n"
-            '  "config_version": 1,\n'
+            '  "config_version": 2,\n'
             '  "sharding": {"hop0_split_tokens": 2000, "root_line_ceiling": 180}\n'
             "}\n"
         )
@@ -129,7 +96,7 @@ class TokenmeSyncV230ADR019ConfigTestSuite(TokenmeTestCase):
             '    "root_line_ceiling": 180, // inline note\n'
             '    "hop0_split_tokens": 2000\n'
             "  },\n"
-            '  "config_version": 1\n'
+            '  "config_version": 2\n'
             "}\n"
         )
         self._write_config(repo_cfg, override_v2.encode("utf-8"))
@@ -174,14 +141,14 @@ class TokenmeSyncV230ADR019ConfigTestSuite(TokenmeTestCase):
         (repo / "mod.py").write_bytes(b"def f() -> int:\n    return 1\n")
 
         bad_payloads = [
-            b'\xef\xbb\xbf{"config_version": 1}\n',
-            b'{\n  /* unterminated comment\n  "config_version": 1\n}\n',
-            b'{\n  # shell comment\n  "config_version": 1\n}\n',
-            b"{'config_version': 1}\n",
-            b'{"config_version": 1,}\n',
+            b'\xef\xbb\xbf{"config_version": 2}\n',
+            b'{\n  /* unterminated comment\n  "config_version": 2\n}\n',
+            b'{\n  # shell comment\n  "config_version": 2\n}\n',
+            b"{'config_version': 2}\n",
+            b'{"config_version": 2,}\n',
             b'{"sharding": {"hop_relaxation_alpha": NaN}}\n',
             b'{"sharding": {"hop_relaxation_alpha": Infinity}}\n',
-            b'{"config_version": 1, "config_version": 1}\n',
+            b'{"config_version": 2, "config_version": 2}\n',
         ]
         for payload in bad_payloads:
             self._write_config(repo, payload)
@@ -193,7 +160,7 @@ class TokenmeSyncV230ADR019ConfigTestSuite(TokenmeTestCase):
         sym_repo.mkdir()
         (sym_repo / "mod.py").write_bytes(b"def f() -> int:\n    return 1\n")
         target_cfg = self.tmp_dir / "outside_config.json"
-        target_cfg.write_bytes(b'{"config_version": 1}\n')
+        target_cfg.write_bytes(b'{"config_version": 2}\n')
         (sym_repo / ".tokenme").mkdir()
         link_cfg = sym_repo / ".tokenme" / "config.json"
         try:
@@ -209,7 +176,7 @@ class TokenmeSyncV230ADR019ConfigTestSuite(TokenmeTestCase):
         (sym_dir_repo / "mod.py").write_bytes(b"def f() -> int:\n    return 1\n")
         real_ctrl = self.tmp_dir / "real_ctrl_dir"
         real_ctrl.mkdir()
-        (real_ctrl / "config.json").write_bytes(b'{"config_version": 1}\n')
+        (real_ctrl / "config.json").write_bytes(b'{"config_version": 2}\n')
         try:
             os.symlink(str(real_ctrl), str(sym_dir_repo / ".tokenme"), target_is_directory=True)
         except (OSError, NotImplementedError):
@@ -224,12 +191,13 @@ class TokenmeSyncV230ADR019ConfigTestSuite(TokenmeTestCase):
         (repo / "mod.py").write_bytes(b"def f() -> int:\n    return 1\n")
 
         invalid_configs = [
-            {"config_version": 2},
+            {"config_version": 1},
+            {"config_version": 3},
             {"config_version": True},
             {"sharding": {"root_line_celing": 150}},
             {"bytes_per_token_safe": 2.8},
             {"plugins": []},
-            {"archetypes": {"state_tiers": {"L1_ROOT": {"unknown_key": 10}}}},
+            {"archetypes": {"state_tiers": {"ROOT_ROUTER": {"unknown_key": 10}}}},
             {"sharding": {"hop0_split_tokens": "1500"}},
             {"sharding": {"hop0_split_tokens": True}},
             {"$schema": 123},
@@ -247,8 +215,8 @@ class TokenmeSyncV230ADR019ConfigTestSuite(TokenmeTestCase):
             self.assertIn("[CONFIG ERROR]", err)
 
         boundary_cfg = {
-            "$schema": "https://example.com/tokenme-config.v1.schema.json",
-            "config_version": 1,
+            "$schema": "https://example.com/tokenme-config.v2.schema.json",
+            "config_version": 2,
             "control_loop": {
                 "hysteresis_merge_ratio": 0.20,
                 "parent_absorption_ratio": 0.35,
@@ -269,7 +237,7 @@ class TokenmeSyncV230ADR019ConfigTestSuite(TokenmeTestCase):
         repo = self.tmp_dir / "ext_repo"
         repo.mkdir()
         cfg = {
-            "config_version": 1,
+            "config_version": 2,
             "archetypes": {
                 "extension_map": {
                     ".schema.json": "DATA_SCHEMA",
@@ -291,8 +259,17 @@ class TokenmeSyncV230ADR019ConfigTestSuite(TokenmeTestCase):
         (repo / "docs" / "decisions" / "ADR-001_2026-12-01_Sample.md").write_bytes(
             b"# ADR-001\n\n* **Status:** Accepted\n"
         )
-        (repo / "docs" / "manual.pdf.l3.txt").write_bytes(
-            b"# TOKENME L3 SURROGATE STUB\n# STATUS: HYDRATED\n"
+        manual_pdf = repo / "docs" / "manual.pdf"
+        manual_pdf.write_bytes(b"%PDF-1.4\n/Type /Page\n%%EOF\n")
+        manual_hash = ts.stream_sha256_hex(manual_pdf, length=12)
+        (repo / "docs" / "manual.pdf.skim.txt").write_bytes(
+            (
+                "# TOKENME SKIM SIDECAR\n"
+                "# PAYLOAD_FILE: docs/manual.pdf\n"
+                f"# PAYLOAD_HASH: {manual_hash}\n"
+                "# PAYLOAD_BYTES: 28 | EST_PAGES: 1 | MODALITY: FLAT_PDF\n"
+                "# STATUS: HYDRATED\n"
+            ).encode("utf-8")
         )
 
         rc_init, _, err_init = self._run_cli([str(repo), "--init"])
@@ -320,7 +297,7 @@ class TokenmeSyncV230ADR019ConfigTestSuite(TokenmeTestCase):
             "",
         )
         self.assertEqual(self._find_file_row(tok_text, "TOKENME.txt", required=False), "")
-        self.assertEqual(self._find_file_row(tok_text, "docs/manual.pdf.l3.txt", required=False), "")
+        self.assertEqual(self._find_file_row(tok_text, "docs/manual.pdf.skim.txt", required=False), "")
         self.assertEqual(self._find_file_row(tok_text, ".tokenme/config.json", required=False), "")
 
         (repo / "report.qmd").write_bytes(b"# Overview\n\nExpanded explanatory prose without heading changes.\n")
@@ -339,10 +316,10 @@ class TokenmeSyncV230ADR019ConfigTestSuite(TokenmeTestCase):
         repo = self.tmp_dir / "tiers_repo"
         repo.mkdir()
         cfg = {
-            "config_version": 1,
+            "config_version": 2,
             "archetypes": {
                 "state_tiers": {
-                    "L1_MONO": {
+                    "MONOLITHIC_MANIFEST": {
                         "topology_max_edges": 12,
                         "topology_max_bytes": 1000,
                     }
@@ -355,7 +332,7 @@ class TokenmeSyncV230ADR019ConfigTestSuite(TokenmeTestCase):
         self._write_config(repo, json.dumps(cfg).encode("utf-8"))
 
         loaded = ts.load_repo_config(repo)
-        mono_spec = loaded.archetypes.state_tiers["L1_MONO"]
+        mono_spec = loaded.archetypes.state_tiers["MONOLITHIC_MANIFEST"]
         self.assertEqual(mono_spec.purpose_max_bytes, 360)
         self.assertEqual(mono_spec.topology_min_edges, 4)
         self.assertEqual(mono_spec.topology_max_edges, 12)
@@ -395,7 +372,7 @@ class TokenmeSyncV230ADR019ConfigTestSuite(TokenmeTestCase):
             shard_repo,
             json.dumps(
                 {
-                    "config_version": 1,
+                    "config_version": 2,
                     "sharding": {
                         "shard_trigger_symbols": 12,
                         "dir_projected_line_ceiling": 25,
@@ -444,7 +421,7 @@ class TokenmeSyncV230ADR019ConfigTestSuite(TokenmeTestCase):
             cli_repo,
             json.dumps(
                 {
-                    "config_version": 1,
+                    "config_version": 2,
                     "discovery": {
                         "max_file_size_kb": 32,
                         "adr_dirs": ["decisions/arch", "decisions/sec"],
@@ -511,7 +488,7 @@ class TokenmeSyncV230ADR019ConfigTestSuite(TokenmeTestCase):
         norm_repo.mkdir()
         self._write_config(
             norm_repo,
-            b'{"config_version": 1, "discovery": {"l4_flat_pdf_max_mb": 5.0}}\n',
+            b'{"config_version": 2, "discovery": {"cold_flat_pdf_max_mb": 5.0}}\n',
         )
         norm_cfg = ts.load_repo_config(norm_repo)
         self.assertEqual(norm_cfg.delta_cfg, {})
@@ -522,7 +499,7 @@ class TokenmeSyncV230ADR019ConfigTestSuite(TokenmeTestCase):
         (repo / "app.py").write_bytes(b"def run(v: int) -> int:\n    return v + 1\n")
         self._write_config(
             repo,
-            json.dumps({"config_version": 1, "sharding": {"hop0_split_tokens": 2000}}).encode("utf-8"),
+            json.dumps({"config_version": 2, "sharding": {"hop0_split_tokens": 2000}}).encode("utf-8"),
         )
         self.assertEqual(self._run_cli([str(repo), "--init"])[0], 0)
         self._hydrate_all_shards(repo)
@@ -531,7 +508,7 @@ class TokenmeSyncV230ADR019ConfigTestSuite(TokenmeTestCase):
 
         self._write_config(
             repo,
-            json.dumps({"config_version": 1, "sharding": {"hop0_split_tokens": 2200}}).encode("utf-8"),
+            json.dumps({"config_version": 2, "sharding": {"hop0_split_tokens": 2200}}).encode("utf-8"),
         )
         rc_drift, _, err_drift = self._run_cli([str(repo), "--check"])
         self.assertEqual(rc_drift, 2, msg=err_drift)
@@ -548,7 +525,7 @@ class TokenmeSyncV230ADR019ConfigTestSuite(TokenmeTestCase):
         (nogit_repo / "app.py").write_bytes(b"def run() -> int:\n    return 1\n")
         self._write_config(
             nogit_repo,
-            json.dumps({"config_version": 1, "sharding": {"hop0_split_tokens": 2000}}).encode("utf-8"),
+            json.dumps({"config_version": 2, "sharding": {"hop0_split_tokens": 2000}}).encode("utf-8"),
         )
         rc_ng_i, _, err_ng_i = self._run_cli([str(nogit_repo), "--init"])
         self.assertEqual(rc_ng_i, 0, msg=err_ng_i)
@@ -571,7 +548,7 @@ class TokenmeSyncV230ADR019ConfigTestSuite(TokenmeTestCase):
         self._git(git_repo, ["commit", "-m", "initial"])
 
         cfg_bytes = json.dumps(
-            {"config_version": 1, "sharding": {"hop0_split_tokens": 2000}}, indent=2
+            {"config_version": 2, "sharding": {"hop0_split_tokens": 2000}}, indent=2
         ).encode("utf-8") + b"\n"
         self._write_config(git_repo, cfg_bytes)
 

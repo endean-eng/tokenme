@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import importlib.util
 import io
+import re
 import shutil
 import subprocess
 import sys
@@ -63,6 +64,7 @@ def hydrate_all_shards(
     topology_edge: Optional[str] = None,
     role_text: str = "Core deterministic module enforcing domain invariants.",
     hydrate_adr_touchpoints: bool = True,
+    hydrate_skim_sidecars: bool = True,
 ) -> None:
     """Hydrate bootstrap placeholders across TOKENME shards, optionally filling ADR touchpoint stubs."""
     if topology_edge is None:
@@ -77,7 +79,10 @@ def hydrate_all_shards(
     else:
         edge_line = topology_edge
 
-    for shard in ts_mod.find_existing_tokenme_shards(root):
+    shards, sidecar_paths = ts_mod._find_shards_and_sidecars(
+        root, include_sidecars=hydrate_skim_sidecars
+    )
+    for shard in shards:
         lines = shard.read_text(encoding="utf-8").splitlines()
         new_lines: List[str] = []
         i = 0
@@ -103,6 +108,27 @@ def hydrate_all_shards(
             new_lines.append(line)
             i += 1
         shard.write_bytes(("\n".join(new_lines) + "\n").encode('utf-8'))
+
+    if hydrate_skim_sidecars:
+        for skim_path in sidecar_paths:
+            raw_skim = skim_path.read_text(encoding="utf-8").replace("\r\n", "\n")
+            skim_lines: List[str] = []
+            for sline in raw_skim.splitlines():
+                if sline.strip() == "# STATUS: UNHYDRATED_STUB":
+                    skim_lines.append("# STATUS: HYDRATED")
+                elif sline.startswith("Asset_Class:") and "<PENDING:" in sline:
+                    skim_lines.append("Asset_Class: Manual")
+                elif sline.startswith("Visual_Or_Content_Summary:") and "<PENDING:" in sline:
+                    skim_lines.append("Visual_Or_Content_Summary: Hydrated schematic and table-of-contents summary.")
+                elif "<PENDING: Map page ranges" in sline:
+                    skim_lines.append("  - Pages 1-5: Overview and safety specifications")
+                elif "<PENDING: Critical extracted tables" in sline:
+                    skim_lines.append("  - NONE")
+                elif "<PENDING:" in sline:
+                    skim_lines.append(re.sub(r"<PENDING:[^>]*>", "Hydrated.", sline))
+                else:
+                    skim_lines.append(sline)
+            skim_path.write_bytes(("\n".join(skim_lines) + "\n").encode("utf-8"))
 
 
 def find_file_row(tokenme_text: str, rel_path: str) -> str:
@@ -137,6 +163,7 @@ class TokenmeTestCase(unittest.TestCase):
         topology_edge: Optional[str] = None,
         role_text: Optional[str] = None,
         hydrate_adr_touchpoints: bool = True,
+        hydrate_skim_sidecars: bool = True,
     ) -> None:
         hydrate_all_shards(
             self.ts_mod or load_tokenme_sync_module(),
@@ -144,6 +171,7 @@ class TokenmeTestCase(unittest.TestCase):
             topology_edge=topology_edge,
             role_text=self.default_role_text if role_text is None else role_text,
             hydrate_adr_touchpoints=hydrate_adr_touchpoints,
+            hydrate_skim_sidecars=hydrate_skim_sidecars,
         )
 
     def _write_config(self, repo_dir: Path, raw: bytes) -> Path:
@@ -176,6 +204,7 @@ class TokenmeTestCase(unittest.TestCase):
         self._git(repo_dir, ["config", "user.email", "ci@tokenme.test"])
         self._git(repo_dir, ["config", "user.name", "TOKENME CI"])
         self._git(repo_dir, ["config", "core.autocrlf", "false"])
+        self._git(repo_dir, ["config", "commit.gpgsign", "false"])
 
     def _find_file_row(
         self, tokenme_text: str, rel_path: str, required: bool = True

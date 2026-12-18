@@ -116,11 +116,11 @@ class TokenmeSyncV241ADR021PackagingTestSuite(TokenmeTestCase):
 
         proj = data["project"]
         self.assertEqual(proj["name"], "tokenme")
-        self.assertEqual(proj["version"], "2.4.1")
+        self.assertEqual(proj["version"], "3.0.0")
         self.assertEqual(proj["version"], ts.VERSION)
         self.assertEqual(proj["version"], tokenme.VERSION)
-        self.assertEqual(ts.SPEC_VERSION, "2.4")
-        self.assertEqual(tokenme.SPEC_VERSION, "2.4")
+        self.assertEqual(ts.SPEC_VERSION, "3.0")
+        self.assertEqual(tokenme.SPEC_VERSION, "3.0")
         self.assertEqual(proj["requires-python"], ">=3.9")
         self.assertEqual(proj["dependencies"], [])
         self.assertEqual(proj["license"], {"text": "MIT AND CC-BY-4.0"})
@@ -327,7 +327,7 @@ class TokenmeSyncV241ADR021PackagingTestSuite(TokenmeTestCase):
             env_safe,
         )
         self.assertEqual(p_dump.returncode, 0, msg=p_dump.stderr or p_dump.stdout)
-        self.assertIn('"config_version": 1', p_dump.stdout)
+        self.assertIn('"config_version": 2', p_dump.stdout)
 
         decoy_dir = self.tmp_dir / "decoy_site"
         decoy_dir.mkdir()
@@ -344,7 +344,7 @@ class TokenmeSyncV241ADR021PackagingTestSuite(TokenmeTestCase):
         )
         self.assertEqual(p_shadow.returncode, 0, msg=p_shadow.stderr or p_shadow.stdout)
         self.assertNotIn("DECOY_IMPORTED", p_shadow.stderr)
-        self.assertIn('"config_version": 1', p_shadow.stdout)
+        self.assertIn('"config_version": 2', p_shadow.stdout)
 
         iso_dir = self.tmp_dir / "raw_download"
         iso_dir.mkdir()

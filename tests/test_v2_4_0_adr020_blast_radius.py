@@ -427,7 +427,7 @@ class TokenmeSyncV240ADR020BlastRadiusTestSuite(TokenmeTestCase):
 
         self._write_config(
             repo,
-            json.dumps({"config_version": 1, "discovery": {"adr_touchpoints_max_bytes": 48}}).encode("utf-8"),
+            json.dumps({"config_version": 2, "discovery": {"adr_touchpoints_max_bytes": 48}}).encode("utf-8"),
         )
         rc_cap, err_cap = _set_tp_and_check(valid_tp)
         self.assertEqual(rc_cap, 1, msg=err_cap)
@@ -499,7 +499,7 @@ class TokenmeSyncV240ADR020BlastRadiusTestSuite(TokenmeTestCase):
         (repo / "app.py").write_bytes(b"def main() -> int:\n    return 0\n")
         self._write_config(
             repo,
-            json.dumps({"config_version": 1, "discovery": {"pinned_adrs": ["ADR-001"]}}).encode("utf-8"),
+            json.dumps({"config_version": 2, "discovery": {"pinned_adrs": ["ADR-001"]}}).encode("utf-8"),
         )
 
         adr_paths: List[Path] = []
@@ -549,7 +549,7 @@ class TokenmeSyncV240ADR020BlastRadiusTestSuite(TokenmeTestCase):
         root_txt = (repo / "TOKENME.txt").read_text(encoding="utf-8")
         self.assertIn("`./TOKENME.decisions.txt`", root_txt)
         self.assertIn(f"`{dec_sr}`", root_txt)
-        self.assertIn("# L2_DECISIONS_SHARD: ./TOKENME.decisions.txt (total=21, active=20)", root_txt)
+        self.assertIn("# DECISIONS_SHARD: ./TOKENME.decisions.txt (total=21, active=20)", root_txt)
         self.assertIn("docs/decisions/ADR-001_2026-12-01_Record-01.md |", root_txt)
         self.assertIn("docs/decisions/ADR-021_2026-12-01_Record-21.md |", root_txt)
         self.assertNotIn("docs/decisions/ADR-002_2026-12-01_Record-02.md |", root_txt)
@@ -584,7 +584,7 @@ class TokenmeSyncV240ADR020BlastRadiusTestSuite(TokenmeTestCase):
         self.assertEqual(rc_cmp, 0, msg=err_cmp)
         self.assertFalse(dec_shard.exists())
         merged_root = (repo / "TOKENME.txt").read_text(encoding="utf-8")
-        self.assertNotIn("L2_DECISIONS_SHARD", merged_root)
+        self.assertNotIn("DECISIONS_SHARD", merged_root)
         self.assertIn("docs/decisions/ADR-002_2026-12-01_Record-02.md |", merged_root)
         if has_git:
             self._git(repo, ["add", "-A"])
@@ -611,27 +611,27 @@ class TokenmeSyncV240ADR020BlastRadiusTestSuite(TokenmeTestCase):
         (repo / "mod.py").write_bytes(b"def f() -> int:\n    return 1\n")
 
         bad_configs = [
-            {"config_version": 1, "sharding": {"adr_shard_count_threshold": 3}},
-            {"config_version": 1, "sharding": {"adr_shard_count_threshold": 101}},
-            {"config_version": 1, "sharding": {"adr_shard_count_threshold": True}},
-            {"config_version": 1, "discovery": {"adr_touchpoints_max_bytes": 40}},
-            {"config_version": 1, "discovery": {"adr_touchpoints_max_bytes": 500}},
-            {"config_version": 1, "discovery": {"adr_touchpoints_max_bytes": False}},
+            {"config_version": 2, "sharding": {"adr_shard_count_threshold": 3}},
+            {"config_version": 2, "sharding": {"adr_shard_count_threshold": 101}},
+            {"config_version": 2, "sharding": {"adr_shard_count_threshold": True}},
+            {"config_version": 2, "discovery": {"adr_touchpoints_max_bytes": 40}},
+            {"config_version": 2, "discovery": {"adr_touchpoints_max_bytes": 500}},
+            {"config_version": 2, "discovery": {"adr_touchpoints_max_bytes": False}},
             {
-                "config_version": 1,
+                "config_version": 2,
                 "discovery": {
                     "pinned_adrs": ["ADR-001", "ADR-002", "ADR-003", "ADR-004", "ADR-005", "ADR-006"]
                 },
             },
             {
-                "config_version": 1,
+                "config_version": 2,
                 "discovery": {
                     "pinned_adrs": ["ADR-001", "ADR-001", "ADR-001", "ADR-001", "ADR-001", "ADR-001"]
                 },
             },
-            {"config_version": 1, "discovery": {"pinned_adrs": ["BAD_ID"]}},
-            {"config_version": 1, "discovery": {"pinned_adrs": [" ADR-001 "]}},
-            {"config_version": 1, "discovery": {"pinned_adrs": "ADR-001"}},
+            {"config_version": 2, "discovery": {"pinned_adrs": ["BAD_ID"]}},
+            {"config_version": 2, "discovery": {"pinned_adrs": [" ADR-001 "]}},
+            {"config_version": 2, "discovery": {"pinned_adrs": "ADR-001"}},
         ]
         for bad_cfg in bad_configs:
             self._write_config(repo, json.dumps(bad_cfg).encode("utf-8"))
@@ -641,7 +641,7 @@ class TokenmeSyncV240ADR020BlastRadiusTestSuite(TokenmeTestCase):
 
         self._write_config(
             repo,
-            json.dumps({"config_version": 1, "discovery": {"pinned_adrs": ["adr-001", "ADR-001"]}}).encode("utf-8"),
+            json.dumps({"config_version": 2, "discovery": {"pinned_adrs": ["adr-001", "ADR-001"]}}).encode("utf-8"),
         )
         loaded_pin = ts.load_repo_config(repo)
         self.assertEqual(loaded_pin.discovery.pinned_adrs, ("ADR-001",))

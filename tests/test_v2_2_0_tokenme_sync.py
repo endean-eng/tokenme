@@ -240,7 +240,7 @@ class TokenmeSyncV220TestSuite(TokenmeTestCase):
         )
 
         legacy_docs_shard = self.tmp_dir / "docs" / "TOKENME.docs.txt"
-        legacy_docs_shard.write_bytes(("# TOKENME_VERSION: 2.1\n"
+        legacy_docs_shard.write_bytes(("# TOKENME_VERSION: 3.0\n"
             "# STATE_ROOT: 00000000\n"
             "# ADR_COUNT: 1\n\n"
             "# === [PURPOSE] ===\n"
@@ -371,12 +371,12 @@ class TokenmeSyncV220TestSuite(TokenmeTestCase):
         self.assertEqual(spec.path_regex.pattern.count("raw_dataset"), 1)
         self.assertIn("package-lock.json", spec.exact_names)
         self.assertIn(".min.js", spec.suffixes)
-        self.assertIn(".l3.txt", spec.suffixes)
+        self.assertIn(".skim.txt", spec.suffixes)
 
         cases = [
             ("package-lock.json", "package-lock.json", False, True),
             ("web/app.min.js", "app.min.js", False, True),
-            ("docs/manual.pdf.l3.txt", "manual.pdf.l3.txt", False, True),
+            ("docs/manual.pdf.skim.txt", "manual.pdf.skim.txt", False, True),
             ("docs/IDR-018_test.md", "IDR-018_test.md", False, True),
             ("docs/TOKENME.docs.txt", "TOKENME.docs.txt", False, True),
             ("pkg/mod.pyc", "mod.pyc", False, True),

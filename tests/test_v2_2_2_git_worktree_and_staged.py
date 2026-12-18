@@ -4,7 +4,6 @@ import shutil
 import subprocess
 import unittest
 from pathlib import Path
-from typing import List
 from unittest import mock
 
 try:
@@ -24,30 +23,6 @@ class TokenmeSyncV222WorktreeAndStagedTestSuite(TokenmeTestCase):
     def _require_git(self) -> None:
         if shutil.which("git") is None:
             self.skipTest("git executable not available in environment.")
-
-    def _git(
-        self, cwd: Path, args: List[str], check: bool = True
-    ) -> subprocess.CompletedProcess:
-        proc = subprocess.run(
-            ["git"] + args,
-            cwd=str(cwd),
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            check=False,
-        )
-        if check and proc.returncode != 0:
-            self.fail(
-                f"git {' '.join(args)} failed ({proc.returncode}): {proc.stderr or proc.stdout}"
-            )
-        return proc
-
-    def _init_git_repo(self, repo_dir: Path) -> None:
-        self._git(repo_dir, ["init"])
-        self._git(repo_dir, ["config", "user.email", "test@tokenme.local"])
-        self._git(repo_dir, ["config", "user.name", "Tokenme Test"])
-        self._git(repo_dir, ["config", "core.autocrlf", "false"])
 
     def test_01_worktree_git_pointer_file_exclusion_and_merkle_parity(self) -> None:
         dir_repo = self.tmp_dir / "dir_repo"
@@ -140,7 +115,7 @@ class TokenmeSyncV222WorktreeAndStagedTestSuite(TokenmeTestCase):
         tokenme_dir = repo / ".tokenme"
         tokenme_dir.mkdir()
         (tokenme_dir / "local.json").write_bytes(b'{"local_cache": true}\n')
-        (tokenme_dir / "config.json").write_bytes(b'{"profile": "A"}\n')
+        (tokenme_dir / "config.json").write_bytes(b'{"config_version": 2}\n')
 
         recs_git, q_git, _, _ = ts.scan_repository(
             repo, max_size_bytes=1024 * 1024, leaf_len=6, dry_run=True
@@ -181,8 +156,8 @@ class TokenmeSyncV222WorktreeAndStagedTestSuite(TokenmeTestCase):
         self._git(repo, ["add", "-f", ".tokenme/local.json"])
 
         rc_cfg_miss, _, err_cfg_miss = self._run_cli([str(repo), "--check", "--staged"])
-        self.assertEqual(rc_cfg_miss, 2)
-        self.assertIn("UNSTAGED_INDEXED_FILE", err_cfg_miss)
+        self.assertEqual(rc_cfg_miss, 1)
+        self.assertIn("[FAIL: CONFIG_UNTRACKED_OR_IGNORED]", err_cfg_miss)
         self.assertIn(".tokenme/config.json", err_cfg_miss)
 
         self._git(repo, ["add", "-f", ".tokenme/config.json"])

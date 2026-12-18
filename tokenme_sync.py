@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """
-tokenme_sync.py (v2.4.1)
+tokenme_sync.py (v3.0.0)
 Zero-dependency, fail-closed structural reference scaffolder, polymorphic AST/polyglot
 signature locker, hop-distance sharding & hysteresis engine, deterministic agent triage
-dispatcher, and Multi-Tier Merkle state synchronizer for the TOKENME (v2.4) specification.
+dispatcher, and Multi-Tier Merkle state synchronizer for the TOKENME (v3.0) specification.
 
 Implements & Harmonizes:
-  - ADR-001..010: Context Triad, .txt Coordinate Grammar, Mipmap Shards, AST & Opaque L4 Sidecars
+  - ADR-001..010: Context Triad, .txt Coordinate Grammar, Mipmap Shards, AST & Opaque Sidecars
   - ADR-011: Self-Consuming Bootstrap Prompts, Polymorphic [#sig:xxxxxx] & Archetype Token Budgets
   - ADR-012: Clamped Hop-Distance Threshold Relaxation & Cascade Sharding Guards
   - ADR-013: Hysteresis-Gated --compact Coalescing & UTF-8 Byte-Bounded Guardbands
@@ -18,6 +18,13 @@ Implements & Harmonizes:
   - ADR-019: Declarative .tokenme/config.json Control Plane, 3-Tier Guardbands & Semantic STATE_ROOT
   - ADR-020: Hybrid # === [ADRS] === Blast-Radius Indexing, Multi-Dialect Scraping & TOKENME.decisions.txt Sharding
   - ADR-021: PEP 621 Global CLI Packaging, Dual-Surface Entrypoints, and Static Artifact Invariance
+  - ADR-022: Depth-Agnostic Role Nomenclature, Multi-Stage *.skim.txt Sidecars, and Atomic --migrate-v3
+
+Changelog (v3.0.0):
+  - Retired L0-L4 schema tokens in favor of depth-agnostic role names (MONOLITHIC_MANIFEST, ROOT_ROUTER, DOMAIN_SHARD, # DECISIONS_SHARD:, [INLINE_ASSET], [COLD_PAYLOAD], PAYLOAD_*).
+  - Replaced *.l3.txt with exact compound-suffix *.skim.txt sidecars and co-located <asset>.<part>.skim.txt multi-stage coupled-hash rollup.
+  - Bumped .tokenme/config.json to config_version: 2 (cold_* caps, role state_tiers) and added fail-closed Exit 2 legacy v2 detection.
+  - Added atomic, idempotent --migrate-v3 upgrader for v2.x configs, *.l3.txt sidecars, AGENTS.md, and TOKENME*.txt shards.
 
 Changelog (v2.4.1):
   - Relocated canonical engine to root `tokenme_sync.py`, added `tokenme/` package shims (`__init__.py`, `__main__.py`), `cli_entry()`, and `PYTHONSAFEPATH=1`-safe `tokenme-sync.py` wrapper.
@@ -87,8 +94,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Dict, FrozenSet, List, Optional, Sequence, Set, Tuple, Union
 
-VERSION = "2.4.1"
-SPEC_VERSION = "2.4"
+VERSION = "3.0.0"
+SPEC_VERSION = "3.0"
 
 # --- ADR-013 & ADR-016 HC-03 Conservative UTF-8 Byte-to-Token Divisor ---
 BYTES_PER_TOKEN_SAFE = 2.8             # k_safe = 2.8 UTF-8 bytes per token (Zero tiktoken)
@@ -190,8 +197,16 @@ _RE_ADR_STATUS = re.compile(
     re.MULTILINE | re.IGNORECASE,
 )
 _RE_ADR_ISO_DATE = re.compile(r"(\d{4}-\d{2}-\d{2})")
+SKIM_SIDECAR_SUFFIX = ".skim.txt"
+LEGACY_L3_SIDECAR_SUFFIX = ".l3.txt"
+_RE_SKIM_PART_SLUG = re.compile(r"^[A-Za-z0-9_-]+$")
 _RE_L4_SRC_FILE = re.compile(r"^#\s*L4_SOURCE_FILE:\s*(.+)$", re.MULTILINE)
 _RE_L4_SRC_HASH = re.compile(r"^#\s*L4_SOURCE_HASH:\s*([0-9a-fA-F]+)$", re.MULTILINE)
+_RE_PAYLOAD_FILE = re.compile(r"^#\s*PAYLOAD_FILE:\s*(.+)$", re.MULTILINE)
+_RE_PAYLOAD_HASH = re.compile(r"^#\s*PAYLOAD_HASH:\s*([0-9a-fA-F]+)$", re.MULTILINE)
+_RE_PAYLOAD_BYTES = re.compile(r"^#\s*PAYLOAD_BYTES:\s*(.+)$", re.MULTILINE)
+_RE_PARENT_SKIM_FILE = re.compile(r"^#\s*PARENT_SKIM_FILE:\s*(.+)$", re.MULTILINE)
+_RE_SIDECAR_STATUS = re.compile(r"^#\s*STATUS:\s*(\S+)", re.MULTILINE)
 _RE_BOUND_ADR = re.compile(r"@bound\s+((?:ADR|IDR)-[A-Za-z0-9]{3,6})")
 _RE_MD_HEADING = re.compile(r"^(#{1,4})\s+(.+)$")
 _RE_SLUG_NON_ALNUM = re.compile(r"[^a-z0-9]+")
@@ -227,9 +242,19 @@ _RE_BARE_ID_TOKEN = re.compile(r"^([0-9]{1,6}[A-Za-z]?)$")
 _RE_INACTIVE_TP = re.compile(r"^\[INACTIVE(?:\s*->\s*(?:ADR|IDR|DEC)-[A-Za-z0-9]{1,8})?\]$")
 _RE_INLINE_ADR_DRIFT = re.compile(r"^\[ADR_DRIFT:\s*([0-9a-fA-F]{6,64})->([0-9a-fA-F]{6,64})\]\s*")
 _RE_SECTION_BANNER_TOKEN = re.compile(r"^#\s*===\s*\[[A-Za-z0-9_-]+\]\s*===$")
-_RE_L2_DECISIONS_PTR = re.compile(
-    r"^#\s*L2_DECISIONS_SHARD:\s*\./TOKENME\.decisions\.txt\s*\(total=(\d+),\s*active=(\d+)\)\s*$"
+_RE_DECISIONS_PTR = re.compile(
+    r"^#\s*DECISIONS_SHARD:\s*\./TOKENME\.decisions\.txt\s*\(total=(\d+),\s*active=(\d+)\)\s*$"
 )
+_RE_LEGACY_V2_VERSION_HDR = re.compile(r"^#\s*TOKENME_VERSION:\s*2\.", re.MULTILINE)
+_RE_LEGACY_V2_DECISIONS_PTR = re.compile(r"^#\s*L2_DECISIONS_SHARD:", re.MULTILINE)
+_RE_LEGACY_V2_SPAN_CELL = re.compile(
+    r"^\|[^|\n]*`\[(?:OPAQUE_L3|L4_DEMOTED)\]`\s*\|", re.MULTILINE
+)
+_RE_UPGRADE_V2_VERSION = re.compile(r"^#\s*TOKENME_VERSION:\s*2\..*$", re.MULTILINE)
+_RE_UPGRADE_V2_DECISIONS = re.compile(r"^#\s*L2_DECISIONS_SHARD:\s*(.*)$", re.MULTILINE)
+_RE_UPGRADE_V2_OPAQUE_L3 = re.compile(r"^(\|[^|\n]*)`\[OPAQUE_L3\]`(\s*\|)", re.MULTILINE)
+_RE_UPGRADE_V2_L4_DEMOTED = re.compile(r"^(\|[^|\n]*)`\[L4_DEMOTED\]`(\s*\|)", re.MULTILINE)
+_RE_AGENTS_TOKENME_V2 = re.compile(r"(`?TOKENME`?\s+)v2\.\d+(?:\.\d+)?")
 _RE_ADR_HEX_HASH = re.compile(r"^[0-9a-fA-F]{6,64}$")
 _RE_ADR_COUNT_HDR = re.compile(r"^#\s*ADR_COUNT:\s*(\d+)", re.MULTILINE)
 
@@ -244,9 +269,10 @@ UNFILLED_PLACEHOLDER_PATTERNS: Tuple[str, ...] = UNFILLED_ROLE_PLACEHOLDERS
 
 DEFAULT_AGENTS_MD_TEMPLATE = """# AGENTS.md — Agentic Governance & Epistemic Routing Laws
 
-### Epistemic State & Declarative Sync (`TOKENME` v2.4)
-- Read `./TOKENME.txt` (and any mounted child shards relevant to your scope) BEFORE executing broad directory searches (`grep`, `find`) or full-file reads. Use `[Lstart-Lend]` coordinates for surgical L3 reads.
+### Epistemic State & Declarative Sync (`TOKENME` v3.0)
+- Read `./TOKENME.txt` (and any mounted child shards relevant to your scope) BEFORE executing broad directory searches (`grep`, `find`) or full-file reads. Use `[Lstart-Lend]` coordinates for surgical line-range reads.
 - Treat `# === [ADRS] ===` (and `./TOKENME.decisions.txt` when mounted) strictly as a blast-radius routing index: whenever a task touches a file, symbol, CLI flag, section, or parent ADR listed in an active (`Proposed`, `Accepted`, or `Implemented`) row's `touchpoints` or `lineage`, read that full ADR `.md` file before proposing or writing mutations. Keep ADR `touchpoints` strictly noun-only (zero summary verbs or sentence punctuation).
+- For `[INLINE_ASSET]` entries, inspect the rendered asset with its pre-scraped metadata and summarize inline; for `[COLD_PAYLOAD]` entries, read the co-located `*.skim.txt` sidecar (and any `<asset>.<part>.skim.txt` sub-sidecar) first before slicing the cold binary.
 - Run `python tokenme-sync.py --triage` to locate `[BOOTSTRAP_REQUIRED]`, `[STALE_EDGE]`, `[SIG_DRIFT]` (including inline `[SIG_DRIFT: s0->s1]` in `[FILES]` Column 5), or `STALE_HASH` items across shards without reading clean manifests.
 - Resolve `[SIG_DRIFT: s0->s1]` in `[FILES]` Column 5 by updating or verifying the declarative summary and deleting the `[SIG_DRIFT: ...]` prefix (or run `python tokenme-sync.py --ack <path>` when shell execution is permitted and the contract is unchanged).
 - For non-Python files referenced by `[TOPOLOGY]` anchors, replace `[AGENT_POPULATE_SYMBOLS]` in `[FILES]` Column 4 with `syms=[fnA, Class.method]` or `keys=[k1, k2]`; unreferenced `[AGENT_POPULATE_SYMBOLS]` stubs are non-blocking advisories.
@@ -274,7 +300,7 @@ DEFAULT_IGNORE_PATTERNS: List[str] = [
     "*.ico", "*.mp3", "*.mp4", "*.wav", "*.avi", "*.mov", "*.doc",
     "*.docx", "*.xls", "*.xlsx", "*.ppt", "*.pptx", "*.woff", "*.woff2",
     "*.ttf", "*.eot", "*.otf", "*.db", "*.sqlite", "*.sqlite3",
-    "TOKENME*.txt", "*/TOKENME*.txt", "*.l3.txt", "llms*.txt",
+    "TOKENME*.txt", "*/TOKENME*.txt", "*.skim.txt", "llms*.txt",
     ".DS_Store", "Thumbs.db", ".tokenme-sync.*.tmp",
     "*.egg-info", "*.egg-info/*", "*.whl", "*.egg",
 ]
@@ -316,9 +342,9 @@ class StateTierSpec:
 
 
 STATE_TIERS: Dict[str, StateTierSpec] = {
-    "L1_MONO": StateTierSpec("L1_MONO", purpose_max_bytes=360, topology_min_edges=4, topology_max_edges=8, topology_max_bytes=672),
-    "L1_ROOT": StateTierSpec("L1_ROOT", purpose_max_bytes=360, topology_min_edges=3, topology_max_edges=6, topology_max_bytes=504),
-    "L2_SHARD": StateTierSpec("L2_SHARD", purpose_max_bytes=270, topology_min_edges=2, topology_max_edges=6, topology_max_bytes=504),
+    "MONOLITHIC_MANIFEST": StateTierSpec("MONOLITHIC_MANIFEST", purpose_max_bytes=360, topology_min_edges=4, topology_max_edges=8, topology_max_bytes=672),
+    "ROOT_ROUTER": StateTierSpec("ROOT_ROUTER", purpose_max_bytes=360, topology_min_edges=3, topology_max_edges=6, topology_max_bytes=504),
+    "DOMAIN_SHARD": StateTierSpec("DOMAIN_SHARD", purpose_max_bytes=270, topology_min_edges=2, topology_max_edges=6, topology_max_bytes=504),
 }
 
 
@@ -376,11 +402,11 @@ class ControlLoopConfig:
 class DiscoveryConfig:
     max_file_size_kb: int = DEFAULT_MAX_FILE_SIZE_KB
     opaque_icon_min_px: int = MIN_RASTER_DIM_PX
-    l4_flat_pdf_max_pages: int = FLAT_PDF_PAGE_LIMIT
-    l4_flat_pdf_max_mb: Union[int, float] = 5
-    l4_native_pdf_max_pages: int = NATIVE_PDF_PAGE_LIMIT
-    l4_native_pdf_max_mb: Union[int, float] = 10
-    l4_raster_max_mb: Union[int, float] = 10
+    cold_flat_pdf_max_pages: int = FLAT_PDF_PAGE_LIMIT
+    cold_flat_pdf_max_mb: Union[int, float] = 5
+    cold_native_pdf_max_pages: int = NATIVE_PDF_PAGE_LIMIT
+    cold_native_pdf_max_mb: Union[int, float] = 10
+    cold_raster_max_mb: Union[int, float] = 10
     adr_dirs: Tuple[str, ...] = DEFAULT_ADR_DIRS
     adr_dirs_overridden: bool = False
     extra_ignore_dirs: Tuple[str, ...] = ()
@@ -400,7 +426,7 @@ class ArchetypesConfig:
 @dataclass(frozen=True)
 class EffectiveConfig:
     config_present: bool = False
-    config_version: int = 1
+    config_version: int = 2
     sharding: ShardingConfig = field(default_factory=ShardingConfig)
     control_loop: ControlLoopConfig = field(default_factory=ControlLoopConfig)
     discovery: DiscoveryConfig = field(default_factory=DiscoveryConfig)
@@ -412,7 +438,7 @@ class EffectiveConfig:
 DEFAULT_EFFECTIVE_CONFIG = EffectiveConfig()
 
 DUMP_CONFIG_TEMPLATE: str = """{
-  "config_version": 1,
+  "config_version": 2,
 
   // Tier A: Sharding, Hop-Relaxation & Root Ejection Thresholds
   "sharding": {
@@ -439,15 +465,15 @@ DUMP_CONFIG_TEMPLATE: str = """{
     "diff_efficiency_gate": 0.60           // valid: 0.05..1.50
   },
 
-  // Tier A: Discovery, L4 Demotion & Additive Ignore Rules
+  // Tier A: Discovery, Cold Payload Demotion & Additive Ignore Rules
   "discovery": {
     "max_file_size_kb": 1024,              // valid: >= 16 (source/text pipeline ceiling)
     "opaque_icon_min_px": 128,             // valid: >= 16
-    "l4_flat_pdf_max_pages": 5,            // valid: >= 1
-    "l4_flat_pdf_max_mb": 5,               // valid: >= 1
-    "l4_native_pdf_max_pages": 15,         // valid: >= 1
-    "l4_native_pdf_max_mb": 10,            // valid: >= 1
-    "l4_raster_max_mb": 10,                // valid: >= 1
+    "cold_flat_pdf_max_pages": 5,          // valid: >= 1
+    "cold_flat_pdf_max_mb": 5,             // valid: >= 1
+    "cold_native_pdf_max_pages": 15,       // valid: >= 1
+    "cold_native_pdf_max_mb": 10,          // valid: >= 1
+    "cold_raster_max_mb": 10,              // valid: >= 1
     "adr_dirs": ["docs/adr", "docs/decisions"], // valid: non-empty list of relative POSIX paths
     "extra_ignore_dirs": [],               // additive directory names unioned with built-in defaults
     "extra_ignore_patterns": [],           // additive fnmatch globs unioned with built-in defaults
@@ -459,7 +485,7 @@ DUMP_CONFIG_TEMPLATE: str = """{
   "archetypes": {
     "extension_map": {},                   // e.g. {".qmd": "SPEC_DOC", ".schema.json": "DATA_SCHEMA"}
     "budgets": {},                         // optional per-archetype [base_tok, k_factor, max_tok]
-    "state_tiers": {}                      // optional partial overrides for L1_MONO, L1_ROOT, L2_SHARD
+    "state_tiers": {}                      // optional partial overrides for MONOLITHIC_MANIFEST, ROOT_ROUTER, DOMAIN_SHARD
   }
 }"""
 
@@ -509,11 +535,11 @@ _DISCOVERY_CONFIG_KEYS: FrozenSet[str] = frozenset(
     {
         "max_file_size_kb",
         "opaque_icon_min_px",
-        "l4_flat_pdf_max_pages",
-        "l4_flat_pdf_max_mb",
-        "l4_native_pdf_max_pages",
-        "l4_native_pdf_max_mb",
-        "l4_raster_max_mb",
+        "cold_flat_pdf_max_pages",
+        "cold_flat_pdf_max_mb",
+        "cold_native_pdf_max_pages",
+        "cold_native_pdf_max_mb",
+        "cold_raster_max_mb",
         "adr_dirs",
         "extra_ignore_dirs",
         "extra_ignore_patterns",
@@ -521,6 +547,24 @@ _DISCOVERY_CONFIG_KEYS: FrozenSet[str] = frozenset(
         "pinned_adrs",
     }
 )
+_LEGACY_V1_DISCOVERY_KEY_MAP: Dict[str, str] = {
+    "l4_flat_pdf_max_pages": "cold_flat_pdf_max_pages",
+    "l4_flat_pdf_max_mb": "cold_flat_pdf_max_mb",
+    "l4_native_pdf_max_pages": "cold_native_pdf_max_pages",
+    "l4_native_pdf_max_mb": "cold_native_pdf_max_mb",
+    "l4_raster_max_mb": "cold_raster_max_mb",
+}
+_LEGACY_V1_STATE_TIER_KEY_MAP: Dict[str, str] = {
+    "L1_MONO": "MONOLITHIC_MANIFEST",
+    "L1_ROOT": "ROOT_ROUTER",
+    "L2_SHARD": "DOMAIN_SHARD",
+}
+_LEGACY_V1_DISCOVERY_KEYS: FrozenSet[str] = frozenset(_LEGACY_V1_DISCOVERY_KEY_MAP.keys())
+_LEGACY_V1_STATE_TIER_KEYS: FrozenSet[str] = frozenset(_LEGACY_V1_STATE_TIER_KEY_MAP.keys())
+_V1_TO_V2_JSON_KEY_MAP: Dict[str, str] = {
+    **_LEGACY_V1_DISCOVERY_KEY_MAP,
+    **_LEGACY_V1_STATE_TIER_KEY_MAP,
+}
 _ARCHETYPES_CONFIG_KEYS: FrozenSet[str] = frozenset(
     {"extension_map", "budgets", "state_tiers"}
 )
@@ -734,11 +778,11 @@ def _validate_discovery_section(
     defs = DEFAULT_EFFECTIVE_CONFIG.discovery
     max_kb = _require_cfg_int(raw_sec["max_file_size_kb"], "discovery.max_file_size_kb") if "max_file_size_kb" in raw_sec else defs.max_file_size_kb
     min_px = _require_cfg_int(raw_sec["opaque_icon_min_px"], "discovery.opaque_icon_min_px") if "opaque_icon_min_px" in raw_sec else defs.opaque_icon_min_px
-    flat_p = _require_cfg_int(raw_sec["l4_flat_pdf_max_pages"], "discovery.l4_flat_pdf_max_pages") if "l4_flat_pdf_max_pages" in raw_sec else defs.l4_flat_pdf_max_pages
-    flat_mb = _normalize_mb_value(raw_sec["l4_flat_pdf_max_mb"], "discovery.l4_flat_pdf_max_mb") if "l4_flat_pdf_max_mb" in raw_sec else defs.l4_flat_pdf_max_mb
-    nat_p = _require_cfg_int(raw_sec["l4_native_pdf_max_pages"], "discovery.l4_native_pdf_max_pages") if "l4_native_pdf_max_pages" in raw_sec else defs.l4_native_pdf_max_pages
-    nat_mb = _normalize_mb_value(raw_sec["l4_native_pdf_max_mb"], "discovery.l4_native_pdf_max_mb") if "l4_native_pdf_max_mb" in raw_sec else defs.l4_native_pdf_max_mb
-    rast_mb = _normalize_mb_value(raw_sec["l4_raster_max_mb"], "discovery.l4_raster_max_mb") if "l4_raster_max_mb" in raw_sec else defs.l4_raster_max_mb
+    flat_p = _require_cfg_int(raw_sec["cold_flat_pdf_max_pages"], "discovery.cold_flat_pdf_max_pages") if "cold_flat_pdf_max_pages" in raw_sec else defs.cold_flat_pdf_max_pages
+    flat_mb = _normalize_mb_value(raw_sec["cold_flat_pdf_max_mb"], "discovery.cold_flat_pdf_max_mb") if "cold_flat_pdf_max_mb" in raw_sec else defs.cold_flat_pdf_max_mb
+    nat_p = _require_cfg_int(raw_sec["cold_native_pdf_max_pages"], "discovery.cold_native_pdf_max_pages") if "cold_native_pdf_max_pages" in raw_sec else defs.cold_native_pdf_max_pages
+    nat_mb = _normalize_mb_value(raw_sec["cold_native_pdf_max_mb"], "discovery.cold_native_pdf_max_mb") if "cold_native_pdf_max_mb" in raw_sec else defs.cold_native_pdf_max_mb
+    rast_mb = _normalize_mb_value(raw_sec["cold_raster_max_mb"], "discovery.cold_raster_max_mb") if "cold_raster_max_mb" in raw_sec else defs.cold_raster_max_mb
     adr_tp_max = _require_cfg_int(raw_sec["adr_touchpoints_max_bytes"], "discovery.adr_touchpoints_max_bytes") if "adr_touchpoints_max_bytes" in raw_sec else defs.adr_touchpoints_max_bytes
 
     if max_kb < 16:
@@ -746,9 +790,9 @@ def _validate_discovery_section(
     if min_px < 16:
         raise ConfigValidationError("discovery.opaque_icon_min_px must be >= 16.")
     if flat_p < 1:
-        raise ConfigValidationError("discovery.l4_flat_pdf_max_pages must be >= 1.")
+        raise ConfigValidationError("discovery.cold_flat_pdf_max_pages must be >= 1.")
     if nat_p < 1:
-        raise ConfigValidationError("discovery.l4_native_pdf_max_pages must be >= 1.")
+        raise ConfigValidationError("discovery.cold_native_pdf_max_pages must be >= 1.")
     if not (48 <= adr_tp_max <= 280):
         raise ConfigValidationError("discovery.adr_touchpoints_max_bytes must be within 48..280.")
 
@@ -824,11 +868,11 @@ def _validate_discovery_section(
     eff = DiscoveryConfig(
         max_file_size_kb=max_kb,
         opaque_icon_min_px=min_px,
-        l4_flat_pdf_max_pages=flat_p,
-        l4_flat_pdf_max_mb=flat_mb,
-        l4_native_pdf_max_pages=nat_p,
-        l4_native_pdf_max_mb=nat_mb,
-        l4_raster_max_mb=rast_mb,
+        cold_flat_pdf_max_pages=flat_p,
+        cold_flat_pdf_max_mb=flat_mb,
+        cold_native_pdf_max_pages=nat_p,
+        cold_native_pdf_max_mb=nat_mb,
+        cold_raster_max_mb=rast_mb,
         adr_dirs=adr_dirs_tuple,
         adr_dirs_overridden=adr_dirs_overridden,
         extra_ignore_dirs=extra_dirs_tuple,
@@ -840,11 +884,11 @@ def _validate_discovery_section(
     for k in (
         "max_file_size_kb",
         "opaque_icon_min_px",
-        "l4_flat_pdf_max_pages",
-        "l4_flat_pdf_max_mb",
-        "l4_native_pdf_max_pages",
-        "l4_native_pdf_max_mb",
-        "l4_raster_max_mb",
+        "cold_flat_pdf_max_pages",
+        "cold_flat_pdf_max_mb",
+        "cold_native_pdf_max_pages",
+        "cold_native_pdf_max_mb",
+        "cold_raster_max_mb",
         "adr_touchpoints_max_bytes",
     ):
         val = getattr(eff, k)
@@ -976,9 +1020,18 @@ def _validate_config_object(raw_cfg: Dict[str, object]) -> EffectiveConfig:
     _check_cfg_allowlist(raw_cfg, _ROOT_CONFIG_KEYS, ".tokenme/config.json")
     if "$schema" in raw_cfg and not isinstance(raw_cfg["$schema"], str):
         raise ConfigValidationError("Config key '$schema' must be a string.")
-    cfg_ver = _require_cfg_int(raw_cfg["config_version"], "config_version") if "config_version" in raw_cfg else 1
-    if cfg_ver != 1:
-        raise ConfigValidationError(f"Unsupported config_version '{cfg_ver}'; expected 1.")
+    cfg_ver = _require_cfg_int(raw_cfg["config_version"], "config_version") if "config_version" in raw_cfg else 2
+    raw_disc = raw_cfg.get("discovery")
+    has_legacy_disc = isinstance(raw_disc, dict) and any(k in _LEGACY_V1_DISCOVERY_KEYS for k in raw_disc)
+    raw_arch = raw_cfg.get("archetypes")
+    raw_tiers = raw_arch.get("state_tiers") if isinstance(raw_arch, dict) else None
+    has_legacy_tiers = isinstance(raw_tiers, dict) and any(k in _LEGACY_V1_STATE_TIER_KEYS for k in raw_tiers)
+    if cfg_ver == 1 or has_legacy_disc or has_legacy_tiers:
+        raise ConfigValidationError(
+            f"Legacy TOKENME v2 configuration key/version detected in '.tokenme/config.json'; run `{_cli_cmd_hint()} --migrate-v3` to upgrade to config_version: 2."
+        )
+    if cfg_ver != 2:
+        raise ConfigValidationError(f"Unsupported config_version '{cfg_ver}'; expected 2.")
 
     sharding_cfg, sharding_delta = _validate_sharding_section(
         _require_cfg_dict(raw_cfg["sharding"], "sharding") if "sharding" in raw_cfg else {}
@@ -1020,14 +1073,14 @@ def _validate_config_object(raw_cfg: Dict[str, object]) -> EffectiveConfig:
     )
 
 
-def load_repo_config(root: Path) -> EffectiveConfig:
-    """Load and validate optional .tokenme/config.json against ADR-019 Tier A/B rules, or return defaults."""
+def _read_repo_config_text(root: Path) -> Optional[str]:
+    """Read raw UTF-8 .tokenme/config.json text after enforcing symlink and BOM guards."""
     control_dir = root / ".tokenme"
     cfg_path = control_dir / "config.json"
     if os.path.lexists(control_dir) and control_dir.is_symlink():
         raise ConfigValidationError("Control-plane directory '.tokenme' cannot be a symlink.")
     if not os.path.lexists(cfg_path):
-        return DEFAULT_EFFECTIVE_CONFIG
+        return None
     if cfg_path.is_symlink() or not cfg_path.is_file():
         raise ConfigValidationError("'.tokenme/config.json' must be a regular non-symlink file.")
     try:
@@ -1037,9 +1090,16 @@ def load_repo_config(root: Path) -> EffectiveConfig:
     if raw_bytes.startswith(_BOM_PREFIXES):
         raise ConfigValidationError("'.tokenme/config.json' must be UTF-8 without BOM.")
     try:
-        raw_text = raw_bytes.decode("utf-8", errors="strict")
+        return raw_bytes.decode("utf-8", errors="strict")
     except UnicodeDecodeError as exc:
         raise ConfigValidationError(f"'.tokenme/config.json' is not valid UTF-8: {exc}") from exc
+
+
+def load_repo_config(root: Path) -> EffectiveConfig:
+    """Load and validate optional .tokenme/config.json against ADR-019 Tier A/B rules, or return defaults."""
+    raw_text = _read_repo_config_text(root)
+    if raw_text is None:
+        return DEFAULT_EFFECTIVE_CONFIG
     parsed = parse_jsonc_config_text(raw_text)
     return _validate_config_object(parsed)
 
@@ -1207,6 +1267,133 @@ def _match_extension_map_archetype(rel_path: str, cfg: EffectiveConfig) -> Optio
     return None
 
 
+def is_skim_sidecar_filename(name: str) -> bool:
+    """Return True only for exact non-empty <asset>.skim.txt compound suffixes (never bare .txt)."""
+    return len(name) > len(SKIM_SIDECAR_SUFFIX) and name.lower().endswith(SKIM_SIDECAR_SUFFIX)
+
+
+def _compute_coupled_skim_hash_from_bytes(
+    payload_source_hash: str,
+    primary_bytes: bytes,
+    ordered_child_bytes: Sequence[bytes] = (),
+    digest_len: int = FILE_CONTENT_HASH_LEN,
+) -> str:
+    """Compute coupled SHA-256 digest from preloaded primary and sorted child sidecar bytes."""
+    # Why: Accepting already-read bytes avoids redundant disk reads during --check and --sync.
+    h = hashlib.sha256(payload_source_hash.strip().lower().encode("ascii"))
+    h.update(b"\n---\n")
+    h.update(primary_bytes.replace(b"\r\n", b"\n").strip())
+    for cb in ordered_child_bytes:
+        h.update(b"\n---\n")
+        h.update(cb.replace(b"\r\n", b"\n").strip())
+    return h.hexdigest()[:digest_len]
+
+
+def compute_coupled_skim_hash(
+    payload_source_hash: str,
+    primary_skim: Union[Path, bytes],
+    child_skims: Sequence[Path] = (),
+    digest_len: int = FILE_CONTENT_HASH_LEN,
+) -> str:
+    """ADR-022 Sec 2.3: Compute coupled SHA-256 digest across payload hash, primary, and child skim files."""
+    primary_bytes = (
+        bytes(primary_skim)
+        if isinstance(primary_skim, (bytes, bytearray))
+        else primary_skim.read_bytes()
+    )
+    ordered_child_bytes = [
+        sp.read_bytes() for sp in sorted(child_skims, key=lambda p: p.name)
+    ]
+    return _compute_coupled_skim_hash_from_bytes(
+        payload_source_hash,
+        primary_bytes,
+        ordered_child_bytes,
+        digest_len=digest_len,
+    )
+
+
+def _partition_directory_skim_files(
+    asset_names: Sequence[str],
+    skim_names: Sequence[str],
+) -> Tuple[Dict[str, str], Dict[str, List[str]], List[str]]:
+    """Partition directory-local *.skim.txt files into primary, child, and orphan sets via exact/longest stem match."""
+    # Why: Exact stem lookup ahead of rpartition(".") prevents spec.ch01.pdf.skim.txt from binding to spec.pdf.
+    primary_by_asset: Dict[str, str] = {}
+    children_by_asset: Dict[str, List[str]] = {}
+    orphan_skims: List[str] = []
+    asset_by_cmp: Dict[str, str] = {}
+    if _CASE_FOLD_FS:
+        for name in asset_names:
+            key = name.lower()
+            prev = asset_by_cmp.get(key)
+            if prev is None or name < prev:
+                asset_by_cmp[key] = name
+    else:
+        for name in asset_names:
+            asset_by_cmp[name] = name
+    sfx_len = len(SKIM_SIDECAR_SUFFIX)
+    for sf_name in sorted(skim_names):
+        stem = sf_name[:-sfx_len]
+        stem_cmp = stem.lower() if _CASE_FOLD_FS else stem
+        matched_primary = asset_by_cmp.get(stem_cmp)
+        if matched_primary is not None:
+            primary_by_asset[matched_primary] = sf_name
+            continue
+        base, sep, part_slug = stem.rpartition(".")
+        if sep and _RE_SKIM_PART_SLUG.fullmatch(part_slug):
+            base_cmp = base.lower() if _CASE_FOLD_FS else base
+            matched_child = asset_by_cmp.get(base_cmp)
+            if matched_child is not None:
+                children_by_asset.setdefault(matched_child, []).append(sf_name)
+                continue
+        orphan_skims.append(sf_name)
+    return primary_by_asset, children_by_asset, orphan_skims
+
+
+def _norm_sidecar_rel_path(raw: str) -> str:
+    s = raw.strip().replace("\\", "/")
+    while s.startswith("./"):
+        s = s[2:]
+    return s.lstrip("/")
+
+
+def _format_legacy_v2_error(reason: str) -> str:
+    return (
+        f"[V3 MIGRATION REQUIRED] Exit 2: Legacy TOKENME v2 artifact(s) detected ({reason}); "
+        f"run '{_cli_cmd_hint()} --migrate-v3' to upgrade to TOKENME v3.0."
+    )
+
+
+def _detect_legacy_v2_artifacts(
+    root: Path,
+    shard_paths: Sequence[Path],
+    legacy_l3_paths: Sequence[Path],
+    preloaded_texts: Optional[Dict[str, str]] = None,
+) -> Optional[str]:
+    """Detect un-migrated v2 artifacts (*.l3.txt or anchored v2 shard headers/Col-1 span tags)."""
+    # Why: Anchoring strictly to headers and Col-1 span cells avoids false positives on ADR/prose mentions of v2 tokens.
+    if legacy_l3_paths:
+        first_l3 = sorted(p.relative_to(root).as_posix() for p in legacy_l3_paths)[0]
+        return f"legacy sidecar '{first_l3}'"
+    for sp in sorted(shard_paths, key=lambda p: p.relative_to(root).as_posix()):
+        rel_sh = sp.relative_to(root).as_posix()
+        txt = preloaded_texts.get(rel_sh) if preloaded_texts is not None else None
+        if txt is None:
+            try:
+                txt = sp.read_text(encoding="utf-8", errors="ignore").replace("\r\n", "\n")
+            except OSError:
+                continue
+            if preloaded_texts is not None:
+                preloaded_texts[rel_sh] = txt
+        if _RE_LEGACY_V2_VERSION_HDR.search(txt):
+            return f"legacy v2 version header in '{rel_sh}'"
+        if _RE_LEGACY_V2_DECISIONS_PTR.search(txt):
+            return f"legacy '# L2_DECISIONS_SHARD:' directive in '{rel_sh}'"
+        if _RE_LEGACY_V2_SPAN_CELL.search(txt):
+            return f"legacy v2 opaque span tag in '{rel_sh}'"
+    return None
+
+
 def classify_archetype(
     rel_path: str,
     is_opaque: bool = False,
@@ -1215,12 +1402,17 @@ def classify_archetype(
 ) -> str:
     if is_opaque:
         return "OPAQUE_ASSET"
+    p = Path(rel_path)
+    raw_name = p.name
+    if is_skim_sidecar_filename(raw_name):
+        return "OPAQUE_ASSET"
+    if raw_name.startswith("TOKENME") and raw_name.endswith(".txt"):
+        return "GOVERNANCE"
     active_cfg = cfg if cfg is not None else DEFAULT_EFFECTIVE_CONFIG
     mapped_arch = _match_extension_map_archetype(rel_path, active_cfg)
     if mapped_arch is not None:
         return mapped_arch
-    p = Path(rel_path)
-    fname = p.name.lower()
+    fname = raw_name.lower()
     ext = p.suffix.lower()
 
     if _is_ignore_filename(fname) or _is_license_filename(fname) or fname in GOVERNANCE_MD_NAMES:
@@ -1295,12 +1487,18 @@ class OpaqueAssetInfo:
     est_pages: int = 1
     dimensions: Optional[str] = None
     pre_scraped_meta: str = "NONE"
-    is_l4_demoted: bool = False
+    is_cold_payload: bool = False
     sidecar_rel_path: Optional[str] = None
+    child_skim_rel_paths: Tuple[str, ...] = ()
     sidecar_status: str = "UNHYDRATED_STUB"
     sidecar_leaf_hash: Optional[str] = None
     asset_class: str = "[BOOTSTRAP_REQUIRED]"
     visual_summary: str = "[BOOTSTRAP_REQUIRED]"
+    pending_stub_bytes: Optional[bytes] = None
+
+    @property
+    def is_l4_demoted(self) -> bool:
+        return self.is_cold_payload
 
 
 @dataclass
@@ -1389,6 +1587,7 @@ class HarvestedRow:
     raw_row: str
     ast_signature: str = ""
     b_hard: Optional[int] = None
+    span_tag: str = ""
 
 
 @dataclass(frozen=True)
@@ -1424,7 +1623,7 @@ class HarvestedShardState:
     adr_entries: Set[Tuple[str, str]] = field(default_factory=set)
     adr_rows: List[HarvestedADRRow] = field(default_factory=list)
     adr_row_map: Dict[str, HarvestedADRRow] = field(default_factory=dict)
-    l2_decisions_ptr: Optional[Tuple[int, int]] = None
+    decisions_ptr: Optional[Tuple[int, int]] = None
     has_adr_bootstrap_header: bool = False
     shard_roots: Dict[str, str] = field(default_factory=dict)
     file_rows: List[HarvestedRow] = field(default_factory=list)
@@ -2048,7 +2247,11 @@ def inspect_opaque_candidate(
 ) -> Optional[OpaqueAssetInfo]:
     """Inspect an opaque raster, vector, or PDF asset and classify L3 vs. L4_DEMOTED modality."""
     ext = filepath.suffix.lower()
-    if ext not in OPAQUE_EXTENSIONS or filepath.name.endswith(".l3.txt"):
+    if (
+        ext not in OPAQUE_EXTENSIONS
+        or is_skim_sidecar_filename(filepath.name)
+        or filepath.name.lower().endswith(LEGACY_L3_SIDECAR_SUFFIX)
+    ):
         return None
     try:
         size = filepath.stat().st_size
@@ -2056,11 +2259,11 @@ def inspect_opaque_candidate(
         return None
     disc = (cfg if cfg is not None else DEFAULT_EFFECTIVE_CONFIG).discovery
     min_raster_dim_px = disc.opaque_icon_min_px
-    raster_byte_limit = int(disc.l4_raster_max_mb * 1024 * 1024)
-    flat_pdf_page_limit = disc.l4_flat_pdf_max_pages
-    flat_pdf_byte_limit = int(disc.l4_flat_pdf_max_mb * 1024 * 1024)
-    native_pdf_page_limit = disc.l4_native_pdf_max_pages
-    native_pdf_byte_limit = int(disc.l4_native_pdf_max_mb * 1024 * 1024)
+    raster_byte_limit = int(disc.cold_raster_max_mb * 1024 * 1024)
+    flat_pdf_page_limit = disc.cold_flat_pdf_max_pages
+    flat_pdf_byte_limit = int(disc.cold_flat_pdf_max_mb * 1024 * 1024)
+    native_pdf_page_limit = disc.cold_native_pdf_max_pages
+    native_pdf_byte_limit = int(disc.cold_native_pdf_max_mb * 1024 * 1024)
 
     if ext in RASTER_CAD_EXTENSIONS:
         if size < MIN_RASTER_BYTES:
@@ -2093,8 +2296,8 @@ def inspect_opaque_candidate(
             est_pages=1,
             dimensions=dim_str,
             pre_scraped_meta=png_meta,
-            is_l4_demoted=demoted,
-            sidecar_rel_path=f"{rel_file}.l3.txt" if demoted else None,
+            is_cold_payload=demoted,
+            sidecar_rel_path=f"{rel_file}{SKIM_SIDECAR_SUFFIX}" if demoted else None,
         )
 
     if ext == ".svg":
@@ -2123,8 +2326,8 @@ def inspect_opaque_candidate(
             est_pages=1,
             dimensions="vector",
             pre_scraped_meta=meta_str,
-            is_l4_demoted=demoted,
-            sidecar_rel_path=f"{rel_file}.l3.txt" if demoted else None,
+            is_cold_payload=demoted,
+            sidecar_rel_path=f"{rel_file}{SKIM_SIDECAR_SUFFIX}" if demoted else None,
         )
 
     if ext == ".pdf":
@@ -2163,59 +2366,102 @@ def inspect_opaque_candidate(
             est_pages=page_count,
             dimensions=f"{page_count}p",
             pre_scraped_meta=f"{modality}:{page_count}p",
-            is_l4_demoted=demoted,
-            sidecar_rel_path=f"{rel_file}.l3.txt" if demoted else None,
+            is_cold_payload=demoted,
+            sidecar_rel_path=f"{rel_file}{SKIM_SIDECAR_SUFFIX}" if demoted else None,
         )
     return None
 
 
-def sync_l4_sidecar_file(root: Path, rec: FileRecord, leaf_len: int, dry_run: bool) -> None:
-    """ADR-009 & ADR-010 ERR-02 Fix: Emits unscrambled natural-English .l3.txt surrogate stubs."""
+def sync_skim_sidecar_file(
+    root: Path,
+    rec: FileRecord,
+    leaf_len: int,
+    dry_run: bool,
+    child_skim_paths: Sequence[Path] = (),
+) -> None:
+    """Scaffold or preserve primary *.skim.txt sidecar and bind coupled multi-stage digest onto FileRecord."""
     info = rec.opaque_info
-    if not info or not info.is_l4_demoted or not info.sidecar_rel_path:
+    if not info or not info.sidecar_rel_path:
         return
     sidecar_path = root / info.sidecar_rel_path
+    sorted_children = tuple(
+        sorted(
+            (p for p in child_skim_paths if p.is_file() and not p.is_symlink()),
+            key=lambda p: p.name,
+        )
+    )
+    info.child_skim_rel_paths = tuple(p.relative_to(root).as_posix() for p in sorted_children)
     header_lines = [
-        "# TOKENME L3 SURROGATE STUB",
-        f"# L4_SOURCE_FILE: {rec.rel_path}",
-        f"# L4_SOURCE_HASH: {info.source_hash}",
-        f"# L4_BYTES: {rec.byte_size} | EST_PAGES: {info.est_pages} | MODALITY: {info.modality}",
+        "# TOKENME SKIM SIDECAR",
+        f"# PAYLOAD_FILE: {rec.rel_path}",
+        f"# PAYLOAD_HASH: {info.source_hash}",
+        f"# PAYLOAD_BYTES: {rec.byte_size} | EST_PAGES: {info.est_pages} | MODALITY: {info.modality}",
     ]
+    primary_skim_source: Optional[Union[Path, bytes]] = None
+    info.pending_stub_bytes = None
     if sidecar_path.is_file() and not sidecar_path.is_symlink():
         try:
             raw_bytes = sidecar_path.read_bytes()
             norm_bytes = raw_bytes.replace(b"\r\n", b"\n")
             existing_text = norm_bytes.decode("utf-8", errors="ignore")
-            old_hash_m = _RE_L4_SRC_HASH.search(existing_text)
-            old_hash = old_hash_m.group(1) if old_hash_m else ""
-            if old_hash == info.source_hash:
-                info.sidecar_leaf_hash = hashlib.sha256(norm_bytes.strip()).hexdigest()[:leaf_len]
-                return
+            old_hash_m = _RE_PAYLOAD_HASH.search(existing_text)
+            old_hash = old_hash_m.group(1).strip().lower() if old_hash_m else ""
+            if old_hash == info.source_hash.lower() or not info.is_cold_payload:
+                primary_skim_source = norm_bytes
         except OSError:
             pass
 
-    stub_lines = header_lines + [
-        "# STATUS: UNHYDRATED_STUB",
-        "",
-        "[DETERMINISTIC_PRE_SCRAPE]",
-        f"Extracted_Metadata: {info.pre_scraped_meta}",
-        "",
-        "[AGENT_HYDRATION_REQUIRED]",
-        "Asset_Class: <PENDING: CAD_Render | Datasheet_Scan | Field_Photo | Manual | Receipt_Invoice | Schematic>",
-        "Visual_Or_Content_Summary: <PENDING: 1-3 dense engineering sentence summary>",
-        "Page_Map_And_TOC:",
-        "  - <PENDING: Map page ranges to section headers so L4 binary can be queried by page slice>",
-        "Key_Specs_And_OCR:",
-        "  - <PENDING: Critical extracted tables, pinouts, part numbers, or torque specs (`NONE` if non-text photo)>",
-    ]
-    stub_text = "\n".join(stub_lines) + "\n"
-    if not dry_run:
-        try:
-            sidecar_path.write_bytes((stub_text).encode('utf-8'))
-        except OSError:
-            pass
-    norm_bytes = stub_text.replace("\r\n", "\n").strip().encode("utf-8")
-    info.sidecar_leaf_hash = hashlib.sha256(norm_bytes).hexdigest()[:leaf_len]
+    if primary_skim_source is None:
+        stub_lines = header_lines + [
+            "# STATUS: UNHYDRATED_STUB",
+            "",
+            "[DETERMINISTIC_PRE_SCRAPE]",
+            f"Extracted_Metadata: {info.pre_scraped_meta}",
+            "",
+            "[AGENT_HYDRATION_REQUIRED]",
+            "Asset_Class: <PENDING: CAD_Render | Datasheet_Scan | Field_Photo | Manual | Receipt_Invoice | Schematic>",
+            "Visual_Or_Content_Summary: <PENDING: 1-3 dense engineering sentence summary>",
+            "Page_Map_And_TOC:",
+            "  - <PENDING: Map page ranges to section headers so cold payload can be queried by page slice>",
+            "Key_Specs_And_OCR:",
+            "  - <PENDING: Critical extracted tables, pinouts, part numbers, or torque specs (`NONE` if non-text photo)>",
+        ]
+        stub_text = "\n".join(stub_lines) + "\n"
+        stub_bytes = stub_text.encode("utf-8")
+        if not dry_run:
+            try:
+                sidecar_path.write_bytes(stub_bytes)
+            except OSError:
+                pass
+        else:
+            info.pending_stub_bytes = stub_bytes
+        primary_skim_source = stub_bytes
+
+    coupled_digest = compute_coupled_skim_hash(
+        info.source_hash,
+        primary_skim_source,
+        sorted_children,
+        digest_len=max(FILE_CONTENT_HASH_LEN, leaf_len),
+    )
+    rec.content_hash = coupled_digest[:FILE_CONTENT_HASH_LEN]
+    info.sidecar_leaf_hash = coupled_digest[:leaf_len]
+
+
+def _flush_pending_skim_stubs(root: Path, records: Sequence[FileRecord]) -> None:
+    """Write deferred in-memory *.skim.txt stubs to disk after passing the legacy v2 guard."""
+    for rec in records:
+        info = rec.opaque_info
+        if (
+            info is not None
+            and info.is_cold_payload
+            and info.sidecar_rel_path
+            and info.pending_stub_bytes is not None
+        ):
+            try:
+                (root / info.sidecar_rel_path).write_bytes(info.pending_stub_bytes)
+            except OSError:
+                pass
+            info.pending_stub_bytes = None
 
 
 # --- ADR-007, ADR-008, ADR-010 HC-03 & ADR-016 Decision Record Discovery ---
@@ -3336,6 +3582,8 @@ def scan_repository(
     discovered_shards: Optional[List[Path]] = None,
     ignore_ctx: Optional[_WorkspaceIgnoreContext] = None,
     cfg: Optional[EffectiveConfig] = None,
+    discovered_skim_sidecars: Optional[List[Path]] = None,
+    discovered_legacy_l3: Optional[List[Path]] = None,
 ) -> Tuple[List[FileRecord], List[QuarantineEntry], List[str], Dict[str, Dict[str, str]]]:
     """
     Scans the repository, building FileRecords and the global workspace_sig_map[rel_path][anchor] = 6-hex.
@@ -3378,12 +3626,46 @@ def scan_repository(
             kept_dirs.append(d)
         dirnames[:] = kept_dirs
 
-        for fname in sorted(filenames):
+        sorted_fnames = sorted(filenames)
+        dir_skim_names: List[str] = []
+        dir_non_sidecar_names: List[str] = []
+        for fn in sorted_fnames:
+            rel_f = f"{rel_dir}/{fn}".lstrip("/")
+            if fn.startswith("TOKENME") and fn.endswith(".txt"):
+                continue
+            if is_skim_sidecar_filename(fn):
+                is_git_vis = ctx.git_visible_files is not None and rel_f in ctx.git_visible_files
+                if is_git_vis or not ctx.scoped_matcher.is_entry_ignored(rel_f, fn, is_dir=False):
+                    fp = Path(dirpath) / fn
+                    if fp.is_file() and not fp.is_symlink():
+                        dir_skim_names.append(fn)
+                        if discovered_skim_sidecars is not None:
+                            discovered_skim_sidecars.append(fp)
+                continue
+            if fn.lower().endswith(LEGACY_L3_SIDECAR_SUFFIX):
+                is_git_vis = ctx.git_visible_files is not None and rel_f in ctx.git_visible_files
+                if is_git_vis or not ctx.scoped_matcher.is_entry_ignored(rel_f, fn, is_dir=False):
+                    fp = Path(dirpath) / fn
+                    if fp.is_file() and not fp.is_symlink() and discovered_legacy_l3 is not None:
+                        discovered_legacy_l3.append(fp)
+                continue
+            dir_non_sidecar_names.append(fn)
+
+        if dir_skim_names:
+            dir_primary_skims, dir_child_skims, _ = _partition_directory_skim_files(
+                dir_non_sidecar_names, dir_skim_names
+            )
+        else:
+            dir_primary_skims, dir_child_skims = {}, {}
+
+        for fname in sorted_fnames:
             rel_file = f"{rel_dir}/{fname}".lstrip("/")
             if discovered_shards is not None and fname.startswith("TOKENME") and fname.endswith(".txt"):
                 fpath = Path(dirpath) / fname
                 if fpath.is_file() and not fpath.is_symlink():
                     discovered_shards.append(fpath)
+                continue
+            if fname.lower().endswith(LEGACY_L3_SIDECAR_SUFFIX) and discovered_legacy_l3 is not None:
                 continue
             if ctx.is_file_excluded(rel_file, fname):
                 continue
@@ -3439,8 +3721,18 @@ def scan_repository(
                     is_opaque=True,
                     opaque_info=opaque_info,
                 )
-                if opaque_info.is_l4_demoted:
-                    sync_l4_sidecar_file(root, rec, leaf_len=leaf_len, dry_run=dry_run)
+                opt_in_primary = dir_primary_skims.get(fname)
+                child_names = dir_child_skims.get(fname, [])
+                child_paths = [Path(dirpath) / cn for cn in child_names]
+                if opaque_info.is_cold_payload:
+                    sync_skim_sidecar_file(
+                        root, rec, leaf_len=leaf_len, dry_run=dry_run, child_skim_paths=child_paths
+                    )
+                elif opt_in_primary is not None:
+                    opaque_info.sidecar_rel_path = f"{rel_dir}/{opt_in_primary}".lstrip("/")
+                    sync_skim_sidecar_file(
+                        root, rec, leaf_len=leaf_len, dry_run=dry_run, child_skim_paths=child_paths
+                    )
                 workspace_sig_map[rel_file] = {"*": s_sig}
                 records.append(rec)
                 continue
@@ -3606,7 +3898,7 @@ def scan_repository(
 # --- State Harvesting & Dual-Hash Auto-Ack (ADR-016 HC-01 & HC-02) ---
 
 RE_PATH_AND_SPAN_CELL = re.compile(
-    r"^`([^`]+)`\s*`\[(?:L1-L(\d+)|OPAQUE_L3|L4_DEMOTED)\]`$"
+    r"^`([^`]+)`\s*`\[(L1-L(\d+)|INLINE_ASSET|COLD_PAYLOAD)\]`$"
 )
 RE_HASH_CELL = re.compile(
     r"^`([0-9a-fA-F]{6,12})(?::([0-9a-fA-F]{6}))?`$"
@@ -3636,7 +3928,8 @@ def parse_files_table_row(
         return None
 
     f_path = m_path.group(1).strip()
-    old_lc = int(m_path.group(2)) if m_path.group(2) else 1
+    span_tag = m_path.group(2).strip()
+    old_lc = int(m_path.group(3)) if m_path.group(3) else 1
     c_hash = m_hash.group(1).strip()
     s_sig = (m_hash.group(2) or "000000").strip()
     m_col2 = RE_COL2_BUDGET_BYTES.search(raw_cells[1])
@@ -3658,6 +3951,7 @@ def parse_files_table_row(
         raw_row=stripped,
         ast_signature=col4_raw,
         b_hard=b_hard_val,
+        span_tag=span_tag,
     )
 
 
@@ -3666,6 +3960,8 @@ def _find_shards_and_sidecars(
     include_sidecars: bool = True,
     ignore_spec: Optional[CompiledIgnoreSpec] = None,
     ignore_ctx: Optional[_WorkspaceIgnoreContext] = None,
+    legacy_l3_out: Optional[List[Path]] = None,
+    strict_legacy_l3: bool = False,
 ) -> Tuple[List[Path], List[Path]]:
     ctx = (
         None
@@ -3696,9 +3992,34 @@ def _find_shards_and_sidecars(
             kept_dirs.append(d)
         dirnames[:] = kept_dirs
         for fname in sorted(filenames):
-            if fname.endswith(".l3.txt"):
+            rel_file = f"{rel_dir}/{fname}".lstrip("/")
+            if is_skim_sidecar_filename(fname):
                 if include_sidecars:
-                    sidecars.append(Path(dirpath) / fname)
+                    is_git_vis = (
+                        ctx is not None
+                        and ctx.git_visible_files is not None
+                        and rel_file in ctx.git_visible_files
+                    )
+                    if ctx is None or is_git_vis or not ctx.scoped_matcher.is_entry_ignored(rel_file, fname, is_dir=False):
+                        p = Path(dirpath) / fname
+                        if p.is_file() and not p.is_symlink():
+                            sidecars.append(p)
+            elif fname.lower().endswith(LEGACY_L3_SIDECAR_SUFFIX):
+                if legacy_l3_out is not None:
+                    is_git_vis = (
+                        ctx is not None
+                        and ctx.git_visible_files is not None
+                        and rel_file in ctx.git_visible_files
+                    )
+                    if ctx is None or is_git_vis or not ctx.scoped_matcher.is_entry_ignored(rel_file, fname, is_dir=False):
+                        p = Path(dirpath) / fname
+                        if p.is_symlink() or not p.is_file():
+                            if strict_legacy_l3:
+                                raise ValueError(
+                                    f"Legacy sidecar '{rel_file}' must be a regular non-symlink file."
+                                )
+                        else:
+                            legacy_l3_out.append(p)
             elif fname.startswith("TOKENME") and fname.endswith(".txt"):
                 p = Path(dirpath) / fname
                 if p.is_file() and not p.is_symlink():
@@ -4005,9 +4326,9 @@ def _scan_shard_lines(
                     st.rows[h_row.rel_path] = h_row
         elif section == "ADRS":
             if stripped.startswith("#"):
-                m_ptr = _RE_L2_DECISIONS_PTR.match(stripped)
+                m_ptr = _RE_DECISIONS_PTR.match(stripped)
                 if m_ptr:
-                    st.l2_decisions_ptr = (int(m_ptr.group(1)), int(m_ptr.group(2)))
+                    st.decisions_ptr = (int(m_ptr.group(1)), int(m_ptr.group(2)))
                 continue
             h_adr = parse_adr_table_row(stripped, rel_shard, idx)
             if h_adr is not None:
@@ -4028,7 +4349,9 @@ def _scan_shard_lines(
 
 
 def harvest_existing_shards(
-    root: Path, shard_paths: Optional[Sequence[Path]] = None
+    root: Path,
+    shard_paths: Optional[Sequence[Path]] = None,
+    preloaded_texts: Optional[Dict[str, str]] = None,
 ) -> Tuple[Dict[str, HarvestedShardState], Dict[str, HarvestedRow]]:
     shard_states: Dict[str, HarvestedShardState] = {}
     all_rows: Dict[str, HarvestedRow] = {}
@@ -4036,11 +4359,13 @@ def harvest_existing_shards(
     targets = shard_paths if shard_paths is not None else find_existing_tokenme_shards(root)
     for shard_path in targets:
         rel_shard = shard_path.relative_to(root).as_posix()
-        try:
-            raw_text = shard_path.read_text(encoding="utf-8", errors="ignore")
-            lines = raw_text.splitlines()
-        except OSError:
-            continue
+        raw_text = preloaded_texts.get(rel_shard) if preloaded_texts is not None else None
+        if raw_text is None:
+            try:
+                raw_text = shard_path.read_text(encoding="utf-8", errors="ignore")
+            except OSError:
+                continue
+        lines = raw_text.splitlines()
 
         st = _scan_shard_lines(rel_shard, lines)
         st.is_atomic_monolith = bool(ATOMIC_MONOLITH_PATTERN.search(raw_text))
@@ -4092,8 +4417,8 @@ def compute_ovrd_sig(text: str) -> str:
 
 def _resolve_shard_tier(rel_shard: str, has_child_shards: bool) -> str:
     if rel_shard != "TOKENME.txt":
-        return "L2_SHARD"
-    return "L1_ROOT" if has_child_shards else "L1_MONO"
+        return "DOMAIN_SHARD"
+    return "ROOT_ROUTER" if has_child_shards else "MONOLITHIC_MANIFEST"
 
 
 def _normalize_repo_rel_path(root: Path, raw_path: str) -> Optional[str]:
@@ -4569,7 +4894,7 @@ _FILES_TABLE_HEADER_BYTES = utf8_byte_len("\n".join(_FILES_TABLE_HEADER)) + 1
 
 def _render_file_table_row(rec: FileRecord) -> str:
     if rec.is_opaque and rec.opaque_info:
-        span_tag = "[L4_DEMOTED]" if rec.opaque_info.is_l4_demoted else "[OPAQUE_L3]"
+        span_tag = "[COLD_PAYLOAD]" if rec.opaque_info.is_cold_payload else "[INLINE_ASSET]"
     else:
         span_tag = f"[L1-L{rec.line_count}]"
 
@@ -4934,7 +5259,7 @@ def build_documents(
         shard_lines = render_merkle_header_block(adr_count=len(adr_records), state_root="PENDING")
         shard_lines.extend(
             render_and_lock_purpose_block(
-                "L2_SHARD",
+                "DOMAIN_SHARD",
                 sc_cand.prev_shard_state.purpose_entries if sc_cand.prev_shard_state else (),
                 runtime_str,
                 scope_label=f"{sc_cand.sub_name}/",
@@ -4945,7 +5270,7 @@ def build_documents(
         )
         shard_lines.extend(
             validate_and_lock_topology_block(
-                "L2_SHARD",
+                "DOMAIN_SHARD",
                 sc_cand.prev_shard_state.topology_entries if sc_cand.prev_shard_state else (),
                 workspace_sig_map,
                 scope_label=f"{sc_cand.sub_name}/",
@@ -5114,7 +5439,7 @@ def build_documents(
         pinned_records = [a for a in adr_records if _is_pinned_adr(a, pinned_set)]
         root_lines.append("# === [ADRS] ===")
         root_lines.append(
-            f"# L2_DECISIONS_SHARD: ./{DECISIONS_SHARD_FILENAME} (total={n_adrs}, active={active_count})"
+            f"# DECISIONS_SHARD: ./{DECISIONS_SHARD_FILENAME} (total={n_adrs}, active={active_count})"
         )
         if pinned_records:
             root_lines.append("# path | hash_8hex | status | lineage | touchpoints")
@@ -5326,6 +5651,224 @@ def _resolve_git_diff_metrics(
     ).get(rel_file, (None, None, None, None))
 
 
+def _validate_skim_sidecars(
+    root: Path,
+    sidecar_paths: Sequence[Path],
+    precomputed_payload_hashes: Optional[Dict[str, str]] = None,
+    compute_coupled_digest: bool = False,
+) -> Tuple[
+    List[str],
+    List[Tuple[str, str, Optional[str], str]],
+    Dict[str, str],
+]:
+    """Validate primary/child *.skim.txt headers, bidirectional links, hydration state, and coupled digests."""
+    # Why: Reuses precomputed payload hashes and pre-read sidecar bytes to avoid redundant disk I/O across --check/--triage.
+    check_errors: List[str] = []
+    triage_findings: List[Tuple[str, str, Optional[str], str]] = []
+    asset_coupled_digests: Dict[str, str] = {}
+
+    skims_by_dir: Dict[Path, List[Path]] = {}
+    for sp in sidecar_paths:
+        skims_by_dir.setdefault(sp.parent, []).append(sp)
+
+    for dir_path in sorted(skims_by_dir.keys(), key=lambda p: p.as_posix()):
+        dir_skims = skims_by_dir[dir_path]
+        asset_names: List[str] = []
+        try:
+            for entry in dir_path.iterdir():
+                nm = entry.name
+                if (
+                    entry.is_file()
+                    and not entry.is_symlink()
+                    and not is_skim_sidecar_filename(nm)
+                    and not nm.lower().endswith(LEGACY_L3_SIDECAR_SUFFIX)
+                    and not (nm.startswith("TOKENME") and nm.endswith(".txt"))
+                ):
+                    asset_names.append(nm)
+        except OSError:
+            pass
+
+        primary_by_asset, children_by_asset, orphan_skims = _partition_directory_skim_files(
+            asset_names, [p.name for p in dir_skims]
+        )
+        for orphan_name in orphan_skims:
+            rel_orphan = (dir_path / orphan_name).relative_to(root).as_posix()
+            msg = f"Orphaned skim sidecar `{rel_orphan}` does not match any sibling asset on disk."
+            check_errors.append(msg)
+            triage_findings.append(("ORPHANED_ENTRY", rel_orphan, None, msg))
+
+        all_assets_in_dir = sorted(set(primary_by_asset.keys()) | set(children_by_asset.keys()))
+        for asset_name in all_assets_in_dir:
+            asset_path = dir_path / asset_name
+            rel_asset = asset_path.relative_to(root).as_posix()
+            primary_name = primary_by_asset.get(asset_name)
+            child_names = sorted(children_by_asset.get(asset_name, []))
+            child_paths = [dir_path / cn for cn in child_names]
+            expected_primary_rel = f"{rel_asset}{SKIM_SIDECAR_SUFFIX}"
+
+            cached_payload_hex = (
+                precomputed_payload_hashes.get(rel_asset, "")
+                if precomputed_payload_hashes is not None
+                else ""
+            )
+            streamed_full = False
+
+            def _resolve_payload_hex(req_len: int) -> str:
+                nonlocal cached_payload_hex, streamed_full
+                if len(cached_payload_hex) >= req_len or streamed_full:
+                    return cached_payload_hex[:req_len]
+                streamed_full = True
+                try:
+                    cached_payload_hex = stream_sha256_hex(asset_path, length=64)
+                except OSError:
+                    cached_payload_hex = ""
+                return cached_payload_hex[:req_len]
+
+            primary_raw: Optional[bytes] = None
+            primary_text: Optional[str] = None
+            seen_refs: Set[str] = set()
+            if primary_name is not None:
+                primary_path = dir_path / primary_name
+                rel_primary = primary_path.relative_to(root).as_posix()
+                try:
+                    primary_raw = primary_path.read_bytes()
+                    primary_text = primary_raw.decode("utf-8", errors="ignore").replace("\r\n", "\n")
+                except OSError as exc:
+                    msg = f"Failed to read skim sidecar `{rel_primary}`: {exc}"
+                    check_errors.append(msg)
+                    triage_findings.append(("STALE_HASH", rel_primary, rel_asset, msg))
+                    primary_text = ""
+
+                first_nonempty = next((ln.strip() for ln in primary_text.splitlines() if ln.strip()), "")
+                if first_nonempty != "# TOKENME SKIM SIDECAR":
+                    msg = f"Skim sidecar `{rel_primary}` missing required header `# TOKENME SKIM SIDECAR`."
+                    check_errors.append(msg)
+                    triage_findings.append(("STALE_HASH", rel_primary, rel_asset, msg))
+
+                m_pf = _RE_PAYLOAD_FILE.search(primary_text)
+                pf_norm = _norm_sidecar_rel_path(m_pf.group(1)) if m_pf else ""
+                if not m_pf or pf_norm != rel_asset:
+                    msg = f"Skim sidecar `{rel_primary}` has invalid or mismatched `# PAYLOAD_FILE:` (expected `{rel_asset}`, got `{pf_norm or 'MISSING'}`)."
+                    check_errors.append(msg)
+                    triage_findings.append(("STALE_HASH", rel_primary, rel_asset, msg))
+
+                m_ph = _RE_PAYLOAD_HASH.search(primary_text)
+                if not m_ph:
+                    msg = f"Skim sidecar `{rel_primary}` is missing `# PAYLOAD_HASH:` header."
+                    check_errors.append(msg)
+                    triage_findings.append(("STALE_HASH", rel_primary, rel_asset, msg))
+                else:
+                    expected_h = m_ph.group(1).strip().lower()
+                    live_h = _resolve_payload_hex(len(expected_h))
+                    if not live_h or live_h != expected_h:
+                        msg = f"Skim sidecar `{rel_primary}` PAYLOAD_HASH drift (recorded `{expected_h}` != live `{live_h}`)."
+                        check_errors.append(msg)
+                        triage_findings.append(("STALE_HASH", rel_primary, rel_asset, msg))
+
+                m_st = _RE_SIDECAR_STATUS.search(primary_text)
+                is_unhydrated = (
+                    m_st is not None and m_st.group(1).strip().upper() == "UNHYDRATED_STUB"
+                ) or ("<PENDING:" in primary_text)
+                if is_unhydrated:
+                    msg = f"Unhydrated skim sidecar `{rel_primary}` contains `UNHYDRATED_STUB` or `<PENDING:` placeholder."
+                    check_errors.append(msg)
+                    triage_findings.append(("UNFILLED_BOOTSTRAP", rel_primary, rel_asset, msg))
+
+                child_ref_re = re.compile(
+                    r"(?<![A-Za-z0-9_.-])"
+                    + re.escape(asset_name)
+                    + r"\.([A-Za-z0-9_-]+)\.skim\.txt(?![A-Za-z0-9_.-])"
+                )
+                for m_ref in child_ref_re.finditer(primary_text):
+                    ref_name = m_ref.group(0)
+                    if ref_name in seen_refs:
+                        continue
+                    seen_refs.add(ref_name)
+                    ref_path = dir_path / ref_name
+                    if not (ref_path.is_file() and not ref_path.is_symlink()):
+                        rel_ref = ref_path.relative_to(root).as_posix()
+                        msg = f"Skim sidecar `{rel_primary}` references missing child sub-sidecar `{rel_ref}`."
+                        check_errors.append(msg)
+                        triage_findings.append(("ORPHANED_ENTRY", rel_primary, rel_ref, msg))
+
+            child_raw_bytes: List[bytes] = []
+            child_read_failed = False
+            for cp in child_paths:
+                rel_child = cp.relative_to(root).as_posix()
+                try:
+                    c_raw = cp.read_bytes()
+                    child_text = c_raw.decode("utf-8", errors="ignore").replace("\r\n", "\n")
+                except OSError as exc:
+                    msg = f"Failed to read child skim sub-sidecar `{rel_child}`: {exc}"
+                    check_errors.append(msg)
+                    triage_findings.append(("STALE_HASH", rel_child, rel_asset, msg))
+                    child_read_failed = True
+                    continue
+                child_raw_bytes.append(c_raw)
+
+                first_c = next((ln.strip() for ln in child_text.splitlines() if ln.strip()), "")
+                if first_c != "# TOKENME SKIM SUB-SIDECAR":
+                    msg = f"Child skim sub-sidecar `{rel_child}` missing required header `# TOKENME SKIM SUB-SIDECAR`."
+                    check_errors.append(msg)
+                    triage_findings.append(("STALE_HASH", rel_child, rel_asset, msg))
+
+                m_par = _RE_PARENT_SKIM_FILE.search(child_text)
+                par_norm = _norm_sidecar_rel_path(m_par.group(1)) if m_par else ""
+                if not m_par or par_norm != expected_primary_rel:
+                    msg = f"Child skim sub-sidecar `{rel_child}` has invalid or mismatched `# PARENT_SKIM_FILE:` (expected `{expected_primary_rel}`, got `{par_norm or 'MISSING'}`)."
+                    check_errors.append(msg)
+                    triage_findings.append(("STALE_HASH", rel_child, rel_asset, msg))
+
+                m_cpf = _RE_PAYLOAD_FILE.search(child_text)
+                cpf_norm = _norm_sidecar_rel_path(m_cpf.group(1)) if m_cpf else ""
+                if not m_cpf or cpf_norm != rel_asset:
+                    msg = f"Child skim sub-sidecar `{rel_child}` has invalid or mismatched `# PAYLOAD_FILE:` (expected `{rel_asset}`, got `{cpf_norm or 'MISSING'}`)."
+                    check_errors.append(msg)
+                    triage_findings.append(("STALE_HASH", rel_child, rel_asset, msg))
+
+                m_cph = _RE_PAYLOAD_HASH.search(child_text)
+                if m_cph:
+                    exp_ch = m_cph.group(1).strip().lower()
+                    live_ch = _resolve_payload_hex(len(exp_ch))
+                    if not live_ch or live_ch != exp_ch:
+                        msg = f"Child skim sub-sidecar `{rel_child}` PAYLOAD_HASH drift (recorded `{exp_ch}` != live `{live_ch}`)."
+                        check_errors.append(msg)
+                        triage_findings.append(("STALE_HASH", rel_child, rel_asset, msg))
+
+                if primary_text is None:
+                    msg = f"Child skim sub-sidecar `{rel_child}` is missing parent primary sidecar `{expected_primary_rel}`."
+                    check_errors.append(msg)
+                    triage_findings.append(("ORPHANED_ENTRY", rel_child, expected_primary_rel, msg))
+                elif cp.name not in seen_refs:
+                    msg = f"Orphaned child skim sub-sidecar `{rel_child}` is not referenced in parent `{expected_primary_rel}`."
+                    check_errors.append(msg)
+                    triage_findings.append(("ORPHANED_ENTRY", rel_child, expected_primary_rel, msg))
+
+                m_cst = _RE_SIDECAR_STATUS.search(child_text)
+                c_unhydrated = (
+                    m_cst is not None and m_cst.group(1).strip().upper() == "UNHYDRATED_STUB"
+                ) or ("<PENDING:" in child_text)
+                if c_unhydrated:
+                    msg = f"Unhydrated child skim sub-sidecar `{rel_child}` contains `UNHYDRATED_STUB` or `<PENDING:` placeholder."
+                    check_errors.append(msg)
+                    triage_findings.append(("UNFILLED_BOOTSTRAP", rel_child, rel_asset, msg))
+
+            if primary_name is not None:
+                coupled_hex = ""
+                if compute_coupled_digest and primary_raw is not None and not child_read_failed:
+                    live_payload_12 = _resolve_payload_hex(12)
+                    if live_payload_12:
+                        coupled_hex = _compute_coupled_skim_hash_from_bytes(
+                            live_payload_12,
+                            primary_raw,
+                            child_raw_bytes,
+                            digest_len=64,
+                        )
+                asset_coupled_digests[rel_asset] = coupled_hex
+
+    return check_errors, triage_findings, asset_coupled_digests
+
+
 def run_triage_dispatcher(
     root: Path,
     max_size_bytes: int,
@@ -5352,6 +5895,8 @@ def run_triage_dispatcher(
         cfg=active_cfg,
     )
     discovered_shards: List[Path] = []
+    discovered_skim_sidecars: List[Path] = []
+    discovered_legacy_l3: List[Path] = []
     records, _, _, _ = scan_repository(
         root,
         max_size_bytes=max_size_bytes,
@@ -5361,9 +5906,20 @@ def run_triage_dispatcher(
         discovered_shards=discovered_shards,
         ignore_ctx=ignore_ctx,
         cfg=active_cfg,
+        discovered_skim_sidecars=discovered_skim_sidecars,
+        discovered_legacy_l3=discovered_legacy_l3,
     )
+    preloaded_shard_texts: Dict[str, str] = {}
+    legacy_reason = _detect_legacy_v2_artifacts(
+        root, discovered_shards, discovered_legacy_l3, preloaded_texts=preloaded_shard_texts
+    )
+    if legacy_reason is not None:
+        print(_format_legacy_v2_error(legacy_reason), file=sys.stderr)
+        return [], 2
     porcelain_state = _query_git_porcelain_status(root)
-    shard_states, all_rows = harvest_existing_shards(root, shard_paths=discovered_shards)
+    shard_states, all_rows = harvest_existing_shards(
+        root, shard_paths=discovered_shards, preloaded_texts=preloaded_shard_texts
+    )
     disk_map: Dict[str, FileRecord] = {r.rel_path: r for r in records}
     blocking_items: List[TriageItem] = []
     advisory_items: List[TriageItem] = []
@@ -5473,8 +6029,8 @@ def run_triage_dispatcher(
         prior_drift, prose_only, expected_ovrd, row_ovrds, has_valid_ovrd = _verify_file_role_ovrd(
             h_row.role_summary
         )
-        has_live_drift = h_row.content_hash != rec.content_hash and (
-            h_row.struct_sig.lower() != rec.struct_sig.lower() or strict_bytes
+        has_live_drift = h_row.content_hash.lower() != rec.content_hash.lower() and (
+            rec.is_opaque or h_row.struct_sig.lower() != rec.struct_sig.lower() or strict_bytes
         )
         if prior_drift is not None or has_live_drift:
             stale_rows.append((rel_path, h_row, rec, prior_drift))
@@ -5724,6 +6280,51 @@ def run_triage_dispatcher(
                 )
             )
 
+    cold_assets = [r.rel_path for r in records if r.opaque_info and r.opaque_info.is_cold_payload]
+    precomputed_payload_hashes = {
+        r.rel_path: r.opaque_info.source_hash
+        for r in records
+        if r.opaque_info is not None
+    }
+    _, skim_triage_findings, asset_coupled_digests = _validate_skim_sidecars(
+        root,
+        discovered_skim_sidecars,
+        precomputed_payload_hashes=precomputed_payload_hashes,
+    )
+    for stype, target_skim, tracked_asset, detail in skim_triage_findings:
+        if stype == "UNFILLED_BOOTSTRAP":
+            rec_act = (
+                f"Inspect {tracked_asset or target_skim}, hydrate {target_skim} "
+                f"(remove UNHYDRATED_STUB and <PENDING:), and run `{cli_cmd} --sync`."
+            )
+        elif stype == "ORPHANED_ENTRY":
+            rec_act = f"Remove or link {target_skim} in its parent primary skim sidecar and run `{cli_cmd} --sync`."
+        else:
+            rec_act = f"Re-sync or fix headers in {target_skim} and run `{cli_cmd} --sync`."
+        blocking_items.append(
+            TriageItem(
+                item_type=stype,
+                target_shard=target_skim,
+                line_anchor="Line 1",
+                tracked_file=tracked_asset,
+                current_text=detail,
+                recommended_action=rec_act,
+            )
+        )
+    for rel_cold in sorted(cold_assets):
+        if rel_cold not in asset_coupled_digests:
+            expected_skim = f"{rel_cold}{SKIM_SIDECAR_SUFFIX}"
+            blocking_items.append(
+                TriageItem(
+                    item_type="UNFILLED_BOOTSTRAP",
+                    target_shard=expected_skim,
+                    line_anchor="Line 1",
+                    tracked_file=rel_cold,
+                    current_text=f"COLD_PAYLOAD asset `{rel_cold}` is missing primary skim sidecar `{expected_skim}`.",
+                    recommended_action=f"Run `{cli_cmd} --sync` to scaffold `{expected_skim}`, then hydrate it.",
+                )
+            )
+
     blocking_items.extend(adr_blocking_items)
 
     for rel_adr, h_adr, live_adr, drift_pair in stale_adrs:
@@ -5860,6 +6461,7 @@ def run_atomic_ack(
         root, leaf_len=eff_adr_len, custom_dir=custom_adr_dir, ignore_ctx=ignore_ctx, cfg=active_cfg
     )
     discovered_shards: List[Path] = []
+    discovered_legacy_l3: List[Path] = []
     records, quarantine_log, runtimes, workspace_sig_map = scan_repository(
         root,
         max_size_bytes=max_size_bytes,
@@ -5869,8 +6471,18 @@ def run_atomic_ack(
         discovered_shards=discovered_shards,
         ignore_ctx=ignore_ctx,
         cfg=active_cfg,
+        discovered_legacy_l3=discovered_legacy_l3,
     )
-    shard_states, all_rows = harvest_existing_shards(root, shard_paths=discovered_shards)
+    preloaded_shard_texts: Dict[str, str] = {}
+    legacy_reason = _detect_legacy_v2_artifacts(
+        root, discovered_shards, discovered_legacy_l3, preloaded_texts=preloaded_shard_texts
+    )
+    if legacy_reason is not None:
+        print(_format_legacy_v2_error(legacy_reason), file=sys.stderr)
+        return 2
+    shard_states, all_rows = harvest_existing_shards(
+        root, shard_paths=discovered_shards, preloaded_texts=preloaded_shard_texts
+    )
     rec_map = {r.rel_path: r for r in records}
     adr_map = {a.rel_posix: a for a in adr_records}
     all_adr_rows = _collect_harvested_adr_map(shard_states)
@@ -5946,9 +6558,7 @@ def run_atomic_ack(
             cleaned_edges.append((ln_no, stripped_edge))
         st.topology_entries = cleaned_edges
 
-    for rec in records:
-        if rec.opaque_info and rec.opaque_info.is_l4_demoted:
-            sync_l4_sidecar_file(root, rec, leaf_len=leaf_len, dry_run=False)
+    _flush_pending_skim_stubs(root, records)
 
     outputs = build_documents(
         root=root,
@@ -6220,6 +6830,7 @@ def run_interactive_budget_override(
         return 2
 
     discovered_shards: List[Path] = []
+    discovered_legacy_l3: List[Path] = []
     records, quarantine_log, runtimes, workspace_sig_map = scan_repository(
         root,
         max_size_bytes=max_size_bytes,
@@ -6229,8 +6840,18 @@ def run_interactive_budget_override(
         discovered_shards=discovered_shards,
         ignore_ctx=ignore_ctx,
         cfg=active_cfg,
+        discovered_legacy_l3=discovered_legacy_l3,
     )
-    shard_states, all_rows = harvest_existing_shards(root, shard_paths=discovered_shards)
+    preloaded_shard_texts: Dict[str, str] = {}
+    legacy_reason = _detect_legacy_v2_artifacts(
+        root, discovered_shards, discovered_legacy_l3, preloaded_texts=preloaded_shard_texts
+    )
+    if legacy_reason is not None:
+        print(_format_legacy_v2_error(legacy_reason), file=sys.stderr)
+        return 2
+    shard_states, all_rows = harvest_existing_shards(
+        root, shard_paths=discovered_shards, preloaded_texts=preloaded_shard_texts
+    )
     merge_harvested_rows_and_hydrate_symbols(records, all_rows, workspace_sig_map, None)
     merge_harvested_adr_rows(adr_records, shard_states)
     has_child_shards = any(k != "TOKENME.txt" for k in shard_states)
@@ -6383,6 +7004,25 @@ def _run_integrity_check_with_state(
         if ignore_ctx is not None
         else _build_workspace_ignore_context(root, allow_git_subprocess=False, cfg=active_cfg)
     )
+    legacy_l3_paths: List[Path] = []
+    shard_paths, sidecar_paths = _find_shards_and_sidecars(
+        root, include_sidecars=True, ignore_ctx=ctx, legacy_l3_out=legacy_l3_paths
+    )
+    preloaded_shard_texts: Dict[str, str] = {"TOKENME.txt": root_text}
+    legacy_reason = _detect_legacy_v2_artifacts(
+        root, shard_paths, legacy_l3_paths, preloaded_texts=preloaded_shard_texts
+    )
+    if legacy_reason is not None:
+        return (
+            2,
+            [_format_legacy_v2_error(legacy_reason)],
+            shard_paths,
+            sidecar_paths,
+            {},
+            [],
+            {},
+        )
+
     adr_discover_err: Optional[str] = None
     try:
         adr_records = discover_adr_records(
@@ -6405,13 +7045,16 @@ def _run_integrity_check_with_state(
     decisions_mount_cell = f"`./{DECISIONS_SHARD_FILENAME}`"
     decisions_file = root / DECISIONS_SHARD_FILENAME
     decisions_active = (
-        decisions_mount_cell in root_scan.shard_roots or root_scan.l2_decisions_ptr is not None
+        decisions_mount_cell in root_scan.shard_roots or root_scan.decisions_ptr is not None
     )
     decisions_scan: Optional[HarvestedShardState] = None
     dec_txt: Optional[str] = None
     if decisions_active and decisions_file.is_file() and not decisions_file.is_symlink():
         try:
-            dec_txt = decisions_file.read_text(encoding="utf-8", errors="ignore").replace("\r\n", "\n").strip()
+            raw_dec = preloaded_shard_texts.get(DECISIONS_SHARD_FILENAME)
+            if raw_dec is None:
+                raw_dec = decisions_file.read_text(encoding="utf-8", errors="ignore").replace("\r\n", "\n")
+            dec_txt = raw_dec.strip()
             decisions_scan = _scan_shard_lines(
                 DECISIONS_SHARD_FILENAME,
                 dec_txt.splitlines(),
@@ -6474,9 +7117,9 @@ def _run_integrity_check_with_state(
             errors_exit2.append(
                 f"Root `# === [SHARDS] ===` table is missing mount entry for `{DECISIONS_SHARD_FILENAME}`."
             )
-        if root_scan.l2_decisions_ptr != (len(adr_records), expected_active_count):
+        if root_scan.decisions_ptr != (len(adr_records), expected_active_count):
             errors_exit2.append(
-                f"Root `# L2_DECISIONS_SHARD` pointer mismatch: expected (total={len(adr_records)}, active={expected_active_count}), got {root_scan.l2_decisions_ptr}."
+                f"Root `# DECISIONS_SHARD` pointer mismatch: expected (total={len(adr_records)}, active={expected_active_count}), got {root_scan.decisions_ptr}."
             )
         if decisions_scan is not None:
             pinned_set = frozenset(active_cfg.discovery.pinned_adrs)
@@ -6542,7 +7185,6 @@ def _run_integrity_check_with_state(
             "[FAIL: UNFILLED_ADR_TOUCHPOINTS] Unconsumed `# [BOOTSTRAP_REQUIRED: ADR_TOUCHPOINTS]` directive remains in manifest."
         )
 
-    shard_paths, sidecar_paths = _find_shards_and_sidecars(root, include_sidecars=True, ignore_ctx=ctx)
     all_rows: Dict[str, HarvestedRow] = {}
     unpopulated_non_py: List[str] = []
     budget_advisories: List[str] = []
@@ -6554,6 +7196,8 @@ def _run_integrity_check_with_state(
         else:
             if rel_sh == DECISIONS_SHARD_FILENAME and dec_txt is not None:
                 txt = dec_txt
+            elif rel_sh in preloaded_shard_texts:
+                txt = preloaded_shard_texts[rel_sh].strip()
             else:
                 txt = shard_path.read_text(encoding="utf-8", errors="ignore").replace("\r\n", "\n").strip()
             m_sr = STATE_ROOT_PATTERN.search(txt)
@@ -6625,27 +7269,29 @@ def _run_integrity_check_with_state(
     for adv in dict.fromkeys(budget_advisories):
         print(adv, file=sys.stderr)
 
-    l4_source_hashes: Dict[str, str] = {}
-    # Verify L4 sidecar source hashes if any .l3.txt files exist
-    for sp in sidecar_paths:
-        try:
-            stxt = sp.read_text(encoding="utf-8", errors="ignore")
-            m_src = _RE_L4_SRC_FILE.search(stxt)
-            m_hsh = _RE_L4_SRC_HASH.search(stxt)
-            if m_src and m_hsh:
-                src_raw = m_src.group(1).strip()
-                src_rel = src_raw.replace("\\", "/").lstrip("/")
-                expected_h = m_hsh.group(1).strip()
-                raw_src_path = root / src_raw
-                if raw_src_path.is_file():
-                    live_h = stream_sha256_hex(raw_src_path, length=len(expected_h))
-                    l4_source_hashes[src_rel] = live_h
-                    if live_h != expected_h:
-                        errors_exit2.append(f"L4 sidecar `{sp.relative_to(root).as_posix()}` L4_SOURCE_HASH drift.")
-                else:
-                    errors_exit2.append(f"L4 sidecar `{sp.relative_to(root).as_posix()}` points to missing source `{src_raw}`.")
-        except OSError:
-            pass
+    skim_errors, _, asset_coupled_digests = _validate_skim_sidecars(
+        root, sidecar_paths, compute_coupled_digest=True
+    )
+    errors_exit2.extend(skim_errors)
+
+    coupled_or_opaque_hashes: Dict[str, str] = {}
+    for rel_path, h_row in sorted(all_rows.items()):
+        if h_row.span_tag not in ("COLD_PAYLOAD", "INLINE_ASSET"):
+            continue
+        coupled_full = asset_coupled_digests.get(rel_path)
+        if coupled_full is None:
+            if h_row.span_tag == "COLD_PAYLOAD":
+                errors_exit2.append(
+                    f"COLD_PAYLOAD asset `{rel_path}` is missing required primary skim sidecar `{rel_path}{SKIM_SIDECAR_SUFFIX}`."
+                )
+            continue
+        if coupled_full:
+            live_coupled = coupled_full[: len(h_row.content_hash)]
+            coupled_or_opaque_hashes[rel_path] = live_coupled
+            if live_coupled.lower() != h_row.content_hash.lower():
+                errors_exit2.append(
+                    f"Coupled skim digest drift on `{rel_path}`: manifest `{h_row.content_hash}` != computed `{live_coupled}`; run `{_cli_cmd_hint()} --sync`."
+                )
 
     exit_code = 2 if errors_exit2 else (1 if errors_exit1 else 0)
     errors = errors_exit2 + errors_exit1
@@ -6656,7 +7302,7 @@ def _run_integrity_check_with_state(
         sidecar_paths,
         all_rows,
         adr_records,
-        l4_source_hashes,
+        coupled_or_opaque_hashes,
     )
 
 
@@ -6834,7 +7480,7 @@ def run_staged_index_check(
         preloaded_git_visible=(frozenset(visible_files_set), _collect_visible_dirs(visible_files_set)),
         cfg=active_cfg,
     )
-    code, err_list, shard_paths, sidecar_paths, all_rows, adr_records, l4_source_hashes = (
+    code, err_list, shard_paths, sidecar_paths, all_rows, adr_records, coupled_or_opaque_hashes = (
         _run_integrity_check_with_state(
             root,
             leaf_len=leaf_len,
@@ -6878,10 +7524,10 @@ def run_staged_index_check(
             )
             continue
         try:
-            if "[OPAQUE_L3]" in h_row.raw_row or "[L4_DEMOTED]" in h_row.raw_row:
-                cached_l4 = l4_source_hashes.get(rel_path)
-                if cached_l4 is not None and len(cached_l4) >= len(h_row.content_hash):
-                    live_hash = cached_l4[: len(h_row.content_hash)]
+            if h_row.span_tag in ("INLINE_ASSET", "COLD_PAYLOAD"):
+                cached_h = coupled_or_opaque_hashes.get(rel_path)
+                if cached_h is not None and len(cached_h) >= len(h_row.content_hash):
+                    live_hash = cached_h[: len(h_row.content_hash)]
                 else:
                     live_hash = stream_sha256_hex(disk_p, length=len(h_row.content_hash))
             else:
@@ -6911,7 +7557,7 @@ def run_staged_index_check(
             i_gov.add(p)
             continue
         fname = p.rsplit("/", 1)[-1]
-        if (fname.startswith("TOKENME") and p.endswith(".txt")) or p.endswith(".l3.txt"):
+        if (fname.startswith("TOKENME") and p.endswith(".txt")) or is_skim_sidecar_filename(fname):
             parent_rel = p.rsplit("/", 1)[0] if "/" in p else ""
             if not parent_rel or (
                 not ignore_ctx.is_hard_excluded_rel_path(parent_rel, True)
@@ -7012,12 +7658,417 @@ def atomic_commit_outputs(
         raise
 
 
+def _skip_jsonc_ws_and_comments(text: str, pos: int) -> int:
+    n = len(text)
+    while pos < n:
+        ch = text[pos]
+        if ch in " \t\r\n":
+            pos += 1
+        elif text.startswith("//", pos):
+            nl = text.find("\n", pos + 2)
+            pos = n if nl == -1 else nl + 1
+        elif text.startswith("/*", pos):
+            end = text.find("*/", pos + 2)
+            pos = n if end == -1 else end + 2
+        else:
+            break
+    return pos
+
+
+def _rewrite_jsonc_v1_to_v2(raw_text: str) -> str:
+    """Upgrade v1 JSONC keys and config_version to v2 while preserving comments and string values."""
+    norm = raw_text.replace("\r\n", "\n").replace("\r", "\n")
+    out_parts: List[str] = []
+    last_end = 0
+    saw_config_version = False
+    n = len(norm)
+    cursor_override = 0
+    for m in _RE_JSONC_TOKEN.finditer(norm):
+        if m.start() < cursor_override:
+            continue
+        if m.lastgroup != "str":
+            continue
+        after_str = _skip_jsonc_ws_and_comments(norm, m.end())
+        if after_str >= n or norm[after_str] != ":":
+            continue
+        try:
+            key_val = json.loads(m.group(0))
+        except json.JSONDecodeError:
+            continue
+        if key_val == "config_version":
+            saw_config_version = True
+            val_pos = _skip_jsonc_ws_and_comments(norm, after_str + 1)
+            if val_pos < n and norm[val_pos] == "1" and (
+                val_pos + 1 >= n or norm[val_pos + 1] not in "0123456789.eE"
+            ):
+                out_parts.append(norm[last_end:val_pos])
+                out_parts.append("2")
+                last_end = val_pos + 1
+                cursor_override = last_end
+        elif key_val in _V1_TO_V2_JSON_KEY_MAP:
+            out_parts.append(norm[last_end : m.start()])
+            out_parts.append(json.dumps(_V1_TO_V2_JSON_KEY_MAP[key_val]))
+            last_end = m.end()
+    out_parts.append(norm[last_end:])
+    rewritten = "".join(out_parts)
+    if not saw_config_version:
+        brace_pos = _skip_jsonc_ws_and_comments(rewritten, 0)
+        if brace_pos < len(rewritten) and rewritten[brace_pos] == "{":
+            after_brace = _skip_jsonc_ws_and_comments(rewritten, brace_pos + 1)
+            if after_brace < len(rewritten) and rewritten[after_brace] == "}":
+                rewritten = (
+                    rewritten[: brace_pos + 1]
+                    + ' "config_version": 2 '
+                    + rewritten[brace_pos + 1 :]
+                )
+            else:
+                rewritten = (
+                    rewritten[: brace_pos + 1]
+                    + '\n  "config_version": 2,'
+                    + rewritten[brace_pos + 1 :]
+                )
+    if rewritten and not rewritten.endswith("\n"):
+        rewritten += "\n"
+    return rewritten
+
+
+def _validate_config_for_migration(
+    raw_cfg: Dict[str, object],
+) -> Tuple[bool, EffectiveConfig]:
+    """Validate config_version 1 or 2 JSONC object for --migrate-v3, rejecting conflicting v1/v2 keys."""
+    _check_cfg_allowlist(raw_cfg, _ROOT_CONFIG_KEYS, ".tokenme/config.json")
+    if "$schema" in raw_cfg and not isinstance(raw_cfg["$schema"], str):
+        raise ConfigValidationError("Config key '$schema' must be a string.")
+    needs_rewrite = False
+    if "config_version" in raw_cfg:
+        raw_ver = _require_cfg_int(raw_cfg["config_version"], "config_version")
+        if raw_ver not in (1, 2):
+            raise ConfigValidationError(
+                f"Unsupported config_version '{raw_ver}'; expected 1 or 2."
+            )
+        if raw_ver == 1:
+            needs_rewrite = True
+    norm_cfg: Dict[str, object] = {"config_version": 2}
+    if "$schema" in raw_cfg:
+        norm_cfg["$schema"] = raw_cfg["$schema"]
+    if "sharding" in raw_cfg:
+        norm_cfg["sharding"] = raw_cfg["sharding"]
+    if "control_loop" in raw_cfg:
+        norm_cfg["control_loop"] = raw_cfg["control_loop"]
+    if "discovery" in raw_cfg:
+        raw_disc = _require_cfg_dict(raw_cfg["discovery"], "discovery")
+        norm_disc: Dict[str, object] = {}
+        for k, v in raw_disc.items():
+            if k in _LEGACY_V1_DISCOVERY_KEY_MAP:
+                new_k = _LEGACY_V1_DISCOVERY_KEY_MAP[k]
+                if new_k in raw_disc or new_k in norm_disc:
+                    raise ConfigValidationError(
+                        f"Conflicting legacy key '{k}' and v3 key '{new_k}' in 'discovery'."
+                    )
+                norm_disc[new_k] = v
+                needs_rewrite = True
+            else:
+                norm_disc[k] = v
+        norm_cfg["discovery"] = norm_disc
+    if "archetypes" in raw_cfg:
+        raw_arch = _require_cfg_dict(raw_cfg["archetypes"], "archetypes")
+        _check_cfg_allowlist(raw_arch, _ARCHETYPES_CONFIG_KEYS, "archetypes")
+        norm_arch: Dict[str, object] = dict(raw_arch)
+        if "state_tiers" in raw_arch:
+            raw_tiers = _require_cfg_dict(raw_arch["state_tiers"], "archetypes.state_tiers")
+            norm_tiers: Dict[str, object] = {}
+            for k, v in raw_tiers.items():
+                if k in _LEGACY_V1_STATE_TIER_KEY_MAP:
+                    new_k = _LEGACY_V1_STATE_TIER_KEY_MAP[k]
+                    if new_k in raw_tiers or new_k in norm_tiers:
+                        raise ConfigValidationError(
+                            f"Conflicting legacy state tier '{k}' and v3 tier '{new_k}' in 'archetypes.state_tiers'."
+                        )
+                    norm_tiers[new_k] = v
+                    needs_rewrite = True
+                else:
+                    norm_tiers[k] = v
+            norm_arch["state_tiers"] = norm_tiers
+        norm_cfg["archetypes"] = norm_arch
+    eff_cfg = _validate_config_object(norm_cfg)
+    return needs_rewrite, eff_cfg
+
+
+def _upgrade_legacy_l3_sidecar_text(raw_text: str) -> str:
+    """Rewrite legacy *.l3.txt headers to *.skim.txt PAYLOAD_* headers, flipping hydrated stubs."""
+    out_lines: List[str] = []
+    has_pending = "<PENDING:" in raw_text
+    for line in raw_text.splitlines():
+        stripped = line.strip()
+        if stripped == "# TOKENME L3 SURROGATE STUB":
+            out_lines.append("# TOKENME SKIM SIDECAR")
+        elif line.startswith("# L4_SOURCE_FILE:"):
+            out_lines.append("# PAYLOAD_FILE:" + line[len("# L4_SOURCE_FILE:") :])
+        elif line.startswith("# L4_SOURCE_HASH:"):
+            out_lines.append("# PAYLOAD_HASH:" + line[len("# L4_SOURCE_HASH:") :])
+        elif line.startswith("# L4_BYTES:"):
+            out_lines.append("# PAYLOAD_BYTES:" + line[len("# L4_BYTES:") :])
+        elif not has_pending and stripped == "# STATUS: UNHYDRATED_STUB":
+            out_lines.append("# STATUS: HYDRATED")
+        else:
+            out_lines.append(line)
+    return "\n".join(out_lines) + "\n"
+
+
+def _upgrade_legacy_agents_md_text(raw_text: str) -> str:
+    """Upgrade legacy v2.x and .l3.txt references in AGENTS.md to TOKENME v3.0 terminology."""
+    text = raw_text.replace("\r\n", "\n")
+    for old, new in (
+        (".l3.txt", ".skim.txt"),
+        ("[OPAQUE_L3]", "[INLINE_ASSET]"),
+        ("[L4_DEMOTED]", "[COLD_PAYLOAD]"),
+        ("L4_SOURCE_FILE", "PAYLOAD_FILE"),
+        ("L4_SOURCE_HASH", "PAYLOAD_HASH"),
+        ("L4_BYTES", "PAYLOAD_BYTES"),
+        ("# L2_DECISIONS_SHARD:", "# DECISIONS_SHARD:"),
+    ):
+        text = text.replace(old, new)
+    text = _RE_AGENTS_TOKENME_V2.sub(r"\g<1>v3.0", text)
+    return text
+
+
+def _upgrade_legacy_shard_text(raw_text: str) -> str:
+    """Upgrade v2.x headers and Col-1 opaque span tags in harvested shard text before v3 parsing."""
+    txt = raw_text.replace("\r\n", "\n")
+    txt = _RE_UPGRADE_V2_VERSION.sub(f"# TOKENME_VERSION: {SPEC_VERSION}", txt)
+    txt = _RE_UPGRADE_V2_DECISIONS.sub(r"# DECISIONS_SHARD: \1", txt)
+    txt = _RE_UPGRADE_V2_OPAQUE_L3.sub(r"\1`[INLINE_ASSET]`\2", txt)
+    txt = _RE_UPGRADE_V2_L4_DEMOTED.sub(r"\1`[COLD_PAYLOAD]`\2", txt)
+    return txt
+
+
+def run_migrate_v3(
+    root: Path,
+    max_size_kb: Optional[int] = None,
+    leaf_len: Optional[int] = None,
+    root_len: int = DEFAULT_ROOT_HASH_LEN,
+    custom_adr_dir: Optional[str] = None,
+    force_single: bool = False,
+    compact_mode: bool = False,
+    dry_run: bool = False,
+) -> int:
+    """ADR-022 Sec 2.4: Atomically and idempotently upgrade a v2.x repository to TOKENME v3.0."""
+    # Why: Auto-acks AGENTS.md GOVERNANCE struct_sig and re-locks its [TOPOLOGY] edges so migration does not emit false [SIG_DRIFT].
+    cli_cmd = _cli_cmd_hint()
+    cfg_path = root / ".tokenme" / "config.json"
+    cfg_needs_rewrite = False
+    rewritten_cfg_text: Optional[str] = None
+    eff_cfg = DEFAULT_EFFECTIVE_CONFIG
+
+    try:
+        raw_cfg_text = _read_repo_config_text(root)
+        if raw_cfg_text is not None:
+            parsed_cfg = parse_jsonc_config_text(raw_cfg_text)
+            cfg_needs_rewrite, eff_cfg = _validate_config_for_migration(parsed_cfg)
+            if cfg_needs_rewrite:
+                rewritten_cfg_text = _rewrite_jsonc_v1_to_v2(raw_cfg_text)
+                eff_cfg = _validate_config_object(parse_jsonc_config_text(rewritten_cfg_text))
+    except ConfigValidationError as exc:
+        print(f"[CONFIG ERROR] Exit 2: {exc}", file=sys.stderr)
+        return 2
+
+    ignore_ctx = _build_workspace_ignore_context(root, cfg=eff_cfg)
+    legacy_l3_files: List[Path] = []
+    try:
+        existing_shards, _ = _find_shards_and_sidecars(
+            root,
+            include_sidecars=False,
+            ignore_ctx=ignore_ctx,
+            legacy_l3_out=legacy_l3_files,
+            strict_legacy_l3=True,
+        )
+    except ValueError as exc:
+        print(f"[MIGRATE ERROR] Exit 2: {exc}", file=sys.stderr)
+        return 2
+
+    l3_migrations: List[Tuple[Path, Path, str]] = []
+    for l3_path in sorted(legacy_l3_files, key=lambda p: p.as_posix()):
+        base_name = l3_path.name[: -len(LEGACY_L3_SIDECAR_SUFFIX)]
+        target_skim = l3_path.parent / f"{base_name}{SKIM_SIDECAR_SUFFIX}"
+        if os.path.lexists(target_skim):
+            rel_l3 = l3_path.relative_to(root).as_posix()
+            rel_skim = target_skim.relative_to(root).as_posix()
+            print(
+                f"[MIGRATE ERROR] Exit 2: Target '{rel_skim}' already exists alongside legacy '{rel_l3}'.",
+                file=sys.stderr,
+            )
+            return 2
+        try:
+            raw_l3 = l3_path.read_text(encoding="utf-8", errors="replace").replace("\r\n", "\n")
+        except OSError as exc:
+            print(f"[MIGRATE ERROR] Exit 2: Failed to read '{l3_path}': {exc}", file=sys.stderr)
+            return 2
+        l3_migrations.append((l3_path, target_skim, _upgrade_legacy_l3_sidecar_text(raw_l3)))
+
+    root_tokenme = root / "TOKENME.txt"
+    has_root_tokenme = root_tokenme.is_file() and not root_tokenme.is_symlink()
+    if not has_root_tokenme and not cfg_needs_rewrite and not l3_migrations:
+        print(f"[NOTICE] No `TOKENME.txt` found. Run `{cli_cmd} --init` to scaffold.", file=sys.stderr)
+        return 1
+
+    agents_path = root / "AGENTS.md"
+    agents_migrated = False
+    new_agents_text: Optional[str] = None
+    if agents_path.is_file() and not agents_path.is_symlink():
+        try:
+            old_agents_raw = agents_path.read_text(encoding="utf-8", errors="replace").replace("\r\n", "\n")
+        except OSError as exc:
+            print(f"[MIGRATE ERROR] Exit 2: Failed to read 'AGENTS.md': {exc}", file=sys.stderr)
+            return 2
+        upgraded_agents = _upgrade_legacy_agents_md_text(old_agents_raw)
+        if upgraded_agents != old_agents_raw:
+            agents_migrated = True
+            new_agents_text = upgraded_agents
+
+    effective_max_size_kb = (
+        max_size_kb if max_size_kb is not None else eff_cfg.discovery.max_file_size_kb
+    )
+    max_size_bytes = max(1, effective_max_size_kb) * 1024
+    sidecar_leaf_len = leaf_len if leaf_len is not None else DEFAULT_LEAF_HASH_LEN
+    adr_hash_len = leaf_len if leaf_len is not None else DEFAULT_ADR_HASH_LEN
+
+    adr_records: List[ADRRecord] = []
+    if has_root_tokenme:
+        try:
+            adr_records = discover_adr_records(
+                root, leaf_len=adr_hash_len, custom_dir=custom_adr_dir, ignore_ctx=ignore_ctx, cfg=eff_cfg
+            )
+        except Exception as exc:
+            print(f"[ERROR] ADR discovery failed: {exc}", file=sys.stderr)
+            return 1
+
+    if not dry_run:
+        pre_scan_writes: Dict[Path, str] = {}
+        if cfg_needs_rewrite and rewritten_cfg_text is not None:
+            pre_scan_writes[cfg_path] = rewritten_cfg_text
+        for _, target_skim, txt in l3_migrations:
+            pre_scan_writes[target_skim] = txt
+        if agents_migrated and new_agents_text is not None:
+            pre_scan_writes[agents_path] = new_agents_text
+        if pre_scan_writes:
+            atomic_commit_outputs(root, pre_scan_writes, clean_stale_shards=False)
+        for l3_path, _, _ in l3_migrations:
+            l3_path.unlink()
+
+    if not has_root_tokenme:
+        prefix = "[DRY-RUN] " if dry_run else ""
+        print(
+            f"[OK] {prefix}Migrated configuration/sidecars to TOKENME v{SPEC_VERSION} "
+            f"(config_upgraded={cfg_needs_rewrite}, sidecars_migrated={len(l3_migrations)}, "
+            f"agents_upgraded={agents_migrated})."
+        )
+        return 0
+
+    upgraded_shard_texts: Dict[str, str] = {}
+    orig_shard_bytes: Dict[Path, bytes] = {}
+    for sp in existing_shards:
+        rel_sh = sp.relative_to(root).as_posix()
+        try:
+            raw_b = sp.read_bytes()
+        except OSError:
+            continue
+        orig_shard_bytes[sp] = raw_b
+        raw_txt = raw_b.decode("utf-8", errors="ignore")
+        upgraded_shard_texts[rel_sh] = _upgrade_legacy_shard_text(raw_txt)
+
+    post_shards: List[Path] = []
+    records, quarantine_log, runtimes, workspace_sig_map = scan_repository(
+        root,
+        max_size_bytes=max_size_bytes,
+        leaf_len=sidecar_leaf_len,
+        dry_run=dry_run,
+        adr_records=adr_records,
+        discovered_shards=post_shards,
+        ignore_ctx=ignore_ctx,
+        cfg=eff_cfg,
+        discovered_legacy_l3=[],
+    )
+    harvested_shards, all_rows = harvest_existing_shards(
+        root, shard_paths=existing_shards, preloaded_texts=upgraded_shard_texts
+    )
+
+    migrate_ack_targets: Set[str] = set()
+    if agents_migrated:
+        h_agents = all_rows.get("AGENTS.md")
+        if h_agents is not None and "[SIG_DRIFT:" not in h_agents.role_summary:
+            migrate_ack_targets.add("AGENTS.md")
+            for st in harvested_shards.values():
+                cleaned_edges: List[Tuple[int, str]] = []
+                for ln_no, edge_line in st.topology_entries:
+                    stripped_edge = edge_line.strip()
+                    m_e = RE_TOPOLOGY_EDGE.match(stripped_edge)
+                    if m_e and (
+                        m_e.group("src_file") == "AGENTS.md"
+                        or m_e.group("dst_file") == "AGENTS.md"
+                    ):
+                        stripped_edge = RE_SIG_TAG.sub("", stripped_edge).strip()
+                    cleaned_edges.append((ln_no, stripped_edge))
+                st.topology_entries = cleaned_edges
+
+    advisories: List[str] = []
+    merge_harvested_rows_and_hydrate_symbols(
+        records,
+        all_rows,
+        workspace_sig_map,
+        advisories,
+        ack_targets=migrate_ack_targets,
+    )
+    merge_harvested_adr_rows(adr_records, harvested_shards)
+
+    outputs = build_documents(
+        root=root,
+        records=records,
+        adr_records=adr_records,
+        quarantine_log=quarantine_log,
+        runtimes=runtimes,
+        harvested_shards=harvested_shards,
+        workspace_sig_map=workspace_sig_map,
+        root_len=root_len,
+        force_single=force_single,
+        compact_mode=compact_mode,
+        advisories=advisories,
+        cfg=eff_cfg,
+    )
+    for adv in dict.fromkeys(advisories):
+        print(adv, file=sys.stderr)
+
+    stale_shards = [p for p in existing_shards if p not in outputs and not p.is_symlink()]
+    changed_outputs = {
+        out_p: content
+        for out_p, content in outputs.items()
+        if orig_shard_bytes.get(out_p) != content.encode("utf-8")
+    }
+    if not dry_run and (changed_outputs or stale_shards):
+        atomic_commit_outputs(
+            root,
+            changed_outputs if not stale_shards else outputs,
+            clean_stale_shards=bool(stale_shards),
+            known_existing_shards=existing_shards,
+        )
+
+    root_doc = outputs.get(root / "TOKENME.txt", "")
+    m_sr = STATE_ROOT_PATTERN.search(root_doc)
+    sr_str = m_sr.group(2) if m_sr else "UNKNOWN"
+    prefix = "[DRY-RUN] " if dry_run else ""
+    print(
+        f"[OK] {prefix}Migrated repository to TOKENME v{SPEC_VERSION} "
+        f"(config_upgraded={cfg_needs_rewrite}, sidecars_migrated={len(l3_migrations)}, "
+        f"agents_upgraded={agents_migrated}, shards={len(outputs)}) | STATE_ROOT: {sr_str}"
+    )
+    return 0
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
-    """Parse CLI flags and dispatch --init, --sync, --check, --triage, --ack, or --dump-config."""
+    """Parse CLI flags and dispatch --init, --sync, --check, --triage, --ack, --dump-config, or --migrate-v3."""
     cli_cmd = _cli_cmd_hint()
     parser = argparse.ArgumentParser(
         prog=cli_cmd,
-        description="TOKENME v2.4 Epistemic State Compiler, ADR Blast-Radius Indexer, Control-Plane Validator, Triage Dispatcher, and Merkle Verifier.",
+        description="TOKENME v3.0 Epistemic State Compiler, ADR Blast-Radius Indexer, Control-Plane Validator, Triage Dispatcher, and Merkle Verifier.",
     )
     parser.add_argument("root", nargs="?", default=".", help="Repository root directory.")
     parser.add_argument("--init", action="store_true", help="Scaffold a cold repository.")
@@ -7033,7 +8084,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--triage", action="store_true", help="Emit deterministic maintenance work queue (ADR-015).")
     parser.add_argument("--ack", nargs="+", metavar="FILE", help="Atomically acknowledge internal edits without prose changes (ADR-015).")
     parser.add_argument("--compact", action="store_true", help="Coalesce contracted shards below hysteresis floor (ADR-013, ADR-020).")
-    parser.add_argument("--dump-config", action="store_true", help="Emit canonical config_version 1 JSONC catalog to stdout and exit 0.")
+    parser.add_argument("--dump-config", action="store_true", help="Emit canonical config_version 2 JSONC catalog to stdout and exit 0.")
+    parser.add_argument("--migrate-v3", action="store_true", help="Atomically upgrade a TOKENME v2.x repository (.l3.txt, config_version 1, shards, AGENTS.md) to v3.0.")
     parser.add_argument("--strict-bytes", action="store_true", help="Report comment-only byte changes in --triage even when struct_sig matches.")
     parser.add_argument("--single", action="store_true", help="Force monolithic single-file output.")
     parser.add_argument("--leaf-len", type=int, default=None, help="Hex length override for ADR (default 8) and sidecar (default 6) leaf digests (6..64).")
@@ -7048,6 +8100,23 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         args.init = True
         args.force = True
 
+    if args.migrate_v3 and (
+        args.check
+        or args.staged
+        or args.triage
+        or bool(args.ack)
+        or args.init
+        or args.force
+        or args.force_init
+        or args.dump_config
+        or args.override_budget is not None
+    ):
+        print(
+            f"[ERROR] '--migrate-v3' cannot be combined with other mode flags (run '{cli_cmd} --migrate-v3' or '{cli_cmd} --migrate-v3 --dry-run').",
+            file=sys.stderr,
+        )
+        return 1
+
     if args.staged and (
         not args.check
         or args.triage
@@ -7056,6 +8125,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         or bool(args.ack)
         or args.compact
         or args.dump_config
+        or args.migrate_v3
         or args.override_budget is not None
     ):
         print(
@@ -7072,6 +8142,18 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if not root_path.is_dir():
         print(f"[ERROR] Target directory does not exist: {root_path}", file=sys.stderr)
         return 1
+
+    if args.migrate_v3:
+        return run_migrate_v3(
+            root_path,
+            max_size_kb=args.max_size_kb,
+            leaf_len=args.leaf_len,
+            root_len=args.root_len,
+            custom_adr_dir=args.adr_dir,
+            force_single=args.single,
+            compact_mode=args.compact,
+            dry_run=args.dry_run,
+        )
 
     try:
         cfg = load_repo_config(root_path)
@@ -7164,16 +8246,22 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     target_root_file = root_path / "TOKENME.txt"
     tokenme_exists = target_root_file.is_file() and not target_root_file.is_symlink()
+    agents_target = root_path / "AGENTS.md"
+    agents_created_by_init = False
 
     if args.init:
         if tokenme_exists and not (args.force or args.dry_run):
+            root_legacy = _detect_legacy_v2_artifacts(root_path, [target_root_file], [])
+            if root_legacy is not None:
+                print(_format_legacy_v2_error(root_legacy), file=sys.stderr)
+                return 2
             print("[ABORT] `TOKENME.txt` already exists. Use `--init --force` (or `--force-init`) to overwrite.", file=sys.stderr)
             return 1
         # ADR-014: Scaffold canonical Profile A AGENTS.md if missing during cold --init
-        agents_target = root_path / "AGENTS.md"
         if not agents_target.exists() and not args.dry_run:
             try:
                 agents_target.write_bytes((DEFAULT_AGENTS_MD_TEMPLATE).encode('utf-8'))
+                agents_created_by_init = True
             except OSError:
                 pass
     elif not tokenme_exists:
@@ -7189,22 +8277,49 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         print(f"[ERROR] ADR discovery failed: {exc}", file=sys.stderr)
         return 1
 
+    enforce_legacy_guard = not (args.init and args.force)
     discovered_shards: List[Path] = []
+    discovered_legacy_l3: List[Path] = []
     records, quarantine_log, runtimes, workspace_sig_map = scan_repository(
         root_path,
         max_size_bytes=max_size_bytes,
         leaf_len=sidecar_leaf_len,
-        dry_run=args.dry_run,
+        dry_run=True if enforce_legacy_guard else args.dry_run,
         adr_records=adr_records,
         discovered_shards=discovered_shards,
         ignore_ctx=ignore_ctx,
         cfg=cfg,
+        discovered_legacy_l3=discovered_legacy_l3 if enforce_legacy_guard else None,
     )
+
+    preloaded_shard_texts: Dict[str, str] = {}
+    if enforce_legacy_guard:
+        legacy_reason = _detect_legacy_v2_artifacts(
+            root_path,
+            discovered_shards,
+            discovered_legacy_l3,
+            preloaded_texts=preloaded_shard_texts,
+        )
+        if legacy_reason is not None:
+            if agents_created_by_init:
+                try:
+                    agents_target.unlink(missing_ok=True)
+                except OSError:
+                    pass
+            print(_format_legacy_v2_error(legacy_reason), file=sys.stderr)
+            return 2
+        if not args.dry_run:
+            # Why: Defer writing *.skim.txt stubs until after _detect_legacy_v2_artifacts() so --migrate-v3 collision checks stay clean.
+            _flush_pending_skim_stubs(root_path, records)
 
     harvested_shards: Dict[str, HarvestedShardState] = {}
     advisories: List[str] = []
     if not args.init:
-        harvested_shards, all_rows = harvest_existing_shards(root_path, shard_paths=discovered_shards)
+        harvested_shards, all_rows = harvest_existing_shards(
+            root_path,
+            shard_paths=discovered_shards,
+            preloaded_texts=preloaded_shard_texts,
+        )
         merge_harvested_rows_and_hydrate_symbols(records, all_rows, workspace_sig_map, advisories)
         merge_harvested_adr_rows(adr_records, harvested_shards)
         porcelain_state = _query_git_porcelain_status(root_path)

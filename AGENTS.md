@@ -1,6 +1,6 @@
 # AGENTS.md — Imperative Governance & Epistemic Routing Laws (`endean-eng/tokenme`)
 
-> **Scope:** Authoritative behavioral constraints for all coding agents (`architect`, `code`, `auditor`, `docs-maintainer`) operating in this repository [Ref: `ADR-001`..`ADR-020`].
+> **Scope:** Authoritative behavioral constraints for all coding agents (`architect`, `code`, `auditor`, `docs-maintainer`) operating in this repository [Ref: `ADR-001`..`ADR-022`].
 
 ---
 
@@ -9,16 +9,16 @@
 1. **Strict Separation of Epistemic Modality (`ADR-001`, `ADR-014`):**
    - `README.md` = Human narrative onboarding, white paper prose, and opt-in configuration documentation. NEVER dump live symbol tables here.
    - `AGENTS.md` = Single-state imperative behavioral rules (`DO` / `DO NOT`), strictly capped at 60–150 lines. NEVER stuff file trees, symbol maps, or dormant commented-out profiles here (`ADR-014` Single-State Instruction Isolation).
-   - `TOKENME.txt` = Declarative epistemic state (`v2.4`), `STATE_ROOT` Merkle provenance, `# === [TOPOLOGY] ===` edges, `# === [ADRS] ===` 5-column blast-radius index (or `./TOKENME.decisions.txt`), and `# === [FILES] ===` `[L1-Ln]` coordinates.
+   - `TOKENME.txt` = Declarative epistemic state (`v3.0`), `STATE_ROOT` Merkle provenance, `# === [TOPOLOGY] ===` edges, `# === [ADRS] ===` 5-column blast-radius index (or `./TOKENME.decisions.txt`), and `# === [FILES] ===` `[L1-Ln]` coordinates.
 2. **Turn-1 `STATE_ROOT` & Mipmap Read (`ADR-003`, `ADR-008`, `ADR-012`, `ADR-020`):**
    - Read `./TOKENME.txt` (and any mounted `<subdir>/TOKENME.<slug>.txt` child shards in `# === [SHARDS] ===` relevant to your active task scope) BEFORE executing broad directory searches (`grep`, `find`) or full-file reads.
    - Treat `# === [ADRS] ===` (and `./TOKENME.decisions.txt` when mounted) strictly as a blast-radius routing index: whenever a task touches a file, symbol, CLI flag, section, or parent ADR listed in an active (`Proposed`, `Accepted`, or `Implemented`) row's `touchpoints` or `lineage`, read that full ADR `.md` file before proposing or writing mutations. Keep ADR `touchpoints` strictly noun-only (zero summary verbs or sentence punctuation).
-   - Use `[L1-Ln]` spans and AST coordinate signatures from `# === [FILES] ===` to issue surgical L3 line-range reads.
+   - Use `[L1-Ln]` spans and AST coordinate signatures from `# === [FILES] ===` to issue surgical line-range reads.
    - Where `ADR-020`, `ADR-018`, `ADR-016`, or `ADR-010` amends an earlier ADR, the highest-numbered active ADR strictly governs.
 
 ---
 
-## 2. Epistemic State & Declarative Sync (`TOKENME` v2.4 — Profile A) [Ref: `ADR-011`, `ADR-014`..`ADR-020`]
+## 2. Epistemic State & Declarative Sync (`TOKENME` v3.0 — Profile A) [Ref: `ADR-011`, `ADR-014`..`ADR-022`]
 
 1. **Deterministic Triage Queue (`--triage`):**
    - Run `python tokenme-sync.py --triage` to locate `[BOOTSTRAP_REQUIRED]`, `[STALE_EDGE]`, `[SIG_DRIFT]` (including inline `[SIG_DRIFT: s0->s1]` in `[FILES]` Column 5), `[ADR_DRIFT]`, `STALE_HASH (MINOR_DELTA | MAJOR_DELTA)`, `UNTRACKED_ARTIFACT`, or `ORPHANED_ENTRY` items across shards without reading clean manifests.
@@ -45,16 +45,16 @@
    - Never retroactively rewrite historical ADR bodies when scope evolves. Create a superseding ADR, update the amended ADR's status metadata (`Accepted (Amended by ADR-NNN)` or `Implemented (Amended by ADR-NNN)`), and sync `TOKENME.txt`.
 3. **Zero-Dependency Standard-Library Invariant (`ADR-006`, `ADR-013`, `ADR-018`):**
    - `tokenme-sync.py` MUST remain a zero-dependency Python >= 3.9 standard-library script using the conservative UTF-8 byte estimator ($k_{\text{safe}} = 2.8\text{ B/tok}$). Never add `tiktoken` or third-party `pip` dependencies.
-   - After mutating source files, `AGENTS.md`, ADRs, or `.l3.txt` sidecars, run `python tokenme-sync.py --sync` (adding `--compact` only when explicitly coalescing contracted shards below the 35% hysteresis floor) and verify with `python tokenme-sync.py --check` (`Exit 0`).
+   - After mutating source files, `AGENTS.md`, ADRs, or `*.skim.txt` sidecars, run `python tokenme-sync.py --sync` (adding `--compact` only when explicitly coalescing contracted shards below the 35% hysteresis floor) and verify with `python tokenme-sync.py --check` (`Exit 0`).
 
 ---
 
-## 4. Opaque Assets, `.l3.txt` Surrogate Sidecars, & `L4` Cold Storage [Ref: `ADR-009`, `ADR-010`, `ADR-016`]
+## 4. Opaque Assets, `*.skim.txt` Sidecars, & `[COLD_PAYLOAD]` Storage [Ref: `ADR-009`, `ADR-010`, `ADR-016`, `ADR-022`]
 
 1. **Hydration Queue & Modality Rules:**
-   - **Standard `L3` Opaque Assets (`[OPAQUE_L3]`):** Inspect the rendered image/SVG alongside pre-scraped metadata (`meta=...` in column 4 of `# === [FILES] ===`) and populate the 5th column (`Declarative Role & Invariants`) within its byte budget. Never hallucinate OCR text from surface textures.
-   - **Demoted `L4` Assets (`[L4_DEMOTED]`):** Populate the adjacent `<filename>.<ext>.l3.txt` sidecar (`Asset_Class`, `Visual_Or_Content_Summary`, `Page_Map_And_TOC`, `Key_Specs_And_OCR`), change `# STATUS:` to `HYDRATED`, and summarize the asset in `# === [FILES] ===`.
-   - **Multi-Page Flat PDF Cap:** For scanned PDFs (`MODALITY: FLAT_PDF`) exceeding 5 pages, inspect only Front Matter (Pages 1–5) and Back Matter (last 2 index pages) to build `Page_Map_And_TOC`. Mark body pages as `[L4_UNINDEXED_RASTER: Pages X..Y]`.
-2. **Immutable Sidecar Header & `L4` Access Prohibition:**
-   - NEVER alter Lines 1–4 of any `.l3.txt` sidecar (`# L4_SOURCE_FILE`, `# L4_SOURCE_HASH`, `# L4_BYTES`).
-   - NEVER ingest a raw `[L4_DEMOTED]` binary whole into context. Read `<filename>.<ext>.l3.txt` first $\rightarrow$ locate target pages in `Page_Map_And_TOC` $\rightarrow$ query $\le 5$ pages per slice.
+   - **Standard Inline Assets (`[INLINE_ASSET]`):** Inspect the rendered image/SVG alongside pre-scraped metadata (`meta=...` in column 4 of `# === [FILES] ===`) and populate the 5th column (`Declarative Role & Invariants`) within its byte budget. Never hallucinate OCR text from surface textures.
+   - **Cold Payloads (`[COLD_PAYLOAD]`):** Populate the adjacent `<filename>.<ext>.skim.txt` primary sidecar (and optional co-located `<asset>.<part>.skim.txt` sub-sidecars referenced from the primary sidecar) (`Asset_Class`, `Visual_Or_Content_Summary`, `Page_Map_And_TOC`, `Key_Specs_And_OCR`), change `# STATUS:` to `HYDRATED`, and summarize the asset in `# === [FILES] ===`.
+   - **Multi-Page Flat PDF Cap:** For scanned PDFs (`MODALITY: FLAT_PDF`) exceeding 5 pages, inspect only Front Matter (Pages 1–5) and Back Matter (last 2 index pages) to build `Page_Map_And_TOC`. Mark body pages as `[UNINDEXED_RASTER: Pages X..Y]`.
+2. **Immutable Sidecar Header & Cold-Payload Access Prohibition:**
+   - NEVER alter Lines 1–4 of any primary `*.skim.txt` sidecar (`# PAYLOAD_FILE`, `# PAYLOAD_HASH`, `# PAYLOAD_BYTES`) or sub-sidecar headers (`# PARENT_SKIM_FILE`, `# PAYLOAD_FILE`).
+   - NEVER ingest a raw `[COLD_PAYLOAD]` binary whole into context. Read `<filename>.<ext>.skim.txt` first $\rightarrow$ locate target pages in `Page_Map_And_TOC` $\rightarrow$ query $\le 5$ pages per slice.
