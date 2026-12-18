@@ -2801,11 +2801,10 @@ def parse_adr_metadata(
             raw_tp = (m_mtp.group(1) if m_mtp.group(1) is not None else (m_mtp.group(2) or "")).strip()
             md_tp_items.extend(_parse_touchpoint_inline_items(raw_tp))
             continue
-        m_mb = _RE_MD_META_BULLET.match(s_ln)
-        m_mt = _RE_MD_META_TABLE_ROW.match(s_ln) if not m_mb else None
-        if m_mb or m_mt:
-            raw_k = (m_mb.group(1) if m_mb else m_mt.group(1)).strip().lower()
-            raw_v = (m_mb.group(2) if m_mb else m_mt.group(2)).strip()
+        m_meta = _RE_MD_META_BULLET.match(s_ln) or _RE_MD_META_TABLE_ROW.match(s_ln)
+        if m_meta is not None:
+            raw_k = m_meta.group(1).strip().lower()
+            raw_v = m_meta.group(2).strip()
             norm_k = " ".join(raw_k.split())
             if norm_k == "status" and md_status is None:
                 md_status = raw_v.strip().strip("`").strip()
@@ -3924,7 +3923,7 @@ def parse_files_table_row(
 
     m_path = RE_PATH_AND_SPAN_CELL.match(raw_cells[0])
     m_hash = RE_HASH_CELL.match(raw_cells[2])
-    if not (m_path and m_hash):
+    if m_path is None or m_hash is None:
         return None
 
     f_path = m_path.group(1).strip()

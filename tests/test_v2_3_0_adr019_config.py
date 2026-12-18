@@ -27,6 +27,10 @@ class TokenmeSyncV230ADR019ConfigTestSuite(TokenmeTestCase):
         assert m is not None
         return m.group(2)
 
+    def _extract_adrs_section(self, tokenme_text: str) -> str:
+        self.assertIn("# === [ADRS] ===", tokenme_text)
+        return tokenme_text.split("# === [ADRS] ===", 1)[1].split("# === [", 1)[0]
+
     def test_01_dump_config_roundtrip_and_zero_churn_state_root(self) -> None:
         empty_dir = self.tmp_dir / "empty_uninit"
         empty_dir.mkdir()
@@ -108,6 +112,13 @@ class TokenmeSyncV230ADR019ConfigTestSuite(TokenmeTestCase):
         self.assertEqual(sr_o1, sr_o2)
 
     def test_02_double_quote_jsonc_lexer_and_fail_closed_syntax_gates(self) -> None:
+        """Verify JSONC comment stripping, newline preservation, and fail-closed syntax gates.
+
+        Why not assert a trailing-comma line number: CPython <= 3.12 reports
+        the closing '}' line (line 6) whereas CPython 3.13 reports the trailing
+        ',' line (line 5). An explicit invalid token ('"sharding": @') on line 6
+        isolates newline-count preservation across Python 3.9--3.14+.
+        """
         tricky_jsonc = (
             "{\n"
             '  "url": "https://example.com//path", // trailing line comment\n'
@@ -124,17 +135,21 @@ class TokenmeSyncV230ADR019ConfigTestSuite(TokenmeTestCase):
         self.assertEqual(parsed["single_in_str"], "'single'")
         self.assertEqual(parsed["escaped_quote"], 'escaped " // quote')
 
-        multiline_err = (
+        bad_line6_jsonc = (
             "{\n"
             "  /* line 2\n"
             "     line 3\n"
             "     line 4 */\n"
-            '  "config_version": 1,\n'
+            '  "config_version": 2,\n'
+            '  "sharding": @\n'
             "}\n"
         )
         with self.assertRaises(ts.ConfigValidationError) as ctx_ln:
-            ts.parse_jsonc_config_text(multiline_err)
+            ts.parse_jsonc_config_text(bad_line6_jsonc)
         self.assertIn("line 6", str(ctx_ln.exception))
+
+        with self.assertRaises(ts.ConfigValidationError):
+            ts.parse_jsonc_config_text('{"config_version": 2,}\n')
 
         repo = self.tmp_dir / "syntax_repo"
         repo.mkdir()
@@ -366,6 +381,12 @@ class TokenmeSyncV230ADR019ConfigTestSuite(TokenmeTestCase):
         self.assertNotIn("BUDGET_OVERAGE", out_chk + err_chk)
 
     def test_06_sharding_line_ceilings_additive_ignores_and_cli_precedence(self) -> None:
+        """Verify sharding thresholds, additive ignore rules, and --adr-dir CLI precedence.
+
+        Why not assert ADR membership against the whole manifest text: Markdown
+        files outside active ADR directories legitimately index as SPEC_DOC rows
+        inside '# === [FILES] ===', so ADR assertions must slice '# === [ADRS] ==='.
+        """
         shard_repo = self.tmp_dir / "shard_repo"
         shard_repo.mkdir()
         self._write_config(
@@ -446,9 +467,15 @@ class TokenmeSyncV230ADR019ConfigTestSuite(TokenmeTestCase):
         rc_ci, _, err_ci = self._run_cli([str(cli_repo), "--init"])
         self.assertEqual(rc_ci, 0, msg=err_ci)
         ci_txt = (cli_repo / "TOKENME.txt").read_text(encoding="utf-8")
-        self.assertIn("ADR-001_2026-12-01_Arch.md", ci_txt)
-        self.assertIn("ADR-002_2026-12-02_Sec.md", ci_txt)
-        self.assertNotIn("ADR-003_2026-12-03_Alt.md", ci_txt)
+        ci_adrs = self._extract_adrs_section(ci_txt)
+        self.assertIn("# ADR_COUNT: 2", ci_txt)
+        self.assertIn("ADR-001_2026-12-01_Arch.md", ci_adrs)
+        self.assertIn("ADR-002_2026-12-02_Sec.md", ci_adrs)
+        self.assertNotIn("ADR-003_2026-12-03_Alt.md", ci_adrs)
+        self.assertNotEqual(
+            self._find_file_row(ci_txt, "alt_adrs/ADR-003_2026-12-03_Alt.md", required=False),
+            "",
+        )
         self.assertNotEqual(self._find_file_row(ci_txt, "medium.txt", required=False), "")
 
         delta_before = ts.load_repo_config(cli_repo).delta_cfg
@@ -457,8 +484,15 @@ class TokenmeSyncV230ADR019ConfigTestSuite(TokenmeTestCase):
         )
         self.assertEqual(rc_co, 0, msg=err_co)
         co_txt = (cli_repo / "TOKENME.txt").read_text(encoding="utf-8")
-        self.assertIn("ADR-003_2026-12-03_Alt.md", co_txt)
-        self.assertNotIn("ADR-001_2026-12-01_Arch.md", co_txt)
+        co_adrs = self._extract_adrs_section(co_txt)
+        self.assertIn("# ADR_COUNT: 1", co_txt)
+        self.assertIn("ADR-003_2026-12-03_Alt.md", co_adrs)
+        self.assertNotIn("ADR-001_2026-12-01_Arch.md", co_adrs)
+        self.assertNotIn("ADR-002_2026-12-02_Sec.md", co_adrs)
+        self.assertNotEqual(
+            self._find_file_row(co_txt, "decisions/arch/ADR-001_2026-12-01_Arch.md", required=False),
+            "",
+        )
         self.assertEqual(self._find_file_row(co_txt, "medium.txt", required=False), "")
         self.assertIn("OversizeText", co_txt)
         self.assertEqual(ts.load_repo_config(cli_repo).delta_cfg, delta_before)
@@ -480,8 +514,14 @@ class TokenmeSyncV230ADR019ConfigTestSuite(TokenmeTestCase):
         rc_da, _, err_da = self._run_cli([str(def_adr_repo), "--init"])
         self.assertEqual(rc_da, 0, msg=err_da)
         da_txt = (def_adr_repo / "TOKENME.txt").read_text(encoding="utf-8")
-        self.assertIn("ADR-001_2026-12-01_Primary.md", da_txt)
-        self.assertNotIn("ADR-002_2026-12-02_Fallback.md", da_txt)
+        da_adrs = self._extract_adrs_section(da_txt)
+        self.assertIn("# ADR_COUNT: 1", da_txt)
+        self.assertIn("ADR-001_2026-12-01_Primary.md", da_adrs)
+        self.assertNotIn("ADR-002_2026-12-02_Fallback.md", da_adrs)
+        self.assertNotEqual(
+            self._find_file_row(da_txt, "docs/decisions/ADR-002_2026-12-02_Fallback.md", required=False),
+            "",
+        )
 
     def test_07_semantic_delta_state_root_drift_detection(self) -> None:
         norm_repo = self.tmp_dir / "mb_norm_repo"

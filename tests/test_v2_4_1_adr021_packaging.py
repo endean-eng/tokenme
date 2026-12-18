@@ -360,10 +360,18 @@ class TokenmeSyncV241ADR021PackagingTestSuite(TokenmeTestCase):
         self.assertNotIn("[https://", p_iso.stderr)
 
     def test_06_offline_editable_venv_console_scripts(self) -> None:
+        """Verify offline editable installation and console_scripts execution in a venv.
+
+        Why not pass raw self.tmp_dir directly to venv.EnvBuilder: Windows %TEMP%
+        frequently supplies 8.3 short paths (e.g. RUNNER~1) that emit stderr
+        path-redirect warnings; resolving Path(self.tmp_dir).resolve() first
+        canonicalizes the path across Python 3.9--3.14 on Windows CI.
+        """
         if importlib.util.find_spec("setuptools") is None or importlib.util.find_spec("pip") is None:
             self.skipTest("setuptools and pip are required for offline editable venv smoke test.")
 
-        pkg_src = self.tmp_dir / "pkg_src"
+        base_tmp = Path(self.tmp_dir).resolve()
+        pkg_src = base_tmp / "pkg_src"
         pkg_src.mkdir()
         for fname in ("pyproject.toml", "README.md", "LICENSE", "tokenme_sync.py", "tokenme-sync.py"):
             shutil.copy2(REPO_ROOT / fname, pkg_src / fname)
@@ -373,7 +381,7 @@ class TokenmeSyncV241ADR021PackagingTestSuite(TokenmeTestCase):
             ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
         )
 
-        venv_dir = self.tmp_dir / "venv"
+        venv_dir = base_tmp / "venv"
         venv.EnvBuilder(system_site_packages=True, with_pip=False).create(str(venv_dir))
         bin_dir = venv_dir / ("Scripts" if os.name == "nt" else "bin")
         venv_py = bin_dir / ("python.exe" if os.name == "nt" else "python")
@@ -408,7 +416,7 @@ class TokenmeSyncV241ADR021PackagingTestSuite(TokenmeTestCase):
         self.assertTrue(tokenme_bin.is_file(), msg=f"Missing console script: {tokenme_bin}")
         self.assertTrue(tokenme_sync_bin.is_file(), msg=f"Missing console script: {tokenme_sync_bin}")
 
-        target_cwd = self.tmp_dir / "venv_target"
+        target_cwd = base_tmp / "venv_target"
         target_cwd.mkdir()
         (target_cwd / "app.py").write_bytes(b"def double(n: int) -> int:\n    return n * 2\n")
 
