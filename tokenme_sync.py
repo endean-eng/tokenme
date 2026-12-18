@@ -1327,7 +1327,7 @@ def _probe_git_paths_status(
     preloaded_tracked: Optional[Set[str]] = None,
 ) -> Dict[str, str]:
     """Batch-probe Git tracking and ignore status for repo-relative paths in O(1) subprocesses."""
-    # Why: Passing all paths to single `git ls-files -z` and `git check-ignore -z` calls avoids per-plugin subprocess overhead.
+    # Why: Passing all paths to single `git ls-files -z` and `git check-ignore --stdin -z` calls avoids per-plugin subprocess overhead.
     unique_paths = list(dict.fromkeys(rel_paths))
     if not unique_paths or not _has_own_git_marker(root):
         return {}
@@ -1362,7 +1362,8 @@ def _probe_git_paths_status(
         return statuses
     try:
         ign_proc = subprocess.run(
-            [_GIT_EXECUTABLE, "-C", str(root), "check-ignore", "-z", "--"] + untracked,
+            [_GIT_EXECUTABLE, "-C", str(root), "check-ignore", "--stdin", "-z"],
+            input=("\0".join(untracked) + "\0").encode("utf-8"),
             capture_output=True,
             timeout=5,
             check=False,
