@@ -1,5 +1,5 @@
 # TOKENME_VERSION: 3.0
-# STATE_ROOT: 3e914ea3
+# STATE_ROOT: 4318df93
 # ADR_COUNT: 24
 
 # === [PURPOSE] ===
@@ -27,3 +27,4 @@ tests/test_v2_4_1_adr021_packaging.py::TokenmeSyncV241ADR021PackagingTestSuite -
 | `tests/test_v3_0_0_adr022_nomenclature_and_skim.py` `[L1-L601]` | `TEST_SUITE` (<=169 B) | `32dee4bd:c915c6` | `classes=TokenmeSyncV300ADR022TestSuite[5m]` | Zero-dependency unittest suite verifying ADR-022 v3.0 role nomenclature, *.skim.txt isolation, coupled hashing, v2 fail-closed guard, and --migrate-v3. |
 | `tests/test_v3_1_0_adr023_why_sidecars.py` `[L1-L615]` | `TEST_SUITE` (<=169 B) | `77fb5607:49ed0c` | `classes=TokenmeSyncV310ADR023WhySidecarsTestSuite[7m]` | Zero-dependency unittest suite verifying ADR-023 *.why.txt locks, insulation, STATE_ROOT coupling, HUMAN_LOCKED TTY gates, Check: watches, and .svg hashing. |
 | `tests/test_v3_2_0_adr024_plugins.py` `[L1-L609]` | `TEST_SUITE` (<=173 B) | `4d125add:ffb0e4` | `classes=TokenmeSyncV320ADR024PluginsTestSuite[6m]` | Zero-dependency unittest suite verifying ADR-024 .tokenme/plugins/ path-jailing, TTY trust, Class A/B hooks, bare-CI check asymmetry, and timeouts. |
+| `tests/test_v3_2_1_assay_regressions.py` `[L1-L362]` | `TEST_SUITE` (<=144 B) | `4a40d4b9:7891f5` | `classes=TokenmeSyncV321AssayRegressionsTestSuite(.test_01_cand_f02_why_check_watch_traversal_and_symlink_confine...` | Unittest suite verifying Check: confinement, mounted shard --check, ignore re.error fallback, and --ack topology preservation. |

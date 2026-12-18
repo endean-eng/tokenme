@@ -1897,6 +1897,65 @@ def _load_why_sidecars_readonly(
     return why_bytes_by_rel
 
 
+def _is_confined_repo_rel_posix(rel_path: str) -> bool:
+    if (
+        not isinstance(rel_path, str)
+        or not rel_path
+        or rel_path != rel_path.strip()
+        or "\x00" in rel_path
+        or "\\" in rel_path
+        or rel_path.startswith("/")
+        or _RE_DRIVE_PREFIX.match(rel_path) is not None
+        or Path(rel_path).is_absolute()
+    ):
+        return False
+    return all(seg not in ("", ".", "..") for seg in rel_path.split("/"))
+
+
+def _resolve_confined_repo_file(
+    root: Path,
+    rel_file: str,
+    root_real: Optional[Path] = None,
+) -> Optional[Tuple[Path, os.stat_result]]:
+    """Resolve a repo-relative POSIX file path without traversing symlinks or escaping root.
+
+    # Why not leaf-only os.lstat(root / rel_file) or stripping '..' in _norm_sidecar_rel_path:
+    # Leaf lstat traverses '..' segments, intermediate symlinks, and Windows directory junctions,
+    # while stripping '..' silently rewrites external Check: ../app.py::run watches into in-repo targets.
+    """
+    if not _is_confined_repo_rel_posix(rel_file):
+        return None
+    if root_real is None:
+        try:
+            root_real = root.resolve()
+        except (OSError, RuntimeError):
+            return None
+    cur = root_real
+    st_seg: Optional[os.stat_result] = None
+    for seg in rel_file.split("/"):
+        cur = cur / seg
+        try:
+            st_seg = os.lstat(cur)
+        except OSError:
+            return None
+        if stat.S_ISLNK(st_seg.st_mode):
+            return None
+    if st_seg is None or not stat.S_ISREG(st_seg.st_mode) or st_seg.st_size == 0:
+        return None
+    if os.name == "nt":
+        try:
+            cur_real = cur.resolve()
+        except (OSError, RuntimeError):
+            return None
+        if cur_real == root_real:
+            return None
+        try:
+            cur_real.relative_to(root_real)
+        except ValueError:
+            return None
+    return cur, st_seg
+
+
 def _extract_single_file_anchor_sigs(
     root: Path,
     rel_file: str,
@@ -1904,16 +1963,14 @@ def _extract_single_file_anchor_sigs(
     harvested_row: Optional[HarvestedRow] = None,
     opaque_hashes_out: Optional[Dict[str, str]] = None,
     class_a_extractors: Optional[Dict[str, Callable[[str, str], object]]] = None,
+    root_real: Optional[Path] = None,
 ) -> Optional[Dict[str, str]]:
     """Extract live structural anchor signatures for a single file referenced by *.why.txt."""
     # Why: Targeted per-file extraction avoids full-repo AST walks during --check, preserving < 2.0 ms hot-path latency.
-    fpath = root / rel_file
-    try:
-        st = os.lstat(fpath)
-    except OSError:
+    resolved = _resolve_confined_repo_file(root, rel_file, root_real=root_real)
+    if resolved is None:
         return None
-    if not stat.S_ISREG(st.st_mode) or st.st_size == 0:
-        return None
+    fpath, st = resolved
     ext = fpath.suffix.lower()
     if ext in OPAQUE_EXTENSIONS:
         opaque_info = inspect_opaque_candidate(fpath, rel_file, cfg=cfg)
@@ -4389,6 +4446,34 @@ def load_ignore_patterns(root: Path, cfg: Optional[EffectiveConfig] = None) -> L
     )
 
 
+def _translate_fnmatch_safe(pat: str) -> str:
+    """Translate a glob pattern to a regex group, escaping malformed bracket ranges on re.error.
+
+    # Why not wrap only the final re.compile('|'.join(...)) union in compile_ignore_spec:
+    # A single malformed range such as [2026-01] in .dockerignore/.rooignore would abort or
+    # drop all unioned DEFAULT_IGNORE_PATTERNS exclusions instead of isolating the bad pattern.
+    """
+    translated = fnmatch.translate(pat)
+    try:
+        re.compile(translated)
+        return f"(?:{translated})"
+    except re.error:
+        parts: List[str] = []
+        for ch in pat:
+            if ch == "*":
+                parts.append(".*")
+            elif ch == "?":
+                parts.append(".")
+            else:
+                parts.append(re.escape(ch))
+        fallback = f"(?s:{''.join(parts)})\\Z"
+        try:
+            re.compile(fallback)
+            return f"(?:{fallback})"
+        except re.error:
+            return f"(?:(?s:{re.escape(pat)})\\Z)"
+
+
 def compile_ignore_spec(
     patterns: Sequence[str], extra_ignore_dirs: Sequence[str] = ()
 ) -> CompiledIgnoreSpec:
@@ -4421,13 +4506,13 @@ def compile_ignore_spec(
                 rooted = pat.lstrip("/")
                 if rooted and rooted not in seen_path_globs:
                     seen_path_globs.add(rooted)
-                    path_globs.append(f"(?:{fnmatch.translate(rooted)})")
+                    path_globs.append(_translate_fnmatch_safe(rooted))
             else:
                 candidates = (pat,) if pat.startswith("*/") else (pat, f"*/{pat}")
                 for candidate in candidates:
                     if candidate not in seen_path_globs:
                         seen_path_globs.add(candidate)
-                        path_globs.append(f"(?:{fnmatch.translate(candidate)})")
+                        path_globs.append(_translate_fnmatch_safe(candidate))
         else:
             if not any(ch in _GLOB_META_CHARS for ch in pat):
                 exact.add(pat)
@@ -4439,7 +4524,7 @@ def compile_ignore_spec(
             else:
                 if pat not in seen_name_globs:
                     seen_name_globs.add(pat)
-                    name_globs.append(f"(?:{fnmatch.translate(pat)})")
+                    name_globs.append(_translate_fnmatch_safe(pat))
 
     name_re = re.compile("|".join(name_globs)) if name_globs else None
     path_re = re.compile("|".join(path_globs)) if path_globs else None
@@ -4594,7 +4679,13 @@ def _translate_gitignore_segment(seg: str) -> str:
                     stuff = "^" + stuff[1:]
                 elif stuff.startswith("^"):
                     stuff = r"\^" + stuff[1:]
-                out.append(f"[{stuff}]")
+                candidate_cls = f"[{stuff}]"
+                try:
+                    re.compile(candidate_cls)
+                except re.error:
+                    out.append(re.escape(f"[{seg[i:j]}]"))
+                else:
+                    out.append(candidate_cls)
                 i = j + 1
         else:
             out.append(re.escape(ch))
@@ -4624,13 +4715,20 @@ def _parse_scoped_gitignore_lines(
         if not pat:
             continue
         if "/" not in pat:
+            try:
+                compiled_re = re.compile(fnmatch.translate(pat), flags)
+            except re.error:
+                try:
+                    compiled_re = re.compile(f"^{_translate_gitignore_segment(pat)}\\Z", flags)
+                except re.error:
+                    compiled_re = re.compile(f"^{re.escape(pat)}\\Z", flags)
             rules.append(
                 _ScopedIgnoreRule(
                     scope_dir=scope_dir,
                     negated=negated,
                     dir_only=dir_only,
                     basename_only=True,
-                    regex=re.compile(fnmatch.translate(pat), flags),
+                    regex=compiled_re,
                 )
             )
             continue
@@ -4663,13 +4761,17 @@ def _parse_scoped_gitignore_lines(
                         regex_parts.append("/")
                     regex_parts.append(_translate_gitignore_segment(seg))
             regex_body = "".join(regex_parts)
+        try:
+            compiled_path_re = re.compile(f"^{regex_body}$", flags)
+        except re.error:
+            compiled_path_re = re.compile(f"^{re.escape(pat)}$", flags)
         rules.append(
             _ScopedIgnoreRule(
                 scope_dir=scope_dir,
                 negated=negated,
                 dir_only=dir_only,
                 basename_only=False,
-                regex=re.compile(f"^{regex_body}$", flags),
+                regex=compiled_path_re,
             )
         )
     return rules
@@ -7473,7 +7575,11 @@ def _validate_why_sidecars(
                     )
 
             if wrow.watch_file is not None and wrow.watch_anchor is not None:
-                watch_sigs = live_sigs_by_file.get(wrow.watch_file)
+                watch_sigs = (
+                    live_sigs_by_file.get(wrow.watch_file)
+                    if _is_confined_repo_rel_posix(wrow.watch_file)
+                    else None
+                )
                 if watch_sigs is None or wrow.watch_anchor not in watch_sigs:
                     row_clean = False
                     check_errors.append(
@@ -8192,6 +8298,30 @@ def run_triage_dispatcher(
     return all_items, 0
 
 
+def _malformed_topology_edge_mentions_target(
+    edge_clean: str, ack_target_set: Set[str]
+) -> bool:
+    """Return True if a malformed [TOPOLOGY] edge line references any acknowledged target file."""
+    head = re.split(r"\s+:\s+", edge_clean, maxsplit=1)[0]
+    for side in head.split("->"):
+        side_s = side.strip()
+        if not side_s:
+            continue
+        first_word = side_s.split()[0]
+        raw_file = (
+            first_word.split("::", 1)[0]
+            .split(":", 1)[0]
+            .strip("`'\"")
+            .replace("\\", "/")
+        )
+        while raw_file.startswith("./"):
+            raw_file = raw_file[2:]
+        raw_file = raw_file.lstrip("/")
+        if raw_file in ack_target_set:
+            return True
+    return False
+
+
 def run_atomic_ack(
     root: Path,
     ack_files: List[str],
@@ -8341,15 +8471,23 @@ def run_atomic_ack(
     )
     merge_harvested_adr_rows(adr_records, shard_states, ack_targets=ack_target_set)
 
+    # Why not match raw st.topology_entries directly against RE_TOPOLOGY_EDGE:
+    # _scan_shard_lines stores # [STALE_EDGE:]/# [SIG_DRIFT:] comments in st.topology_entries and
+    # RE_TOPOLOGY_EDGE anchors optional [#sig:] at $ with a 160-char mech cap, causing inline
+    # [#ovrd:] edges to mismatch and directive comments to look like malformed edges.
     for st in shard_states.values():
+        raw_edge_entries, ovrd_entries = _parse_topology_block_lines(st.topology_entries)
         cleaned_edges: List[Tuple[int, str]] = []
-        for ln_no, edge_line in st.topology_entries:
-            stripped_edge = edge_line.strip()
-            if RE_TOPOLOGY_OVRD_LINE.match(stripped_edge):
-                cleaned_edges.append((ln_no, stripped_edge))
-                continue
-            m = RE_TOPOLOGY_EDGE.match(stripped_edge)
-            if not m:
+        for ln_no, edge_clean in raw_edge_entries:
+            m = RE_TOPOLOGY_EDGE.match(edge_clean)
+            if m is None:
+                if _malformed_topology_edge_mentions_target(edge_clean, ack_target_set):
+                    print(
+                        f"[ACK REJECTED] Exit 2: Malformed [TOPOLOGY] edge `{edge_clean}` references acknowledged target. Fix `[TOPOLOGY]` before `--ack`.",
+                        file=sys.stderr,
+                    )
+                    return 2
+                cleaned_edges.append((ln_no, edge_clean))
                 continue
             sf, ss = m.group("src_file"), m.group("src_sym")
             df, ds = m.group("dst_file"), m.group("dst_sym")
@@ -8360,8 +8498,10 @@ def run_atomic_ack(
                         file=sys.stderr,
                     )
                     return 2
-                stripped_edge = RE_SIG_TAG.sub("", stripped_edge).strip()
-            cleaned_edges.append((ln_no, stripped_edge))
+                edge_clean = RE_SIG_TAG.sub("", edge_clean).strip()
+            cleaned_edges.append((ln_no, edge_clean))
+        for ov_ln_no, ov_tag in ovrd_entries:
+            cleaned_edges.append((ov_ln_no, f"# [#ovrd:{ov_tag}]"))
         st.topology_entries = cleaned_edges
 
     why_by_target: Dict[str, Path] = {}
@@ -9473,6 +9613,24 @@ def _run_integrity_check_with_state(
         for block_id, _, detail in block_findings.budget_overages:
             budget_advisories.append(f"[WARN: BUDGET_OVERAGE] {rel_sh}:[{block_id}] {detail}")
 
+    for mount_cell in sorted(root_scan.shard_roots):
+        raw_mount = (
+            mount_cell[1:-1].strip()
+            if len(mount_cell) >= 2 and mount_cell.startswith("`") and mount_cell.endswith("`")
+            else mount_cell.strip()
+        )
+        rel_mounted = raw_mount[2:] if raw_mount.startswith("./") else raw_mount
+        if rel_mounted == DECISIONS_SHARD_FILENAME and decisions_active:
+            continue
+        if (
+            not _is_confined_repo_rel_posix(rel_mounted)
+            or rel_mounted == "TOKENME.txt"
+            or rel_mounted not in shard_scans
+        ):
+            errors_exit2.append(
+                f"Root `# === [SHARDS] ===` mounts `./{rel_mounted}`, but shard is missing or symlinked on disk."
+            )
+
     precomputed_payload_hashes: Dict[str, str] = {}
     live_sigs_by_file: Dict[str, Dict[str, str]] = {}
     if parsed_whys:
@@ -9486,7 +9644,7 @@ def _run_integrity_check_with_state(
                 continue
             referenced_files.add(pw.expected_target)
             for wrow in pw.rows:
-                if wrow.watch_file is not None:
+                if wrow.watch_file is not None and _is_confined_repo_rel_posix(wrow.watch_file):
                     referenced_files.add(wrow.watch_file)
         check_class_a: Optional[Dict[str, Callable[[str, str], object]]] = None
         if active_cfg.plugins.symbol_extractors and any(
@@ -9497,20 +9655,27 @@ def _run_integrity_check_with_state(
                 check_class_a = load_trusted_class_a_extractors(root, active_cfg)
             except PluginExecutionError as exc:
                 return 2, [f"[PLUGIN ERROR] Exit 2: {exc}"], shard_paths, all_sidecar_paths, all_rows, adr_records, {}
-        for rf in sorted(referenced_files):
+        if referenced_files:
             try:
-                sigs = _extract_single_file_anchor_sigs(
-                    root,
-                    rf,
-                    cfg=active_cfg,
-                    harvested_row=all_rows.get(rf),
-                    opaque_hashes_out=precomputed_payload_hashes,
-                    class_a_extractors=check_class_a,
-                )
-            except PluginExecutionError as exc:
-                return 2, [f"[PLUGIN ERROR] Exit 2: {exc}"], shard_paths, all_sidecar_paths, all_rows, adr_records, {}
-            if sigs is not None:
-                live_sigs_by_file[rf] = sigs
+                root_real: Optional[Path] = root.resolve()
+            except (OSError, RuntimeError):
+                root_real = None
+            if root_real is not None:
+                for rf in sorted(referenced_files):
+                    try:
+                        sigs = _extract_single_file_anchor_sigs(
+                            root,
+                            rf,
+                            cfg=active_cfg,
+                            harvested_row=all_rows.get(rf),
+                            opaque_hashes_out=precomputed_payload_hashes,
+                            class_a_extractors=check_class_a,
+                            root_real=root_real,
+                        )
+                    except PluginExecutionError as exc:
+                        return 2, [f"[PLUGIN ERROR] Exit 2: {exc}"], shard_paths, all_sidecar_paths, all_rows, adr_records, {}
+                    if sigs is not None:
+                        live_sigs_by_file[rf] = sigs
 
     why_errors, _, _ = _validate_why_sidecars(
         root,
@@ -10345,7 +10510,12 @@ def run_migrate_v3(
                 cleaned_edges: List[Tuple[int, str]] = []
                 for ln_no, edge_line in st.topology_entries:
                     stripped_edge = edge_line.strip()
-                    m_e = RE_TOPOLOGY_EDGE.match(stripped_edge)
+                    edge_no_ovrd = (
+                        RE_OVRD_TAG.sub("", stripped_edge).strip()
+                        if "[#ovrd:" in stripped_edge
+                        else stripped_edge
+                    )
+                    m_e = RE_TOPOLOGY_EDGE.match(edge_no_ovrd)
                     if m_e and (
                         m_e.group("src_file") == "AGENTS.md"
                         or m_e.group("dst_file") == "AGENTS.md"
