@@ -3408,84 +3408,186 @@ def _split_xml_qname(qname: str) -> Tuple[str, str]:
     return "", qname
 
 
-def _analyze_svg_tree(raw_svg: str, collect_meta: bool = False) -> Tuple[Dict[str, str], Optional[str]]:
+_SVG_WS_SPLIT_COMPLEMENT_RE = re.compile(r"[^\s\x1c-\x1f]+")
+
+
+def _svg_whitespace_norm_sig(raw_svg: str) -> str:
+    """Compute a 6-hex whitespace-normalized SHA-256 signature for fallback SVG hashing."""
+    # Why: Streaming regex token matches above 64 KiB keeps auxiliary memory O(1) while matching " ".join(raw_svg.split()).
+    if len(raw_svg) <= STREAM_CHUNK_BYTES:
+        return short_sig_hex(" ".join(raw_svg.split()))
+    h = hashlib.sha256()
+    first = True
+    for m in _SVG_WS_SPLIT_COMPLEMENT_RE.finditer(raw_svg):
+        if not first:
+            h.update(b" ")
+        h.update(m.group(0).encode("utf-8"))
+        first = False
+    return h.hexdigest()[:STRUCT_SIG_HASH_LEN]
+
+
+def _scrape_svg_fallback_meta(svg_prefix: str) -> str:
+    """Extract up to 2 <title> and 4 <text> snippets from the first 64 KiB SVG prefix."""
+    sample = svg_prefix[:STREAM_CHUNK_BYTES]
+    raw_items: List[str] = []
+    t_count = 0
+    for m in _RE_SVG_TITLE.finditer(sample):
+        raw_items.append(m.group(1))
+        t_count += 1
+        if t_count >= 2:
+            break
+    x_count = 0
+    for m in _RE_SVG_TEXT.finditer(sample):
+        raw_items.append(m.group(1))
+        x_count += 1
+        if x_count >= 4:
+            break
+    cleaned_fb: List[str] = []
+    for item in raw_items:
+        c = " ".join(_RE_SVG_TAG.sub(" ", item).split())
+        if c:
+            cleaned_fb.append(c[:60])
+    return " ; ".join(cleaned_fb) if cleaned_fb else "SVG_PATHS_ONLY"
+
+
+def _collect_svg_elem_text(root_elem: ET.Element) -> str:
+    """Collect normalized inner text for an SVG element using an explicit iterative stack."""
+    # Why not elem.itertext(): stdlib ElementTree.itertext() recurses via yield from and raises RecursionError on >=1000 nested <tspan> nodes.
+    if not isinstance(root_elem.tag, str) and root_elem.tag is not None:
+        return ""
+    chunks: List[str] = []
+    if root_elem.text:
+        chunks.append(root_elem.text)
+    stack: List[List[object]] = [[root_elem, 0, False]]
+    while stack:
+        frame = stack[-1]
+        cur_node = frame[0]
+        idx = frame[1]
+        if idx < len(cur_node):
+            child = cur_node[idx]
+            frame[1] = idx + 1
+            if not isinstance(child.tag, str) and child.tag is not None:
+                if child.tail:
+                    chunks.append(child.tail)
+                continue
+            if child.text:
+                chunks.append(child.text)
+            stack.append([child, 0, True])
+        else:
+            stack.pop()
+            if frame[2] and cur_node.tail:
+                chunks.append(cur_node.tail)
+    return " ".join(" ".join(chunks).split())
+
+
+def _analyze_svg_tree(
+    raw_svg: str,
+    collect_meta: bool = False,
+    max_xml_bytes: int = RASTER_CAD_BYTE_LIMIT,
+) -> Tuple[Dict[str, str], Optional[str]]:
     """Normalize an SVG XML tree via stdlib ElementTree to extract geometry-only anchor hashes."""
     # Why: Stripping Inkscape/Sodipodi/RDF metadata and comments prevents cosmetic editor saves from tripping HUMAN_LOCKED blocks.
+    is_oversize = max_xml_bytes > 0 and (
+        len(raw_svg) > max_xml_bytes
+        or (
+            not raw_svg.isascii()
+            and len(raw_svg) * 4 > max_xml_bytes
+            and utf8_byte_len(raw_svg) > max_xml_bytes
+        )
+    )
+    if is_oversize:
+        return (
+            {"*": _svg_whitespace_norm_sig(raw_svg)},
+            _scrape_svg_fallback_meta(raw_svg) if collect_meta else None,
+        )
     try:
         root_elem = ET.fromstring(raw_svg)
-    except (ET.ParseError, ValueError):
-        fallback_sigs = {"*": short_sig_hex(" ".join(raw_svg.split()))}
-        if not collect_meta:
-            return fallback_sigs, None
-        titles_fb = _RE_SVG_TITLE.findall(raw_svg)
-        texts_fb = _RE_SVG_TEXT.findall(raw_svg)
-        cleaned_fb: List[str] = []
-        for item in titles_fb[:2] + texts_fb[:4]:
-            c = " ".join(_RE_SVG_TAG.sub(" ", item).split())
-            if c:
-                cleaned_fb.append(c[:60])
-        return fallback_sigs, (" ; ".join(cleaned_fb) if cleaned_fb else "SVG_PATHS_ONLY")
+    except (ET.ParseError, ValueError, RecursionError):
+        return (
+            {"*": _svg_whitespace_norm_sig(raw_svg)},
+            _scrape_svg_fallback_meta(raw_svg) if collect_meta else None,
+        )
 
     sigs: Dict[str, str] = {}
     titles: List[str] = []
     texts: List[str] = []
 
-    def _visit(elem: ET.Element) -> Optional[str]:
+    def _enter_elem(elem: ET.Element, in_text: bool) -> Optional[List[object]]:
+        if not isinstance(elem.tag, str):
+            return None
         ns_uri, local_name = _split_xml_qname(elem.tag)
         ns_low = ns_uri.lower()
         local_low = local_name.lower()
-        if any(sub in ns_low for sub in _SVG_IGNORED_NS_SUBSTRINGS):
+        if (
+            ns_low
+            and ns_low != "http://www.w3.org/2000/svg"
+            and any(sub in ns_low for sub in _SVG_IGNORED_NS_SUBSTRINGS)
+        ):
             return None
         if local_low in _SVG_IGNORED_LOCAL_TAGS:
             if collect_meta and local_low == "title" and len(titles) < 2:
-                title_txt = " ".join(" ".join(elem.itertext()).split())
+                title_txt = _collect_svg_elem_text(elem)
                 if title_txt:
                     titles.append(title_txt[:60])
             return None
-
-        if collect_meta and local_low == "text" and len(texts) < 4:
-            text_txt = " ".join(" ".join(elem.itertext()).split())
+        is_text = local_low == "text"
+        if collect_meta and is_text and not in_text and len(texts) < 4:
+            text_txt = _collect_svg_elem_text(elem)
             if text_txt:
                 texts.append(text_txt[:60])
+        return [elem, ns_uri, local_name, local_low, 0, [], in_text or is_text]
 
-        retained_attrs: List[Tuple[str, str]] = []
-        for attr_qname, attr_val in elem.attrib.items():
-            a_ns, a_local = _split_xml_qname(attr_qname)
-            a_ns_low = a_ns.lower()
-            a_local_low = a_local.lower()
-            if any(sub in a_ns_low for sub in _SVG_IGNORED_NS_SUBSTRINGS):
+    root_frame = _enter_elem(root_elem, False)
+    root_digest: Optional[str] = None
+    if root_frame is not None:
+        # Why not eager reversed-child push: advancing a per-frame next_child_idx cursor preserves exact DFS pre-order for titles[:2]/texts[:4] and left-to-right post-order for child digests.
+        stack: List[List[object]] = [root_frame]
+        while stack:
+            frame = stack[-1]
+            elem = frame[0]
+            idx = frame[4]
+            if idx < len(elem):
+                child = elem[idx]
+                frame[4] = idx + 1
+                child_frame = _enter_elem(child, bool(frame[6]))
+                if child_frame is not None:
+                    stack.append(child_frame)
                 continue
-            if (
-                a_local_low in _SVG_IGNORED_LOCAL_ATTRS
-                or a_local_low == "xmlns"
-                or attr_qname.lower().startswith("xmlns:")
-            ):
-                continue
-            canon_attr = a_local if (not a_ns or a_ns == ns_uri) else f"{{{a_ns}}}{a_local}"
-            norm_val = " ".join(attr_val.split())
-            retained_attrs.append((canon_attr, norm_val))
-        retained_attrs.sort()
-        attrs_str = ",".join(f"{k}={v}" for k, v in retained_attrs)
+            elem, ns_uri, local_name, local_low, _, child_digests, _ = stack.pop()
+            retained_attrs: List[Tuple[str, str]] = []
+            for attr_qname, attr_val in elem.attrib.items():
+                a_ns, a_local = _split_xml_qname(attr_qname)
+                if a_ns and any(sub in a_ns.lower() for sub in _SVG_IGNORED_NS_SUBSTRINGS):
+                    continue
+                a_local_low = a_local.lower()
+                if (
+                    a_local_low in _SVG_IGNORED_LOCAL_ATTRS
+                    or a_local_low == "xmlns"
+                    or attr_qname.lower().startswith("xmlns:")
+                ):
+                    continue
+                canon_attr = a_local if (not a_ns or a_ns == ns_uri) else f"{{{a_ns}}}{a_local}"
+                norm_val = " ".join(attr_val.split())
+                retained_attrs.append((canon_attr, norm_val))
+            retained_attrs.sort()
+            attrs_str = ",".join(f"{k}={v}" for k, v in retained_attrs)
 
-        text_part = " ".join((elem.text or "").split()) if local_low in _SVG_TEXT_RENDER_TAGS else ""
-        child_digests: List[str] = []
-        for child in elem:
-            cd = _visit(child)
-            if cd is not None:
-                child_digests.append(cd)
-        node_payload = f"{local_name}({attrs_str})[{text_part}|{','.join(child_digests)}]"
-        node_digest = hashlib.sha256(node_payload.encode("utf-8")).hexdigest()
+            text_part = " ".join((elem.text or "").split()) if local_low in _SVG_TEXT_RENDER_TAGS else ""
+            node_payload = f"{local_name}({attrs_str})[{text_part}|{','.join(child_digests)}]"
+            node_digest = hashlib.sha256(node_payload.encode("utf-8")).hexdigest()
 
-        raw_id = elem.attrib.get("id")
-        if raw_id is not None:
-            elem_id = raw_id.strip()
-            if elem_id:
-                elem_sig = node_digest[:STRUCT_SIG_HASH_LEN]
-                sigs[elem_id] = elem_sig
-                sigs[f"#{elem_id}"] = elem_sig
-        return node_digest
+            raw_id = elem.attrib.get("id")
+            if raw_id is not None:
+                elem_id = raw_id.strip()
+                if elem_id:
+                    elem_sig = node_digest[:STRUCT_SIG_HASH_LEN]
+                    sigs[elem_id] = elem_sig
+                    sigs[f"#{elem_id}"] = elem_sig
+            if stack:
+                stack[-1][5].append(node_digest)
+            else:
+                root_digest = node_digest
 
-    root_digest = _visit(root_elem)
     sigs["*"] = root_digest[:STRUCT_SIG_HASH_LEN] if root_digest is not None else short_sig_hex("")
     if not collect_meta:
         return sigs, None
@@ -3600,25 +3702,61 @@ def inspect_opaque_candidate(
         )
 
     if ext == ".svg":
+        if size <= 0:
+            return None
+        # Why: Gate .svg reads on raster_byte_limit before ET.fromstring() to match 64 KiB raster/PDF streaming on [COLD_PAYLOAD] files.
+        raw_bytes = b""
+        head_chunk = b""
+        h_obj = None
         try:
-            raw_bytes = filepath.read_bytes()
+            with filepath.open("rb") as f:
+                if size > raster_byte_limit:
+                    head_chunk = f.read(STREAM_CHUNK_BYTES)
+                    h_obj = hashlib.sha256(head_chunk)
+                else:
+                    raw_bytes = f.read(raster_byte_limit + 1)
+                    if len(raw_bytes) > raster_byte_limit:
+                        head_chunk = raw_bytes[:STREAM_CHUNK_BYTES]
+                        h_obj = hashlib.sha256(raw_bytes)
+                        raw_bytes = b""
+                if h_obj is not None:
+                    while True:
+                        chunk = f.read(STREAM_CHUNK_BYTES)
+                        if not chunk:
+                            break
+                        h_obj.update(chunk)
         except OSError:
             return None
+        if h_obj is not None:
+            src_hash = h_obj.hexdigest()[:12]
+            meta_str = _scrape_svg_fallback_meta(head_chunk.decode("utf-8", errors="ignore"))
+            # Why not svg_anchor_sigs=None: leaving it None falls back to static "VECTOR_SVG:vector:<meta>" hashing and blinds *.svg.why.txt "*" anchors to mutations past 64 KiB.
+            return OpaqueAssetInfo(
+                modality="VECTOR_SVG",
+                source_hash=src_hash,
+                est_pages=1,
+                dimensions="vector",
+                pre_scraped_meta=meta_str,
+                is_cold_payload=True,
+                sidecar_rel_path=f"{rel_file}{SKIM_SIDECAR_SUFFIX}",
+                svg_anchor_sigs={"*": short_sig_hex(src_hash)},
+            )
         raw_svg = raw_bytes.decode("utf-8", errors="ignore")
-        if size < MIN_SVG_ICON_BYTES and "<text" not in raw_svg and "id=" not in raw_svg:
+        if len(raw_bytes) < MIN_SVG_ICON_BYTES and "<text" not in raw_svg and "id=" not in raw_svg:
             return None
-        svg_sigs, extracted_meta = _analyze_svg_tree(raw_svg, collect_meta=True)
+        svg_sigs, extracted_meta = _analyze_svg_tree(
+            raw_svg, collect_meta=True, max_xml_bytes=0
+        )
         meta_str = extracted_meta if extracted_meta is not None else "SVG_PATHS_ONLY"
         src_hash = hashlib.sha256(raw_bytes).hexdigest()[:12]
-        demoted = size > raster_byte_limit
         return OpaqueAssetInfo(
             modality="VECTOR_SVG",
             source_hash=src_hash,
             est_pages=1,
             dimensions="vector",
             pre_scraped_meta=meta_str,
-            is_cold_payload=demoted,
-            sidecar_rel_path=f"{rel_file}{SKIM_SIDECAR_SUFFIX}" if demoted else None,
+            is_cold_payload=False,
+            sidecar_rel_path=None,
             svg_anchor_sigs=svg_sigs,
         )
 

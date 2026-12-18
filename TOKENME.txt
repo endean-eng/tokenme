@@ -1,5 +1,5 @@
 # TOKENME_VERSION: 3.0
-# STATE_ROOT: 0768913e
+# STATE_ROOT: 0e8527da
 # ADR_COUNT: 24
 
 # === [PURPOSE] ===
@@ -8,10 +8,9 @@ BOUNDARY: Repo AST, docs/decisions ADRs, and opaque assets -> Cryptographically 
 RUNTIME: Python >= 3.9 (Standard Library Only) [#sig:0c987c]
 
 # === [TOPOLOGY] ===
-# [SIG_DRIFT: Structural signature shifted (bfc618 -> 5d5670). Verify edge accuracy, then run `--ack` or delete [#sig:old] to re-lock.]
 tokenme_sync.py::main -> TOKENME.txt::* : Compiles AST spans, dual hashes, and Merkle STATE_ROOT [#sig:72cf4a]
 tokenme_sync.py::run_triage_dispatcher -> TOKENME.txt::* : Emits zero-read maintenance triage queue [#sig:c43b8a]
-tokenme_sync.py::run_atomic_ack -> TOKENME.txt::* : Seals acknowledged edits and STATE_ROOT [#sig:bfc618]
+tokenme_sync.py::run_atomic_ack -> TOKENME.txt::* : Seals acknowledged edits and STATE_ROOT [#sig:5d5670]
 tokenme_sync.py::run_integrity_check -> AGENTS.md::* : Verifies Single-State Isolation and STATE_ROOT [#sig:18dbf4]
 tokenme_sync.py::run_staged_index_check -> TOKENME.txt::* : Enforces staged Git index parity [#sig:e87cc1]
 tokenme/__main__.py::* -> tokenme_sync.py::cli_entry : Module entrypoint delegating python -m tokenme [#sig:d16e78]
@@ -22,7 +21,7 @@ tests/harness.py::TokenmeTestCase -> tokenme_sync.py::main : Drives stdlib CLI v
 | Scope | Shard Mount Path | Trigger Reason | Files | Est. Tokens | Child `STATE_ROOT` |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `docs/` | `./docs/TOKENME.docs.txt` | `MONOLITH_EJECT(854t)` | 7 | ~1144t | `001b050f` |
-| `tests/` | `./tests/TOKENME.tests.txt` | `MONOLITH_EJECT(1384t)` | 13 | ~1673t | `4318df93` |
+| `tests/` | `./tests/TOKENME.tests.txt` | `MONOLITH_EJECT(1372t)` | 13 | ~1660t | `1e02a8a6` |
 | `decisions` | `./TOKENME.decisions.txt` | `ADR_COUNT(24>20)` | 24 | ~1907t | `d9ae00af` |
 
 # === [ADRS] ===
@@ -43,4 +42,4 @@ tests/harness.py::TokenmeTestCase -> tokenme_sync.py::main : Drives stdlib CLI v
 | `tokenme-sync.py` `[L1-L36]` | `ORCHESTRATOR` (<=123 B) | `0aebd0bc:c4f2a0` | `defs=main/1:30-32` | PYTHONSAFEPATH-safe shim to tokenme_sync. |
 | `tokenme/__init__.py` `[L1-L7]` | `BARREL_INIT` (<=43 B) | `4d310f40:eaefe1` | `module_script (no top-level class/def)` | Re-exports VERSION, cli_entry, and main. |
 | `tokenme/__main__.py` `[L1-L8]` | `ORCHESTRATOR` (<=123 B) | `02946f0a:eaefe1` | `module_script (no top-level class/def)` | Enables python -m tokenme execution. |
-| `tokenme_sync.py` `[L1-L10958]` | `ORCHESTRATOR` (<=490 B) | `a0bd35f5:c088c6` | `classes=StateTierSpec:379-384, ArchetypeSpec:395-399, ConfigValidationError:415-416, PluginExecutionError:419-420, ShardingConfig:424-437, ControlLoopConfig:441-445, DiscoveryConfig:449-462, ArchetypesConfig:466-470, PluginsConfig:474-477, EffectiveConfig:481-492, SymbolSpan:2270-2277, OpaqueAssetInfo(.is_l4_demoted/0), FileRecord:2303-2326, WhySidecarRow:2330-2342, ParsedWhySidecar:234...` | [SIG_DRIFT: 089889->c088c6] Canonical v3.2.1 zero-dependency epistemic state compiler, scoped Class A/B .tokenme/plugins/ loader and TTY trust verifier, confined *.why.txt Check: & *.skim.txt sidecar engine, re.error-safe ignore matcher, .svg normalizer, config_version 2 validator, --migrate-v3, ADR indexer, --triage, --ack topology preservation, and Merkle/shard-mount verifier. |
+| `tokenme_sync.py` `[L1-L11096]` | `ORCHESTRATOR` (<=490 B) | `e2d4c811:712278` | `classes=StateTierSpec:379-384, ArchetypeSpec:395-399, ConfigValidationError:415-416, PluginExecutionError:419-420, ShardingConfig:424-437, ControlLoopConfig:441-445, DiscoveryConfig:449-462, ArchetypesConfig:466-470, PluginsConfig:474-477, EffectiveConfig:481-492, SymbolSpan:2270-2277, OpaqueAssetInfo(.is_l4_demoted/0), FileRecord:2303-2326, WhySidecarRow:2330-2342, ParsedWhySidecar:234...` | [SIG_DRIFT: c088c6->712278] Canonical v3.2.1 zero-dependency epistemic state compiler, scoped Class A/B .tokenme/plugins/ loader and TTY trust verifier, confined *.why.txt Check: & *.skim.txt sidecar engine, re.error-safe ignore matcher, iterative .svg normalizer & cold_raster_max_mb gate, config_version 2 validator, --migrate-v3, ADR indexer, --triage, --ack topology preservation, and Merkle/shard-mount verifier. |

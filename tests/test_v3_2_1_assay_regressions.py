@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import os
+import re
 import unittest
+from unittest import mock
 
 try:
     from tests.harness import TokenmeTestCase, load_tokenme_sync_module
@@ -356,6 +358,253 @@ class TokenmeSyncV321AssayRegressionsTestSuite(TokenmeTestCase):
 
         rc_chk_ovrd, _, err_chk_ovrd = self._run_cli([str(repo_ovrd), "--check"])
         self.assertEqual(rc_chk_ovrd, 0, msg=err_chk_ovrd)
+
+    def test_05_cand_s03_deep_svg_iterative_traversal_and_geometry_hash_parity(self) -> None:
+        """Verify iterative SVG traversal handles >=1000 nested <g>/<tspan> nodes and preserves geometry hashes."""
+        repo = self.tmp_dir / "cand_s03_deep_repo"
+        repo.mkdir()
+        (repo / "app.py").write_bytes(b"def run() -> int:\n    return 1\n")
+
+        depth = 1500
+        tspan_depth = 1200
+        nested_text = (
+            '<text id="lbl_deep">Start '
+            + "<tspan>" * tspan_depth
+            + "Core"
+            + "</tspan>" * (tspan_depth - 1)
+            + " inner</tspan> end</text>"
+        )
+        open_groups = "".join(f'<g id="layer_{i}">' for i in range(depth))
+        close_groups = "</g>" * depth
+        leaf_path = '<path id="deep_cut" d="M0 0 L10 0 L10 5 Z"/>'
+        base_svg = (
+            '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50">\n'
+            "  <title>Deep Assembly</title>\n"
+            f"  {nested_text}\n"
+            f"  {open_groups}{leaf_path}{close_groups}\n"
+            "</svg>\n"
+        )
+        svg_path = repo / "deep.svg"
+        svg_path.write_bytes(base_svg.encode("utf-8"))
+
+        # Why not deep.svg::#deep_cut in [TOPOLOGY]: RE_TOPOLOGY_EDGE forbids leading '#' in src_sym/dst_sym, so [TOPOLOGY] uses bare id while *.why.txt locks #deep_cut.
+        edge_prefix = "deep.svg::deep_cut -> TOKENME.txt::[FILES] : Locks deep SVG leaf geometry"
+        rc_init, _, err_init = self._run_cli([str(repo), "--init"])
+        self.assertEqual(rc_init, 0, msg=err_init)
+        self._hydrate_all_shards(
+            repo,
+            topology_edge=edge_prefix,
+            role_text="Short module summary.",
+        )
+
+        why_path = repo / "deep.svg.why.txt"
+        why_path.write_bytes(
+            (
+                "# TOKENME WHY SIDECAR | TARGET: deep.svg\n"
+                "| Anchor | Class | Constraint & Causal Rationale | Authority / Clear_Condition |\n"
+                "| :--- | :--- | :--- | :--- |\n"
+                "| `*` | `INVARIANT` | Deep nested SVG envelope locked to fixture. | Mechanical engineering lead |\n"
+                "| `#deep_cut` | `INVARIANT` | Kerf-compensated leaf cut at depth 1500. | Mechanical engineering lead |\n"
+            ).encode("utf-8")
+        )
+
+        rc_sync, _, err_sync = self._run_cli([str(repo), "--sync"])
+        self.assertEqual(rc_sync, 0, msg=err_sync)
+
+        tok_before = (repo / "TOKENME.txt").read_text(encoding="utf-8")
+        svg_row_before = self._find_file_row(tok_before, "deep.svg")
+        self.assertIn("`[INLINE_ASSET]`", svg_row_before)
+        self.assertIn("[+why]", svg_row_before)
+        self.assertIn("Deep Assembly ; Start Core inner end", svg_row_before)
+
+        edge_lines_before = [
+            ln for ln in tok_before.splitlines() if ln.startswith(edge_prefix)
+        ]
+        self.assertEqual(len(edge_lines_before), 1)
+        m_edge_before = ts.RE_SIG_TAG.search(edge_lines_before[0])
+        self.assertIsNotNone(m_edge_before)
+        assert m_edge_before is not None
+        edge_sig_before = m_edge_before.group(1).lower()
+
+        why_before = why_path.read_text(encoding="utf-8")
+        m_star_before = re.search(r"\| `\*` `\[#sig:([0-9a-f]{6})\]` \|", why_before)
+        m_cut_before = re.search(r"\| `#deep_cut` `\[#sig:([0-9a-f]{6})\]` \|", why_before)
+        self.assertIsNotNone(m_star_before)
+        self.assertIsNotNone(m_cut_before)
+        assert m_star_before is not None
+        assert m_cut_before is not None
+        star_sig_before = m_star_before.group(1)
+        cut_sig_before = m_cut_before.group(1)
+
+        rc_tri0, out_tri0, err_tri0 = self._run_cli([str(repo), "--triage"])
+        self.assertEqual(rc_tri0, 0, msg=err_tri0)
+        self.assertIn("STATE: CLEAN", out_tri0)
+        rc_chk0, out_chk0, err_chk0 = self._run_cli([str(repo), "--check"])
+        self.assertEqual(rc_chk0, 0, msg=err_chk0)
+        self.assertIn("CLEAN", out_chk0)
+
+        churned_text = nested_text.replace(
+            '<text id="lbl_deep">', '<text id="lbl_deep" xml:space="preserve">', 1
+        )
+        churned_leaf = leaf_path.replace("/>", ' inkscape:label="leaf_cut"/>')
+        churned_svg = (
+            '<svg xmlns="http://www.w3.org/2000/svg"\n'
+            '     xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"\n'
+            '     xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"\n'
+            '     xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"\n'
+            '     xmlns:dc="http://purl.org/dc/elements/1.1/"\n'
+            '     width="100" height="50"\n'
+            '     inkscape:zoom="2.5"\n'
+            '     sodipodi:docname="deep.svg">\n'
+            "  <!-- Exported from Inkscape 1.3 -->\n"
+            "  <title>Deep Assembly</title>\n"
+            "  <desc>Cosmetic viewport revision</desc>\n"
+            '  <sodipodi:namedview id="base" inkscape:cx="50" inkscape:cy="25"/>\n'
+            "  <metadata><rdf:RDF><dc:title>Deep</dc:title></rdf:RDF></metadata>\n"
+            f"  {churned_text}\n"
+            f"  {open_groups}{churned_leaf}{close_groups}\n"
+            "</svg>\n"
+        )
+        svg_path.write_bytes(churned_svg.encode("utf-8"))
+
+        sigs_churned = ts.compute_svg_geometry_sigs(churned_svg)
+        self.assertEqual(sigs_churned["*"], star_sig_before)
+        self.assertEqual(sigs_churned["#deep_cut"], cut_sig_before)
+        self.assertEqual(sigs_churned["deep_cut"], cut_sig_before)
+
+        rc_tri1, out_tri1, err_tri1 = self._run_cli([str(repo), "--triage"])
+        self.assertEqual(rc_tri1, 0, msg=err_tri1)
+        self.assertIn("STATE: CLEAN", out_tri1)
+        rc_chk1, out_chk1, err_chk1 = self._run_cli([str(repo), "--check"])
+        self.assertEqual(rc_chk1, 0, msg=err_chk1)
+        self.assertIn("CLEAN", out_chk1)
+
+        rc_sync1, _, err_sync1 = self._run_cli([str(repo), "--sync"])
+        self.assertEqual(rc_sync1, 0, msg=err_sync1)
+        self.assertNotIn("[SIG_DRIFT:", (repo / "TOKENME.txt").read_text(encoding="utf-8"))
+        self.assertEqual(self._run_cli([str(repo), "--check"])[0], 0)
+
+        mutated_svg = churned_svg.replace("M0 0 L10 0 L10 5 Z", "M0 0 L14 0 L14 5 Z")
+        svg_path.write_bytes(mutated_svg.encode("utf-8"))
+
+        rc_sync2, _, err_sync2 = self._run_cli([str(repo), "--sync"])
+        self.assertEqual(rc_sync2, 0, msg=err_sync2)
+        tok_drifted = (repo / "TOKENME.txt").read_text(encoding="utf-8")
+        self.assertIn("[SIG_DRIFT:", self._find_file_row(tok_drifted, "deep.svg"))
+        self.assertIn("# [SIG_DRIFT:", tok_drifted)
+
+        rc_tri2, out_tri2, err_tri2 = self._run_cli([str(repo), "--triage"])
+        self.assertEqual(rc_tri2, 0, msg=err_tri2)
+        self.assertIn("WHY_ANCHOR_DRIFT", out_tri2)
+
+        rc_chk2, _, err_chk2 = self._run_cli([str(repo), "--check"])
+        self.assertEqual(rc_chk2, 2)
+        self.assertIn("WHY_ANCHOR_DRIFT", err_chk2)
+
+        rc_ack, _, err_ack = self._run_cli([str(repo), "--ack", "deep.svg"])
+        self.assertEqual(rc_ack, 0, msg=err_ack)
+
+        tok_acked = (repo / "TOKENME.txt").read_text(encoding="utf-8")
+        self.assertNotIn("[SIG_DRIFT:", tok_acked)
+        edge_lines_after = [
+            ln for ln in tok_acked.splitlines() if ln.startswith(edge_prefix)
+        ]
+        self.assertEqual(len(edge_lines_after), 1)
+        m_edge_after = ts.RE_SIG_TAG.search(edge_lines_after[0])
+        self.assertIsNotNone(m_edge_after)
+        assert m_edge_after is not None
+        self.assertNotEqual(m_edge_after.group(1).lower(), edge_sig_before)
+
+        why_acked = why_path.read_text(encoding="utf-8")
+        m_star_after = re.search(r"\| `\*` `\[#sig:([0-9a-f]{6})\]` \|", why_acked)
+        m_cut_after = re.search(r"\| `#deep_cut` `\[#sig:([0-9a-f]{6})\]` \|", why_acked)
+        self.assertIsNotNone(m_star_after)
+        self.assertIsNotNone(m_cut_after)
+        assert m_star_after is not None
+        assert m_cut_after is not None
+        self.assertNotEqual(m_star_after.group(1), star_sig_before)
+        self.assertNotEqual(m_cut_after.group(1), cut_sig_before)
+
+        rc_chk3, out_chk3, err_chk3 = self._run_cli([str(repo), "--check"])
+        self.assertEqual(rc_chk3, 0, msg=err_chk3)
+        self.assertIn("CLEAN", out_chk3)
+
+    def test_06_cand_s03_oversize_svg_cold_payload_demotion_skips_xml_parse(self) -> None:
+        """Verify SVGs exceeding cold_raster_max_mb demote to [COLD_PAYLOAD], skip XML parsing, and bind '*' to source_hash."""
+        repo = self.tmp_dir / "cand_s03_oversize_repo"
+        repo.mkdir()
+        (repo / "app.py").write_bytes(b"def run() -> int:\n    return 1\n")
+        self._write_config(
+            repo,
+            b'{"config_version": 2, "discovery": {"cold_raster_max_mb": 1}}\n',
+        )
+
+        header = '<svg xmlns="http://www.w3.org/2000/svg"><title>Large Fabrication Layout</title>\n'
+        row_chunk = '<g id="cell_0"><path d="M0 0 L100 0 L100 100 L0 100 Z"/></g>\n'
+        repeat_count = (1_048_576 // len(row_chunk)) + 64
+        oversize_svg_bytes = (header + (row_chunk * repeat_count) + "</svg>\n").encode("utf-8")
+        self.assertGreater(len(oversize_svg_bytes), 1_048_576)
+        svg_path = repo / "oversize.svg"
+        svg_path.write_bytes(oversize_svg_bytes)
+
+        cfg = ts.load_repo_config(repo)
+        with mock.patch.object(
+            ts,
+            "_analyze_svg_tree",
+            side_effect=AssertionError("_analyze_svg_tree must not execute on COLD_PAYLOAD SVG"),
+        ):
+            info = ts.inspect_opaque_candidate(svg_path, "oversize.svg", cfg=cfg)
+            self.assertIsNotNone(info)
+            assert info is not None
+            self.assertTrue(info.is_cold_payload)
+            self.assertEqual(info.sidecar_rel_path, "oversize.svg.skim.txt")
+            self.assertEqual(info.pre_scraped_meta, "Large Fabrication Layout")
+            self.assertEqual(info.svg_anchor_sigs, {"*": ts.short_sig_hex(info.source_hash)})
+
+            rc_init, _, err_init = self._run_cli([str(repo), "--init"])
+            self.assertEqual(rc_init, 0, msg=err_init)
+            self._hydrate_all_shards(
+                repo,
+                topology_edge="app.py::run -> TOKENME.txt::[FILES] : Entrypoint",
+                role_text="Short module summary.",
+            )
+            rc_sync, _, err_sync = self._run_cli([str(repo), "--sync"])
+            self.assertEqual(rc_sync, 0, msg=err_sync)
+            rc_tri, out_tri, err_tri = self._run_cli([str(repo), "--triage"])
+            self.assertEqual(rc_tri, 0, msg=err_tri)
+            self.assertIn("STATE: CLEAN", out_tri)
+            rc_chk, out_chk, err_chk = self._run_cli([str(repo), "--check"])
+            self.assertEqual(rc_chk, 0, msg=err_chk)
+            self.assertIn("CLEAN", out_chk)
+
+        tok_txt = (repo / "TOKENME.txt").read_text(encoding="utf-8")
+        self.assertIn("`oversize.svg` `[COLD_PAYLOAD]`", tok_txt)
+
+        direct_svg = (
+            '<svg xmlns="http://www.w3.org/2000/svg"><title>Direct Cap Check</title>'
+            + ("<path d='M0 0 L10 10'/>" * 40)
+            + "</svg>"
+        )
+        self.assertGreater(len(direct_svg.encode("utf-8")), 512)
+        with mock.patch.object(
+            ts.ET,
+            "fromstring",
+            side_effect=AssertionError("ET.fromstring must not run above max_xml_bytes"),
+        ):
+            fb_sigs, fb_meta = ts._analyze_svg_tree(
+                direct_svg, collect_meta=True, max_xml_bytes=512
+            )
+        self.assertEqual(set(fb_sigs.keys()), {"*"})
+        self.assertRegex(fb_sigs["*"], r"^[0-9a-f]{6}$")
+        self.assertEqual(fb_sigs["*"], ts.short_sig_hex(" ".join(direct_svg.split())))
+        self.assertEqual(fb_meta, "Direct Cap Check")
+
+        big_ws_svg = "  <svg>\n\t" + ("<g id='a'>  x\r\n" * 5000) + "</svg>  "
+        self.assertGreater(len(big_ws_svg), ts.STREAM_CHUNK_BYTES)
+        self.assertEqual(
+            ts._svg_whitespace_norm_sig(big_ws_svg),
+            ts.short_sig_hex(" ".join(big_ws_svg.split())),
+        )
 
 
 if __name__ == "__main__":
