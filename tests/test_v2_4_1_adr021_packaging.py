@@ -111,7 +111,7 @@ class TokenmeSyncV241ADR021PackagingTestSuite(TokenmeTestCase):
 
             self.assertEqual(data, tomllib.loads(raw_text))
 
-        self.assertEqual(data["build-system"]["requires"], ["setuptools>=61.0"])
+        self.assertEqual(data["build-system"]["requires"], ["setuptools>=64.0"])
         self.assertEqual(data["build-system"]["build-backend"], "setuptools.build_meta")
 
         proj = data["project"]
@@ -367,8 +367,12 @@ class TokenmeSyncV241ADR021PackagingTestSuite(TokenmeTestCase):
         path-redirect warnings; resolving Path(self.tmp_dir).resolve() first
         canonicalizes the path across Python 3.9--3.14 on Windows CI.
         """
-        if importlib.util.find_spec("setuptools") is None or importlib.util.find_spec("pip") is None:
-            self.skipTest("setuptools and pip are required for offline editable venv smoke test.")
+        if importlib.util.find_spec("setuptools.build_meta") is None or importlib.util.find_spec("pip") is None:
+            self.skipTest("setuptools>=64.0 and pip are required for offline editable venv smoke test.")
+        import setuptools.build_meta as _st_build_meta
+
+        if not hasattr(_st_build_meta, "build_editable"):
+            self.skipTest("PEP 660 setuptools>=64.0 (build_editable) is required for offline editable venv smoke test.")
 
         base_tmp = Path(self.tmp_dir).resolve()
         pkg_src = base_tmp / "pkg_src"

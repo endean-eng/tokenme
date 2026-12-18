@@ -1,5 +1,5 @@
 # TOKENME_VERSION: 3.0
-# STATE_ROOT: dee497c6
+# STATE_ROOT: 7b8b5b3b
 # ADR_COUNT: 24
 
 # === [PURPOSE] ===
@@ -21,7 +21,7 @@ tests/harness.py::TokenmeTestCase -> tokenme_sync.py::main : Drives stdlib CLI v
 | Scope | Shard Mount Path | Trigger Reason | Files | Est. Tokens | Child `STATE_ROOT` |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `docs/` | `./docs/TOKENME.docs.txt` | `MONOLITH_EJECT(854t)` | 7 | ~1144t | `001b050f` |
-| `tests/` | `./tests/TOKENME.tests.txt` | `MONOLITH_EJECT(1259t)` | 12 | ~1548t | `8639167a` |
+| `tests/` | `./tests/TOKENME.tests.txt` | `MONOLITH_EJECT(1269t)` | 12 | ~1606t | `ed4b5682` |
 | `decisions` | `./TOKENME.decisions.txt` | `ADR_COUNT(24>20)` | 24 | ~1907t | `d9ae00af` |
 
 # === [ADRS] ===
@@ -31,14 +31,14 @@ tests/harness.py::TokenmeTestCase -> tokenme_sync.py::main : Drives stdlib CLI v
 | Path & Span | Archetype & Budget | Hash (`content:struct`) | Deterministic AST / Structural Signature | Declarative Role & Invariants |
 | :--- | :--- | :--- | :--- | :--- |
 | `.gitattributes` `[L1-L4]` | `BUILD_CONFIG` (<=53 B) | `80d97453:80d974` | `keys=[text, eol, binary]` | LF text endings and binary asset rules. |
-| `.github/workflows/ci.yml` `[L1-L56]` | `BUILD_CONFIG` (<=53 B) | `6e9e4e42:e8c99a` | `keys=[name, on, permissions, env, jobs]` | Cross-OS CI running tests and --check. |
+| `.github/workflows/ci.yml` `[L1-L56]` | `BUILD_CONFIG` (<=53 B) | `6ae549bc:188cc2` | `keys=[name, on, permissions, env, jobs]` | [SIG_DRIFT: e8c99a->188cc2] Cross-OS CI running tests and --check. |
 | `.github/workflows/notebook-sync.yml` `[L1-L38]` | `BUILD_CONFIG` (<=53 B) | `52b356ad:8d75e3` | `keys=[name, on, permissions, jobs]` | GitHub Actions workflow syncing repository shards to Google Drive and Notebooks. [#ovrd:915043] |
 | `.gitignore` `[L1-L41]` | `GOVERNANCE` (<=78 B) | `0bdaa0ee:d4e943` | `ignore_rules=30` | Git ignore patterns excluding caches, local state, and private *IDR*.md files. |
 | `AGENTS.md` `[L1-L63]` | `GOVERNANCE` (<=78 B) | `4ab75b42:338f9f` | `secs=AGENTS.md — Imperative Gover, 1. Context Triad & Turn-1 Mi, 2. Epistemic State & Declara, 3. Decision Record Taxonomy , 4. Opaque Assets, *.skim.txt` | Imperative rules, [ADRS] routing, *.skim/*.why gates, read-only .tokenme/. |
 | `CITATION.cff` `[L1-L25]` | `BUILD_CONFIG` (<=53 B) | `34fb87a7:f1b2a0` | `keys=[cff-version, title, message, type, authors, doi, identifiers, repository-code, url, license, keywords]` | Academic citation metadata and Zenodo DOI registry. |
 | `LICENSE` `[L1-L28]` | `GOVERNANCE` (<=78 B) | `3b117773:5c658c` | `license=[Copyright (c) 2026 Elijah N. Dean / Dean]` | Dual license: CC-BY 4.0 for specifications and MIT for code/scripts. |
 | `README.md` `[L1-L252]` | `SPEC_DOC` (<=169 B) | `2c8b91de:d7bfe1` | `secs=TOKENME.txt, 1. The Repository Context Tr, 2. What TOKENME.txt Looks Li, 3. 60-Second Quickstart, Step 1: Install tokenme Glob...` | Repository front door, quickstart, v3.2 .tokenme/plugins/ Class A/B & TTY trust docs, *.skim/*.why sidecars, config_version 2, and spec index. |
-| `pyproject.toml` `[L1-L52]` | `BUILD_CONFIG` (<=53 B) | `9635c320:1d69ef` | `keys=[build-system, project, tool]` | Zero-dep PEP 621 manifest and CLI entrypoints. |
+| `pyproject.toml` `[L1-L52]` | `BUILD_CONFIG` (<=53 B) | `f4263f88:4780c8` | `keys=[build-system, project, tool]` | [SIG_DRIFT: 1d69ef->4780c8] Zero-dep PEP 621 manifest and CLI entrypoints. |
 | `tokenme-sync.py` `[L1-L36]` | `ORCHESTRATOR` (<=123 B) | `0aebd0bc:c4f2a0` | `defs=main/1:30-32` | PYTHONSAFEPATH-safe shim to tokenme_sync. |
 | `tokenme/__init__.py` `[L1-L7]` | `BARREL_INIT` (<=43 B) | `4d310f40:eaefe1` | `module_script (no top-level class/def)` | Re-exports VERSION, cli_entry, and main. |
 | `tokenme/__main__.py` `[L1-L8]` | `ORCHESTRATOR` (<=123 B) | `02946f0a:eaefe1` | `module_script (no top-level class/def)` | Enables python -m tokenme execution. |
