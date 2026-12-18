@@ -1,5 +1,5 @@
 # TOKENME_VERSION: 3.0
-# STATE_ROOT: 4e4204f0
+# STATE_ROOT: 3ee8f87e
 # ADR_COUNT: 24
 
 # === [PURPOSE] ===
@@ -21,7 +21,7 @@ tests/harness.py::TokenmeTestCase -> tokenme_sync.py::main : Drives stdlib CLI v
 | Scope | Shard Mount Path | Trigger Reason | Files | Est. Tokens | Child `STATE_ROOT` |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `docs/` | `./docs/TOKENME.docs.txt` | `MONOLITH_EJECT(854t)` | 7 | ~1144t | `001b050f` |
-| `tests/` | `./tests/TOKENME.tests.txt` | `MONOLITH_EJECT(1259t)` | 12 | ~1548t | `0c3b1d62` |
+| `tests/` | `./tests/TOKENME.tests.txt` | `MONOLITH_EJECT(1259t)` | 12 | ~1548t | `3e914ea3` |
 | `decisions` | `./TOKENME.decisions.txt` | `ADR_COUNT(24>20)` | 24 | ~1907t | `d9ae00af` |
 
 # === [ADRS] ===

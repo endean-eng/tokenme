@@ -379,10 +379,7 @@ class TokenmeSyncV241ADR021PackagingTestSuite(TokenmeTestCase):
          self.skipTest(
              f"PEP 660 setuptools>=64.0 is required for offline editable venv smoke test (found {st_version})."
          )
-        st_build_meta = importlib.import_module("setuptools.build_meta")
-        if not hasattr(st_build_meta, "build_editable"):
-            self.skipTest("PEP 660 setuptools>=64.0 (build_editable) is required for offline editable venv smoke test.")
-        
+      
         base_tmp = Path(self.tmp_dir).resolve()
         pkg_src = base_tmp / "pkg_src"
         pkg_src.mkdir()
