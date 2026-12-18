@@ -4,6 +4,9 @@ Out of the box, `tokenme-sync.py` ships with native `ast` symbol extraction for 
 
 Contributors fluent in another language ecosystem (Go, Rust, TypeScript/JavaScript, Google Apps Script, C/C++, Java, C#, PowerShell) can add **automatic symbol discovery, arity counting, `[Lstart-Lend]` spans, and per-symbol `[TOPOLOGY]` drift hashes** without touching the core sync, sharding, triage, or Merkle engine by registering a function in `SYMBOL_EXTRACTORS`.
 
+> [!TIP]
+> **Repository-Local Lexers & Sidecar Hydrators (`.tokenme/plugins/`, `ADR-024`):** For domain-specific formats (CNC G-code, KiCad s-expressions, HDL, or local CAD/PDF `.skim.txt` hydrators) that travel with an individual repository rather than upstream `tokenme_sync.py`, declare plain-stdlib `PLUGIN_API_VERSION = 1` hooks (`extract_symbols(rel_path, text) -> dict` or `hydrate_sidecar(rel_path, asset_path, asset_meta) -> dict`) under `.tokenme/plugins/` in `.tokenme/config.json` (`config_version: 2`) and approve execution locally via `tokenme --trust-plugins` (or `--allow-plugins` in CI).
+
 ---
 
 ## 1. Non-Negotiable Architectural Rules (`ADR-006` & `ADR-018`)

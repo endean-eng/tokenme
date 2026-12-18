@@ -53,7 +53,7 @@ class TokenmeSyncV300ADR022TestSuite(TokenmeTestCase):
             )
 
     def test_01_v3_role_nomenclature_and_config_v2_dump_roundtrip(self) -> None:
-        self.assertEqual(ts.VERSION, "3.1.0")
+        self.assertEqual(ts.VERSION, "3.2.0")
         self.assertEqual(ts.SPEC_VERSION, "3.0")
         self.assertEqual(
             set(ts.STATE_TIERS.keys()),

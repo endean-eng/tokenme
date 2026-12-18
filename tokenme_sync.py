@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-tokenme_sync.py (v3.1.0)
+tokenme_sync.py (v3.2.0)
 Zero-dependency, fail-closed structural reference scaffolder, polymorphic AST/polyglot
 signature locker, hop-distance sharding & hysteresis engine, deterministic agent triage
 dispatcher, and Multi-Tier Merkle state synchronizer for the TOKENME (v3.0) specification.
@@ -20,6 +20,12 @@ Implements & Harmonizes:
   - ADR-021: PEP 621 Global CLI Packaging, Dual-Surface Entrypoints, and Static Artifact Invariance
   - ADR-022: Depth-Agnostic Role Nomenclature, Multi-Stage *.skim.txt Sidecars, and Atomic --migrate-v3
   - ADR-023: Opt-In Causal *.why.txt Write-Gate Sidecars, HUMAN_LOCKED TTY Ack Gates, and Stdlib .svg Geometry Normalization
+  - ADR-024: Scoped .tokenme/plugins/ Hook Architecture, Untrusted-Clone Execution Guards, and Class A/B Check Asymmetry
+
+Changelog (v3.2.0):
+  - Added opt-in .tokenme/plugins/ Class A symbol_extractors (importlib.util with sys.dont_write_bytecode) and subprocess-bounded Class B sidecar_hydrators (PLUGIN_API_VERSION = 1) with custom [COLD_PAYLOAD] routing and UNHYDRATED_STUB timeout fallback.
+  - Added tracked C_plug canonical 64-hex LF SHA-256 coupling into root # STATE_ROOT, batched Git tracking probes, and --check --staged index parity for declared plugins.
+  - Added untracked git config --local interactive TTY CSPRNG execution trust (--trust-plugins, --untrust-plugins), --allow-plugins CI opt-in, and asymmetric Class A vs. Class B --check enforcement.
 
 Changelog (v3.1.0):
   - Added opt-in co-located *.why.txt causal write-gate sidecar parsing, [+why] Column 5 parent badging (insulated from byte budgets and [#ovrd] locks), and conditional shard/root # STATE_ROOT Merkle coupling.
@@ -85,6 +91,7 @@ import csv
 import datetime
 import fnmatch
 import hashlib
+import importlib.util
 import io
 import json
 import math
@@ -101,8 +108,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Dict, FrozenSet, List, Optional, Sequence, Set, Tuple, Union
 
-VERSION = "3.1.0"
+VERSION = "3.2.0"
 SPEC_VERSION = "3.0"
+PLUGIN_API_VERSION = 1
+DEFAULT_PLUGIN_TIMEOUT_SEC = 15
+MIN_PLUGIN_TIMEOUT_SEC = 1
+MAX_PLUGIN_TIMEOUT_SEC = 120
+_RE_HEX6 = re.compile(r"^[0-9a-fA-F]{6}$")
 
 # --- ADR-013 & ADR-016 HC-03 Conservative UTF-8 Byte-to-Token Divisor ---
 BYTES_PER_TOKEN_SAFE = 2.8             # k_safe = 2.8 UTF-8 bytes per token (Zero tiktoken)
@@ -307,7 +319,7 @@ DEFAULT_AGENTS_MD_TEMPLATE = """# AGENTS.md — Agentic Governance & Epistemic R
 - Resolve `[SIG_DRIFT: s0->s1]` in `[FILES]` Column 5 by updating or verifying the declarative summary and deleting the `[SIG_DRIFT: ...]` prefix (or run `python tokenme-sync.py --ack <path>` when shell execution is permitted and the contract is unchanged).
 - For non-Python files referenced by `[TOPOLOGY]` anchors, replace `[AGENT_POPULATE_SYMBOLS]` in `[FILES]` Column 4 with `syms=[fnA, Class.method]` or `keys=[k1, k2]`; unreferenced `[AGENT_POPULATE_SYMBOLS]` stubs are non-blocking advisories.
 - Never write freeform prose in `[PURPOSE]` or `[TOPOLOGY]`; strictly obey the inline `SYSTEM:`/`BOUNDARY:`/`RUNTIME:` and `<File::Anchor> -> <File::Anchor> : <Mechanism>` grammars. Never manually write `[#sig:xxxxxx]` tags; let `python tokenme-sync.py` auto-stamp cryptographic locks.
-- Treat `.tokenme/` (`.tokenme/config.json`) as human-governed and read-only; never create or modify `.tokenme/config.json` to alter byte ceilings, sharding/hysteresis thresholds, or ignore rules to suppress `[WARN: BUDGET_OVERAGE]` or drift diagnostics.
+- Treat `.tokenme/` (`.tokenme/config.json` and `.tokenme/plugins/`) as human-governed and read-only; never create, modify, or run `--trust-plugins` / `--allow-plugins` on `.tokenme/` artifacts to alter thresholds, ignore rules, or plugin hooks.
 - Enforce Comment-First Precedence: keep localized rationale and tombstones in inline comments on hand-maintained source code; reserve opt-in `<filename>.<ext>.why.txt` sidecars for comment-hostile/regenerated artifacts (`.json`, `.csv`, `.svg`, `.step`, binaries) and whole-file invariants. Before mutating, interpolating, or deleting any file badged `[+why]` (or any non-code asset edited directly), check for and read any adjacent `<filename>.<ext>.why.txt` sidecar.
 """
 
@@ -404,6 +416,10 @@ class ConfigValidationError(ValueError):
     pass
 
 
+class PluginExecutionError(RuntimeError):
+    pass
+
+
 @dataclass(frozen=True)
 class ShardingConfig:
     hop0_split_tokens: int = HOP_BASE_TOKENS_S0
@@ -455,6 +471,13 @@ class ArchetypesConfig:
 
 
 @dataclass(frozen=True)
+class PluginsConfig:
+    plugin_timeout_sec: int = DEFAULT_PLUGIN_TIMEOUT_SEC
+    symbol_extractors: Tuple[Tuple[str, str], ...] = ()
+    sidecar_hydrators: Tuple[Tuple[str, str], ...] = ()
+
+
+@dataclass(frozen=True)
 class EffectiveConfig:
     config_present: bool = False
     config_version: int = 2
@@ -462,8 +485,11 @@ class EffectiveConfig:
     control_loop: ControlLoopConfig = field(default_factory=ControlLoopConfig)
     discovery: DiscoveryConfig = field(default_factory=DiscoveryConfig)
     archetypes: ArchetypesConfig = field(default_factory=ArchetypesConfig)
+    plugins: PluginsConfig = field(default_factory=PluginsConfig)
     delta_cfg: Dict[str, object] = field(default_factory=dict)
     config_delta_bytes: Optional[bytes] = None
+    plugin_digests: Tuple[Tuple[str, str], ...] = ()
+    plugin_preimage_bytes: Optional[bytes] = None
 
 
 DEFAULT_EFFECTIVE_CONFIG = EffectiveConfig()
@@ -517,6 +543,13 @@ DUMP_CONFIG_TEMPLATE: str = """{
     "extension_map": {},                   // e.g. {".qmd": "SPEC_DOC", ".schema.json": "DATA_SCHEMA"}
     "budgets": {},                         // optional per-archetype [base_tok, k_factor, max_tok]
     "state_tiers": {}                      // optional partial overrides for MONOLITHIC_MANIFEST, ROOT_ROUTER, DOMAIN_SHARD
+  },
+
+  // Optional Repository-Scoped Plugins (Untrusted by default; see ADR-024)
+  "plugins": {
+    "plugin_timeout_sec": 15,            // valid: 1..120 (wall-clock timeout for Class B hydrators)
+    "symbol_extractors": {},             // Class A: {".gcode": ".tokenme/plugins/gcode_lexer.py"}
+    "sidecar_hydrators": {}              // Class B: {".step": ".tokenme/plugins/step_skim.py"}
   }
 }"""
 
@@ -535,7 +568,10 @@ _BOM_PREFIXES: Tuple[bytes, ...] = (
     b"\xfe\xff",
 )
 _ROOT_CONFIG_KEYS: FrozenSet[str] = frozenset(
-    {"$schema", "config_version", "sharding", "control_loop", "discovery", "archetypes"}
+    {"$schema", "config_version", "sharding", "control_loop", "discovery", "archetypes", "plugins"}
+)
+_PLUGINS_CONFIG_KEYS: FrozenSet[str] = frozenset(
+    {"plugin_timeout_sec", "symbol_extractors", "sidecar_hydrators"}
 )
 _SHARDING_CONFIG_KEYS: FrozenSet[str] = frozenset(
     {
@@ -1047,7 +1083,147 @@ def _validate_archetypes_section(
     return eff, delta
 
 
-def _validate_config_object(raw_cfg: Dict[str, object]) -> EffectiveConfig:
+def _validate_plugins_section(
+    raw_sec: Dict[str, object],
+    root: Optional[Path] = None,
+) -> Tuple[PluginsConfig, Dict[str, object], Tuple[Tuple[str, str], ...]]:
+    _check_cfg_allowlist(raw_sec, _PLUGINS_CONFIG_KEYS, "plugins")
+    timeout_sec = (
+        _require_cfg_int(raw_sec["plugin_timeout_sec"], "plugins.plugin_timeout_sec")
+        if "plugin_timeout_sec" in raw_sec
+        else DEFAULT_PLUGIN_TIMEOUT_SEC
+    )
+    if not (MIN_PLUGIN_TIMEOUT_SEC <= timeout_sec <= MAX_PLUGIN_TIMEOUT_SEC):
+        raise ConfigValidationError(
+            f"plugins.plugin_timeout_sec must be within {MIN_PLUGIN_TIMEOUT_SEC}..{MAX_PLUGIN_TIMEOUT_SEC}."
+        )
+    digest_by_rel: Dict[str, str] = {}
+
+    def _validate_plugin_map(
+        raw_obj: object, map_name: str, forbid_python_ast: bool
+    ) -> Tuple[Tuple[Tuple[str, str], ...], Dict[str, str]]:
+        raw_map = _require_cfg_dict(raw_obj, f"plugins.{map_name}")
+        norm_map: Dict[str, str] = {}
+        for raw_ext, raw_val in raw_map.items():
+            if not isinstance(raw_ext, str) or raw_ext != raw_ext.strip() or not raw_ext:
+                raise ConfigValidationError(
+                    f"plugins.{map_name} extension key must be a trimmed non-empty string."
+                )
+            ext_low = raw_ext.lower()
+            if (
+                not ext_low.startswith(".")
+                or len(ext_low) < 2
+                or ext_low.endswith(".")
+                or "/" in ext_low
+                or "\\" in ext_low
+                or "\x00" in ext_low
+                or any(ch.isspace() for ch in ext_low)
+            ):
+                raise ConfigValidationError(
+                    f"Invalid extension key '{raw_ext}' in plugins.{map_name}."
+                )
+            if ext_low in norm_map:
+                raise ConfigValidationError(
+                    f"Duplicate case-insensitive suffix '{ext_low}' in plugins.{map_name}."
+                )
+            if forbid_python_ast and ext_low in PYTHON_AST_EXTS:
+                raise ConfigValidationError(
+                    "plugins.symbol_extractors cannot override built-in Python AST extensions ('.py', '.pyi')."
+                )
+            if (
+                not isinstance(raw_val, str)
+                or raw_val != raw_val.strip()
+                or not raw_val
+                or "\x00" in raw_val
+            ):
+                raise ConfigValidationError(
+                    f"plugins.{map_name}['{raw_ext}'] must be a trimmed non-empty relative path."
+                )
+            if raw_val.startswith("/") or raw_val.startswith("\\") or _RE_DRIVE_PREFIX.match(raw_val):
+                raise ConfigValidationError(
+                    f"plugins.{map_name}['{raw_ext}'] must be a relative path inside '.tokenme/plugins/'."
+                )
+            rel = raw_val.replace("\\", "/").removeprefix("./")
+            if not rel.startswith(".tokenme/plugins/") or not rel.endswith(".py"):
+                raise ConfigValidationError(
+                    f"Declared plugin '{raw_val}' must reside inside '.tokenme/plugins/' and end with '.py'."
+                )
+            parts = rel.split("/")
+            if len(parts) < 3 or any(seg in ("", ".", "..") for seg in parts) or parts[-1].lower() == "__init__.py":
+                raise ConfigValidationError(
+                    f"Invalid plugin path '{raw_val}' in plugins.{map_name}."
+                )
+            if root is None:
+                raise ConfigValidationError(
+                    f"Repository root is required to validate declared plugin '{rel}'."
+                )
+            if rel not in digest_by_rel:
+                cur = root
+                for seg in parts:
+                    cur = cur / seg
+                    if not os.path.lexists(cur):
+                        raise ConfigValidationError(
+                            f"Declared plugin '{rel}' does not exist on disk."
+                        )
+                    if os.path.islink(cur):
+                        raise ConfigValidationError(
+                            f"Symlinks are prohibited inside '.tokenme/plugins/' ('{rel}')."
+                        )
+                if not cur.is_file():
+                    raise ConfigValidationError(
+                        f"Declared plugin '{rel}' must be a regular file."
+                    )
+                try:
+                    raw_b = cur.read_bytes()
+                except OSError as exc:
+                    raise ConfigValidationError(
+                        f"Failed to read declared plugin '{rel}': {exc}"
+                    ) from exc
+                if raw_b.startswith(_BOM_PREFIXES):
+                    raise ConfigValidationError(
+                        f"Declared plugin '{rel}' must be UTF-8 without BOM."
+                    )
+                try:
+                    raw_b.decode("utf-8", errors="strict")
+                except UnicodeDecodeError as exc:
+                    raise ConfigValidationError(
+                        f"Declared plugin '{rel}' is not valid UTF-8: {exc}"
+                    ) from exc
+                digest_by_rel[rel] = hashlib.sha256(raw_b.replace(b"\r\n", b"\n").strip()).hexdigest()
+            norm_map[ext_low] = rel
+        sorted_rules = tuple(sorted(norm_map.items(), key=lambda kv: (-len(kv[0]), kv[0])))
+        return sorted_rules, norm_map
+
+    sym_rules, sym_map = _validate_plugin_map(
+        raw_sec["symbol_extractors"] if "symbol_extractors" in raw_sec else {},
+        "symbol_extractors",
+        forbid_python_ast=True,
+    )
+    hyd_rules, hyd_map = _validate_plugin_map(
+        raw_sec["sidecar_hydrators"] if "sidecar_hydrators" in raw_sec else {},
+        "sidecar_hydrators",
+        forbid_python_ast=False,
+    )
+    eff = PluginsConfig(
+        plugin_timeout_sec=timeout_sec,
+        symbol_extractors=sym_rules,
+        sidecar_hydrators=hyd_rules,
+    )
+    delta: Dict[str, object] = {}
+    if timeout_sec != DEFAULT_PLUGIN_TIMEOUT_SEC:
+        delta["plugin_timeout_sec"] = timeout_sec
+    if sym_map:
+        delta["symbol_extractors"] = dict(sorted(sym_map.items()))
+    if hyd_map:
+        delta["sidecar_hydrators"] = dict(sorted(hyd_map.items()))
+    plugin_digests = tuple(sorted(digest_by_rel.items()))
+    return eff, delta, plugin_digests
+
+
+def _validate_config_object(
+    raw_cfg: Dict[str, object],
+    root: Optional[Path] = None,
+) -> EffectiveConfig:
     _check_cfg_allowlist(raw_cfg, _ROOT_CONFIG_KEYS, ".tokenme/config.json")
     if "$schema" in raw_cfg and not isinstance(raw_cfg["$schema"], str):
         raise ConfigValidationError("Config key '$schema' must be a string.")
@@ -1076,6 +1252,10 @@ def _validate_config_object(raw_cfg: Dict[str, object]) -> EffectiveConfig:
     archetypes_cfg, archetypes_delta = _validate_archetypes_section(
         _require_cfg_dict(raw_cfg["archetypes"], "archetypes") if "archetypes" in raw_cfg else {}
     )
+    plugins_cfg, plugins_delta, plugin_digests = _validate_plugins_section(
+        _require_cfg_dict(raw_cfg["plugins"], "plugins") if "plugins" in raw_cfg else {},
+        root=root,
+    )
 
     delta_cfg: Dict[str, object] = {}
     if sharding_delta:
@@ -1086,12 +1266,15 @@ def _validate_config_object(raw_cfg: Dict[str, object]) -> EffectiveConfig:
         delta_cfg["discovery"] = discovery_delta
     if archetypes_delta:
         delta_cfg["archetypes"] = archetypes_delta
+    if plugins_delta:
+        delta_cfg["plugins"] = plugins_delta
 
     config_delta_bytes = (
         json.dumps(delta_cfg, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
         if delta_cfg
         else None
     )
+    plugin_preimage_bytes = serialize_plugin_digests_preimage(plugin_digests)
     return EffectiveConfig(
         config_present=True,
         config_version=cfg_ver,
@@ -1099,8 +1282,11 @@ def _validate_config_object(raw_cfg: Dict[str, object]) -> EffectiveConfig:
         control_loop=control_cfg,
         discovery=discovery_cfg,
         archetypes=archetypes_cfg,
+        plugins=plugins_cfg,
         delta_cfg=delta_cfg,
         config_delta_bytes=config_delta_bytes,
+        plugin_digests=plugin_digests,
+        plugin_preimage_bytes=plugin_preimage_bytes,
     )
 
 
@@ -1132,7 +1318,107 @@ def load_repo_config(root: Path) -> EffectiveConfig:
     if raw_text is None:
         return DEFAULT_EFFECTIVE_CONFIG
     parsed = parse_jsonc_config_text(raw_text)
-    return _validate_config_object(parsed)
+    return _validate_config_object(parsed, root=root)
+
+
+def _probe_git_paths_status(
+    root: Path,
+    rel_paths: Sequence[str],
+    preloaded_tracked: Optional[Set[str]] = None,
+) -> Dict[str, str]:
+    """Batch-probe Git tracking and ignore status for repo-relative paths in O(1) subprocesses."""
+    # Why: Passing all paths to single `git ls-files -z` and `git check-ignore -z` calls avoids per-plugin subprocess overhead.
+    unique_paths = list(dict.fromkeys(rel_paths))
+    if not unique_paths or not _has_own_git_marker(root):
+        return {}
+    tracked: Set[str] = set()
+    if preloaded_tracked is not None:
+        tracked = set(preloaded_tracked)
+    else:
+        try:
+            ls_proc = subprocess.run(
+                [_GIT_EXECUTABLE, "-C", str(root), "ls-files", "-z", "--"] + unique_paths,
+                capture_output=True,
+                timeout=5,
+                check=False,
+            )
+        except (OSError, subprocess.SubprocessError):
+            return {rel: "GIT_UNAVAILABLE" for rel in unique_paths}
+        if ls_proc.returncode != 0:
+            return {rel: "GIT_UNAVAILABLE" for rel in unique_paths}
+        if ls_proc.stdout:
+            for tok in ls_proc.stdout.decode("utf-8", errors="replace").split("\0"):
+                norm_tok = tok.replace("\\", "/").lstrip("/")
+                if norm_tok:
+                    tracked.add(norm_tok)
+    statuses: Dict[str, str] = {}
+    untracked: List[str] = []
+    for rel in unique_paths:
+        if rel in tracked:
+            statuses[rel] = "TRACKED"
+        else:
+            untracked.append(rel)
+    if not untracked:
+        return statuses
+    try:
+        ign_proc = subprocess.run(
+            [_GIT_EXECUTABLE, "-C", str(root), "check-ignore", "-z", "--"] + untracked,
+            capture_output=True,
+            timeout=5,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        for rel in untracked:
+            statuses[rel] = "GIT_UNAVAILABLE"
+        return statuses
+    if ign_proc.returncode not in (0, 1):
+        for rel in untracked:
+            statuses[rel] = "GIT_UNAVAILABLE"
+        return statuses
+    ignored: Set[str] = set()
+    if ign_proc.returncode == 0 and ign_proc.stdout:
+        for tok in ign_proc.stdout.decode("utf-8", errors="replace").split("\0"):
+            norm_tok = tok.replace("\\", "/").lstrip("/")
+            if norm_tok:
+                ignored.add(norm_tok)
+    for rel in untracked:
+        statuses[rel] = "GITIGNORED" if rel in ignored else "UNTRACKED"
+    return statuses
+
+
+def _probe_control_plane_git_statuses(
+    root: Path,
+    cfg: EffectiveConfig,
+    preloaded_config_tracked: Optional[bool] = None,
+    preloaded_plugins_tracked: Optional[Set[str]] = None,
+) -> Tuple[str, Dict[str, str]]:
+    """Probe Git tracking status for .tokenme/config.json and declared .tokenme/plugins/*.py in one batch."""
+    declared = [rel for rel, _ in cfg.plugin_digests]
+    if not _has_own_git_marker(root) or (not cfg.config_present and not declared):
+        return "ABSENT", {}
+    if (preloaded_config_tracked is None) == (preloaded_plugins_tracked is None):
+        probe_paths: List[str] = []
+        tracked_set: Optional[Set[str]] = (
+            set(preloaded_plugins_tracked) if preloaded_plugins_tracked is not None else None
+        )
+        if cfg.config_present:
+            probe_paths.append(".tokenme/config.json")
+            if tracked_set is not None and preloaded_config_tracked:
+                tracked_set.add(".tokenme/config.json")
+        probe_paths.extend(declared)
+        statuses = _probe_git_paths_status(root, probe_paths, preloaded_tracked=tracked_set)
+        cfg_status = (
+            statuses.get(".tokenme/config.json", "GIT_UNAVAILABLE")
+            if cfg.config_present
+            else "ABSENT"
+        )
+        plugin_statuses = {rel: statuses.get(rel, "GIT_UNAVAILABLE") for rel in declared}
+        return cfg_status, plugin_statuses
+    cfg_status = probe_config_git_status(root, cfg, preloaded_tracked=preloaded_config_tracked)
+    plugin_statuses = probe_declared_plugins_git_status(
+        root, cfg, preloaded_tracked=preloaded_plugins_tracked
+    )
+    return cfg_status, plugin_statuses
 
 
 def probe_config_git_status(
@@ -1145,38 +1431,26 @@ def probe_config_git_status(
         return "ABSENT"
     if preloaded_tracked is True:
         return "TRACKED"
-    if preloaded_tracked is None:
-        try:
-            ls_proc = subprocess.run(
-                [_GIT_EXECUTABLE, "-C", str(root), "ls-files", "--error-unmatch", "--", ".tokenme/config.json"],
-                capture_output=True,
-                timeout=5,
-                check=False,
-            )
-        except (OSError, subprocess.SubprocessError):
-            return "GIT_UNAVAILABLE"
-        if ls_proc.returncode == 128:
-            return "GIT_UNAVAILABLE"
-        if ls_proc.returncode == 0:
-            return "TRACKED"
-    try:
-        ign_proc = subprocess.run(
-            [_GIT_EXECUTABLE, "-C", str(root), "check-ignore", "-q", "--", ".tokenme/config.json"],
-            capture_output=True,
-            timeout=5,
-            check=False,
-        )
-    except (OSError, subprocess.SubprocessError):
-        return "GIT_UNAVAILABLE"
-    if ign_proc.returncode == 128:
-        return "GIT_UNAVAILABLE"
-    if ign_proc.returncode == 0:
-        return "GITIGNORED"
-    return "UNTRACKED"
+    preloaded_set: Optional[Set[str]] = set() if preloaded_tracked is False else None
+    statuses = _probe_git_paths_status(
+        root, [".tokenme/config.json"], preloaded_tracked=preloaded_set
+    )
+    return statuses.get(".tokenme/config.json", "GIT_UNAVAILABLE")
+
+
+def probe_declared_plugins_git_status(
+    root: Path,
+    cfg: EffectiveConfig,
+    preloaded_tracked: Optional[Set[str]] = None,
+) -> Dict[str, str]:
+    if not cfg.plugin_digests or not _has_own_git_marker(root):
+        return {}
+    declared = [rel for rel, _ in cfg.plugin_digests]
+    return _probe_git_paths_status(root, declared, preloaded_tracked=preloaded_tracked)
 
 
 def _emit_config_git_advisory(root: Path, cfg: EffectiveConfig) -> None:
-    status = probe_config_git_status(root, cfg)
+    status, plugin_statuses = _probe_control_plane_git_statuses(root, cfg)
     if status == "GITIGNORED":
         print(
             "[WARN: CONFIG_GITIGNORED] .tokenme/config.json is ignored by Git; commit it or add '!.tokenme/' to .gitignore to prevent multi-machine shard drift.",
@@ -1187,6 +1461,17 @@ def _emit_config_git_advisory(root: Path, cfg: EffectiveConfig) -> None:
             "[WARN: CONFIG_UNTRACKED] .tokenme/config.json is untracked by Git; stage it via 'git add .tokenme/config.json' so CI evaluates identical shard thresholds.",
             file=sys.stderr,
         )
+    for rel_plug, p_status in sorted(plugin_statuses.items()):
+        if p_status == "GITIGNORED":
+            print(
+                f"[WARN: PLUGIN_GITIGNORED] {rel_plug} is ignored by Git; commit it or add '!.tokenme/' to .gitignore so all machines run identical plugin code.",
+                file=sys.stderr,
+            )
+        elif p_status == "UNTRACKED":
+            print(
+                f"[WARN: PLUGIN_UNTRACKED] {rel_plug} is untracked by Git; stage it via 'git add {rel_plug}' so CI evaluates identical plugin hashes.",
+                file=sys.stderr,
+            )
 
 
 # --- Core Math, Token, Byte & Hash Helpers ---
@@ -1617,6 +1902,7 @@ def _extract_single_file_anchor_sigs(
     cfg: EffectiveConfig,
     harvested_row: Optional[HarvestedRow] = None,
     opaque_hashes_out: Optional[Dict[str, str]] = None,
+    class_a_extractors: Optional[Dict[str, Callable[[str, str], object]]] = None,
 ) -> Optional[Dict[str, str]]:
     """Extract live structural anchor signatures for a single file referenced by *.why.txt."""
     # Why: Targeted per-file extraction avoids full-repo AST walks during --check, preserving < 2.0 ms hot-path latency.
@@ -1639,6 +1925,16 @@ def _extract_single_file_anchor_sigs(
         s_sig = short_sig_hex(
             f"{opaque_info.modality}:{opaque_info.dimensions}:{opaque_info.pre_scraped_meta}"
         )
+        return {"*": s_sig}
+    matched_hyd = _match_plugin_rule(rel_file, cfg.plugins.sidecar_hydrators)
+    if matched_hyd is not None:
+        try:
+            src_hash = stream_sha256_hex(fpath, length=12)
+        except OSError:
+            return None
+        if opaque_hashes_out is not None:
+            opaque_hashes_out[rel_file] = src_hash
+        s_sig = short_sig_hex(f"CUSTOM_PAYLOAD:{st.st_size}B:CUSTOM_PAYLOAD:{matched_hyd[0]}")
         return {"*": s_sig}
     max_size_bytes = cfg.discovery.max_file_size_kb * 1024
     if st.st_size > max_size_bytes * 2:
@@ -1683,6 +1979,16 @@ def _extract_single_file_anchor_sigs(
         except SyntaxError:
             return None
         return dict(res.symbol_sigs)
+    matched_cls_a = _match_plugin_rule(rel_file, cfg.plugins.symbol_extractors)
+    if matched_cls_a is not None and class_a_extractors is not None:
+        plug_fn = class_a_extractors.get(matched_cls_a[1])
+        if plug_fn is not None:
+            res_a, q_reason = _invoke_class_a_extractor(
+                matched_cls_a[1], plug_fn, rel_file, text, lines, cfg
+            )
+            if q_reason is not None or res_a is None:
+                return None
+            return dict(res_a.symbol_sigs)
     arch = classify_archetype(rel_file, is_opaque=False, source_text=text, cfg=cfg)
     sigs, _ = scan_non_python_structural_sigs(
         rel_file,
@@ -2513,6 +2819,380 @@ SYMBOL_EXTRACTORS: Dict[str, NativeExtractorFn] = {
 }
 
 
+def _match_plugin_rule(
+    rel_path: str,
+    rules: Tuple[Tuple[str, str], ...],
+) -> Optional[Tuple[str, str]]:
+    if not rules:
+        return None
+    rel_low = rel_path.replace("\\", "/").lower()
+    for ext, rel_plugin in rules:
+        if rel_low.endswith(ext):
+            return ext, rel_plugin
+    return None
+
+
+def load_trusted_class_a_extractors(
+    root: Path,
+    cfg: EffectiveConfig,
+) -> Dict[str, Callable[[str, str], object]]:
+    if not cfg.plugins.symbol_extractors:
+        return {}
+    loaded: Dict[str, Callable[[str, str], object]] = {}
+    unique_paths = list(dict.fromkeys(rel_plug for _, rel_plug in cfg.plugins.symbol_extractors))
+    for rel_plug in unique_paths:
+        plug_path = root / rel_plug
+        mod_digest = hashlib.sha256(str(plug_path).encode("utf-8")).hexdigest()[:12]
+        mod_name = f"_tokenme_plugin_{mod_digest}"
+        spec = importlib.util.spec_from_file_location(mod_name, str(plug_path))
+        if spec is None or spec.loader is None:
+            raise PluginExecutionError(
+                f"Failed to build import spec for Class A plugin '{rel_plug}'."
+            )
+        mod = importlib.util.module_from_spec(spec)
+        prev_dont_write = sys.dont_write_bytecode
+        sys.dont_write_bytecode = True
+        try:
+            spec.loader.exec_module(mod)
+        except Exception as exc:
+            raise PluginExecutionError(
+                f"Failed to import Class A plugin '{rel_plug}': {exc}"
+            ) from exc
+        finally:
+            sys.dont_write_bytecode = prev_dont_write
+        api_ver = getattr(mod, "PLUGIN_API_VERSION", None)
+        if isinstance(api_ver, bool) or not isinstance(api_ver, int) or api_ver != PLUGIN_API_VERSION:
+            raise PluginExecutionError(
+                f"Class A plugin '{rel_plug}' must define PLUGIN_API_VERSION = {PLUGIN_API_VERSION}."
+            )
+        extract_fn = getattr(mod, "extract_symbols", None)
+        if not callable(extract_fn):
+            raise PluginExecutionError(
+                f"Class A plugin '{rel_plug}' must define callable extract_symbols(rel_path, text)."
+            )
+        loaded[rel_plug] = extract_fn
+    return loaded
+
+
+def _invoke_class_a_extractor(
+    rel_plugin: str,
+    extract_fn: Callable[[str, str], object],
+    rel_file: str,
+    text: str,
+    lines: List[str],
+    cfg: EffectiveConfig,
+) -> Tuple[Optional[NativeExtractionResult], Optional[str]]:
+    try:
+        raw_out = extract_fn(rel_file, text)
+    except Exception as exc:
+        raise PluginExecutionError(
+            f"Class A plugin '{rel_plugin}' failed on '{rel_file}': {exc}"
+        ) from exc
+    if not isinstance(raw_out, dict):
+        raise PluginExecutionError(
+            f"Class A plugin '{rel_plugin}' on '{rel_file}' must return a dict."
+        )
+    if "quarantine_reason" in raw_out and raw_out["quarantine_reason"] is not None:
+        q_raw = raw_out["quarantine_reason"]
+        if not isinstance(q_raw, str) or not q_raw.strip():
+            raise PluginExecutionError(
+                f"Class A plugin '{rel_plugin}' returned invalid quarantine_reason on '{rel_file}'."
+            )
+        q_clean = sanitize_table_code_cell(q_raw)
+        if not q_clean:
+            raise PluginExecutionError(
+                f"Class A plugin '{rel_plugin}' returned empty quarantine_reason on '{rel_file}'."
+            )
+        return None, q_clean
+
+    max_line = max(1, len(lines))
+    raw_syms = raw_out.get("symbols", [])
+    if not isinstance(raw_syms, list):
+        raise PluginExecutionError(
+            f"Class A plugin '{rel_plugin}' 'symbols' must be a list on '{rel_file}'."
+        )
+    spans: List[SymbolSpan] = []
+    for idx, item in enumerate(raw_syms):
+        if not isinstance(item, dict):
+            raise PluginExecutionError(
+                f"Class A plugin '{rel_plugin}' symbols[{idx}] must be a dict on '{rel_file}'."
+            )
+        s_name = item.get("name")
+        if not isinstance(s_name, str) or not s_name.strip():
+            raise PluginExecutionError(
+                f"Class A plugin '{rel_plugin}' symbols[{idx}].name must be a non-empty string on '{rel_file}'."
+            )
+        s_name_clean = s_name.strip()
+        s_kind = item.get("kind", "def")
+        if not isinstance(s_kind, str) or not s_kind.strip():
+            raise PluginExecutionError(
+                f"Class A plugin '{rel_plugin}' symbols[{idx}].kind must be a non-empty string on '{rel_file}'."
+            )
+        s_kind_clean = s_kind.strip()
+        s_start = item.get("start_line")
+        s_end = item.get("end_line")
+        if (
+            isinstance(s_start, bool)
+            or not isinstance(s_start, int)
+            or isinstance(s_end, bool)
+            or not isinstance(s_end, int)
+            or not (1 <= s_start <= s_end <= max_line)
+        ):
+            raise PluginExecutionError(
+                f"Class A plugin '{rel_plugin}' symbols[{idx}] line span ({s_start}..{s_end}) out of range 1..{max_line} on '{rel_file}'."
+            )
+        s_arity = item.get("arity", 0)
+        if isinstance(s_arity, bool) or not isinstance(s_arity, int) or s_arity < 0:
+            raise PluginExecutionError(
+                f"Class A plugin '{rel_plugin}' symbols[{idx}].arity must be a non-negative integer on '{rel_file}'."
+            )
+        raw_sig = item.get("struct_sig")
+        if raw_sig is None:
+            s_sig = short_sig_hex(f"{s_kind_clean}:{s_name_clean}:{s_arity}")
+        elif isinstance(raw_sig, str) and _RE_HEX6.fullmatch(raw_sig.strip()):
+            s_sig = raw_sig.strip().lower()
+        else:
+            raise PluginExecutionError(
+                f"Class A plugin '{rel_plugin}' symbols[{idx}].struct_sig must be a 6-hex string on '{rel_file}'."
+            )
+        raw_adr = item.get("bound_adr")
+        if raw_adr is not None and not isinstance(raw_adr, str):
+            raise PluginExecutionError(
+                f"Class A plugin '{rel_plugin}' symbols[{idx}].bound_adr must be a string or None on '{rel_file}'."
+            )
+        spans.append(
+            SymbolSpan(
+                kind=s_kind_clean,
+                name=s_name_clean,
+                start_line=s_start,
+                end_line=s_end,
+                arity=s_arity,
+                struct_sig=s_sig,
+                bound_adr=raw_adr.strip() if isinstance(raw_adr, str) and raw_adr.strip() else None,
+            )
+        )
+
+    sig_map: Dict[str, str] = {s.name: s.struct_sig for s in spans}
+    raw_sigs = raw_out.get("symbol_sigs")
+    if raw_sigs is not None:
+        if not isinstance(raw_sigs, dict):
+            raise PluginExecutionError(
+                f"Class A plugin '{rel_plugin}' 'symbol_sigs' must be a dict on '{rel_file}'."
+            )
+        for k, v in raw_sigs.items():
+            if not isinstance(k, str) or not k.strip():
+                raise PluginExecutionError(
+                    f"Class A plugin '{rel_plugin}' symbol_sigs key must be a non-empty string on '{rel_file}'."
+                )
+            if not isinstance(v, str) or not _RE_HEX6.fullmatch(v.strip()):
+                raise PluginExecutionError(
+                    f"Class A plugin '{rel_plugin}' symbol_sigs['{k}'] must be a 6-hex string on '{rel_file}'."
+                )
+            sig_map[k.strip()] = v.strip().lower()
+    if "*" not in sig_map:
+        if sig_map:
+            sig_map["*"] = short_sig_hex("|".join(f"{k}:{v}" for k, v in sorted(sig_map.items())))
+        else:
+            sig_map["*"] = short_sig_hex(compute_normalized_code_skeleton(text, rel_file)[0])
+
+    raw_eff_loc = raw_out.get("effective_loc")
+    if raw_eff_loc is None:
+        eff_loc = max(1, sum(1 for ln in lines if ln.strip()))
+    elif not isinstance(raw_eff_loc, bool) and isinstance(raw_eff_loc, int) and raw_eff_loc >= 1:
+        eff_loc = raw_eff_loc
+    else:
+        raise PluginExecutionError(
+            f"Class A plugin '{rel_plugin}' 'effective_loc' must be an integer >= 1 on '{rel_file}'."
+        )
+
+    raw_arch = raw_out.get("archetype")
+    if raw_arch is not None:
+        if not isinstance(raw_arch, str) or raw_arch not in ARCHETYPES:
+            raise PluginExecutionError(
+                f"Class A plugin '{rel_plugin}' returned unknown archetype '{raw_arch}' on '{rel_file}'."
+            )
+    mapped_arch = _match_extension_map_archetype(rel_file, cfg)
+    arch = mapped_arch or raw_arch or classify_archetype(rel_file, is_opaque=False, source_text=text, cfg=cfg)
+    _, b_target, b_hard = compute_file_budget_bytes(arch, eff_loc, cfg=cfg)
+
+    raw_col4 = raw_out.get("column4_signature")
+    if raw_col4 is not None:
+        if not isinstance(raw_col4, str) or not raw_col4.strip():
+            raise PluginExecutionError(
+                f"Class A plugin '{rel_plugin}' 'column4_signature' must be a non-empty string on '{rel_file}'."
+            )
+        col4 = sanitize_table_code_cell(raw_col4)
+    elif spans:
+        col4 = sanitize_table_code_cell(
+            format_pruned_ast_column(spans, b_target=b_target, effective_loc=eff_loc)
+        )
+    else:
+        col4 = "[AGENT_POPULATE_SYMBOLS]"
+
+    return (
+        NativeExtractionResult(
+            symbol_sigs=sig_map,
+            unpruned_symbols=set(sig_map.keys()),
+            column4_signature=col4,
+            effective_loc=eff_loc,
+            symbols=tuple(spans),
+            archetype=arch,
+            b_target=b_target,
+            b_hard=b_hard,
+        ),
+        None,
+    )
+
+
+_CLASS_B_WORKER_SCRIPT = (
+    "import importlib.util, json, sys\n"
+    "req = json.loads(sys.stdin.read())\n"
+    "orig_stdout = sys.stdout\n"
+    "sys.stdout = sys.stderr\n"
+    "try:\n"
+    "    spec = importlib.util.spec_from_file_location('_tokenme_hydrator', req['plugin_path'])\n"
+    "    if spec is None or spec.loader is None:\n"
+    "        raise RuntimeError('Failed to create module spec')\n"
+    "    mod = importlib.util.module_from_spec(spec)\n"
+    "    spec.loader.exec_module(mod)\n"
+    "    api_ver = getattr(mod, 'PLUGIN_API_VERSION', None)\n"
+    "    if isinstance(api_ver, bool) or not isinstance(api_ver, int) or api_ver != 1:\n"
+    "        raise RuntimeError('PLUGIN_API_VERSION must equal 1')\n"
+    "    fn = getattr(mod, 'hydrate_sidecar', None)\n"
+    "    if not callable(fn):\n"
+    "        raise RuntimeError('hydrate_sidecar callable not found')\n"
+    "    out = fn(req['rel_path'], req['asset_path'], req['asset_meta'])\n"
+    "    if not isinstance(out, dict):\n"
+    "        raise RuntimeError('hydrate_sidecar must return a dict')\n"
+    "    payload = json.dumps(out, ensure_ascii=True)\n"
+    "finally:\n"
+    "    sys.stdout = orig_stdout\n"
+    "orig_stdout.write(payload)\n"
+    "orig_stdout.flush()\n"
+)
+
+
+def _format_hydrator_bullets(val: object, field_name: str) -> Tuple[Optional[List[str]], Optional[str]]:
+    if isinstance(val, str):
+        items = [ln.strip() for ln in val.splitlines() if ln.strip()]
+        if not items:
+            return None, f"'{field_name}' cannot be empty"
+        return [f"  - {it}" for it in items], None
+    if isinstance(val, list):
+        if not val:
+            return None, f"'{field_name}' list cannot be empty"
+        out: List[str] = []
+        for el in val:
+            if not isinstance(el, str) or not el.strip():
+                return None, f"'{field_name}' elements must be non-empty strings"
+            out.append(f"  - {el.strip()}")
+        return out, None
+    return None, f"'{field_name}' must be a string or list of strings"
+
+
+def invoke_class_b_sidecar_hydrator(
+    root: Path,
+    rel_plugin: str,
+    rec: FileRecord,
+    info: OpaqueAssetInfo,
+    header_lines: Sequence[str],
+    cfg: EffectiveConfig,
+) -> Tuple[Optional[bytes], Optional[str]]:
+    """Run a trusted Class B sidecar_hydrators plugin in an isolated, timeout-bounded child Python subprocess."""
+    req_obj = {
+        "plugin_path": str(root / rel_plugin),
+        "rel_path": rec.rel_path,
+        "asset_path": str(root / rec.rel_path),
+        "asset_meta": {
+            "modality": info.modality,
+            "source_hash": info.source_hash,
+            "byte_size": rec.byte_size,
+            "est_pages": info.est_pages,
+            "dimensions": info.dimensions,
+            "pre_scraped_meta": info.pre_scraped_meta,
+        },
+    }
+    req_json = json.dumps(req_obj, ensure_ascii=True)
+    child_env = dict(os.environ)
+    # Why: Python 3.9/3.10 reject `-P` on the CLI, so enforce safe-path isolation via PYTHONSAFEPATH=1 in env.
+    child_env["PYTHONDONTWRITEBYTECODE"] = "1"
+    child_env["PYTHONSAFEPATH"] = "1"
+    try:
+        proc = subprocess.run(
+            [sys.executable, "-B", "-c", _CLASS_B_WORKER_SCRIPT],
+            input=req_json,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            env=child_env,
+            timeout=cfg.plugins.plugin_timeout_sec,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        return None, f"timeout after {cfg.plugins.plugin_timeout_sec}s"
+    except (OSError, subprocess.SubprocessError) as exc:
+        return None, str(exc)
+
+    if proc.returncode != 0:
+        err_lines = [ln.strip() for ln in (proc.stderr or "").splitlines() if ln.strip()]
+        detail = err_lines[-1] if err_lines else f"exit code {proc.returncode}"
+        return None, detail
+
+    try:
+        res_obj = json.loads(proc.stdout)
+    except json.JSONDecodeError as exc:
+        return None, f"invalid JSON output: {exc}"
+    if not isinstance(res_obj, dict):
+        return None, "plugin output must be a JSON object"
+
+    if "body_text" in res_obj and res_obj["body_text"] is not None:
+        raw_body = res_obj["body_text"]
+        if not isinstance(raw_body, str) or not raw_body.strip():
+            return None, "'body_text' must be a non-empty string"
+        body_norm = raw_body.replace("\r\n", "\n").strip()
+        full_text = "\n".join(list(header_lines) + ["# STATUS: HYDRATED", "", body_norm]) + "\n"
+    else:
+        ext_meta = res_obj.get("extracted_metadata", info.pre_scraped_meta)
+        if not isinstance(ext_meta, str) or not ext_meta.strip():
+            return None, "'extracted_metadata' must be a non-empty string"
+        asset_cls = res_obj.get("asset_class")
+        if not isinstance(asset_cls, str) or not asset_cls.strip():
+            return None, "'asset_class' must be a non-empty string"
+        vis_sum = res_obj.get("visual_summary")
+        if not isinstance(vis_sum, str) or not vis_sum.strip():
+            return None, "'visual_summary' must be a non-empty string"
+        page_map_lines, pm_err = _format_hydrator_bullets(
+            res_obj.get("page_map", ["Page 1: Full asset"]), "page_map"
+        )
+        if pm_err is not None or page_map_lines is None:
+            return None, pm_err
+        key_specs_lines, ks_err = _format_hydrator_bullets(
+            res_obj.get("key_specs", ["NONE"]), "key_specs"
+        )
+        if ks_err is not None or key_specs_lines is None:
+            return None, ks_err
+        body_lines = list(header_lines) + [
+            "# STATUS: HYDRATED",
+            "",
+            "[DETERMINISTIC_PRE_SCRAPE]",
+            f"Extracted_Metadata: {ext_meta.strip()}",
+            "",
+            "[PLUGIN_HYDRATED_SUMMARY]",
+            f"Asset_Class: {asset_cls.strip()}",
+            f"Visual_Or_Content_Summary: {vis_sum.strip()}",
+            "Page_Map_And_TOC:",
+            *page_map_lines,
+            "Key_Specs_And_OCR:",
+            *key_specs_lines,
+        ]
+        full_text = "\n".join(body_lines) + "\n"
+
+    if "<PENDING:" in full_text or "UNHYDRATED_STUB" in full_text:
+        return None, "hydrated output contains '<PENDING:' or 'UNHYDRATED_STUB' placeholder"
+    return full_text.encode("utf-8"), None
+
+
 def scan_non_python_structural_sigs(
     rel_path: str,
     text: str,
@@ -2932,11 +3612,20 @@ def sync_skim_sidecar_file(
     leaf_len: int,
     dry_run: bool,
     child_skim_paths: Sequence[Path] = (),
+    cfg: Optional[EffectiveConfig] = None,
+    allow_class_b_hydration: bool = False,
+    advisories: Optional[List[str]] = None,
 ) -> None:
     """Scaffold or preserve primary *.skim.txt sidecar and bind coupled multi-stage digest onto FileRecord."""
     info = rec.opaque_info
     if not info or not info.sidecar_rel_path:
         return
+    active_cfg = cfg if cfg is not None else DEFAULT_EFFECTIVE_CONFIG
+    matched_hyd = (
+        _match_plugin_rule(rec.rel_path, active_cfg.plugins.sidecar_hydrators)
+        if (allow_class_b_hydration and info.is_cold_payload)
+        else None
+    )
     sidecar_path = root / info.sidecar_rel_path
     sorted_children = tuple(
         sorted(
@@ -2961,7 +3650,11 @@ def sync_skim_sidecar_file(
             old_hash_m = _RE_PAYLOAD_HASH.search(existing_text)
             old_hash = old_hash_m.group(1).strip().lower() if old_hash_m else ""
             if old_hash == info.source_hash.lower() or not info.is_cold_payload:
-                primary_skim_source = norm_bytes
+                m_st = _RE_SIDECAR_STATUS.search(existing_text)
+                st_val = m_st.group(1).strip().upper() if m_st else ""
+                is_still_unhydrated = (st_val == "UNHYDRATED_STUB") or ("<PENDING:" in existing_text)
+                if not (is_still_unhydrated and matched_hyd is not None):
+                    primary_skim_source = norm_bytes
         except OSError:
             pass
 
@@ -2980,16 +3673,26 @@ def sync_skim_sidecar_file(
             "Key_Specs_And_OCR:",
             "  - <PENDING: Critical extracted tables, pinouts, part numbers, or torque specs (`NONE` if non-text photo)>",
         ]
-        stub_text = "\n".join(stub_lines) + "\n"
-        stub_bytes = stub_text.encode("utf-8")
+        stub_bytes = ("\n".join(stub_lines) + "\n").encode("utf-8")
+        out_bytes = stub_bytes
+        if matched_hyd is not None:
+            hydrated_bytes, fallback_err = invoke_class_b_sidecar_hydrator(
+                root, matched_hyd[1], rec, info, header_lines, active_cfg
+            )
+            if hydrated_bytes is not None:
+                out_bytes = hydrated_bytes
+            elif advisories is not None:
+                advisories.append(
+                    f"[WARN: PLUGIN_HYDRATOR_FALLBACK] Class B hydrator '{matched_hyd[1]}' failed on '{rec.rel_path}' ({fallback_err}); falling back to UNHYDRATED_STUB."
+                )
         if not dry_run:
             try:
-                sidecar_path.write_bytes(stub_bytes)
+                sidecar_path.write_bytes(out_bytes)
             except OSError:
                 pass
         else:
-            info.pending_stub_bytes = stub_bytes
-        primary_skim_source = stub_bytes
+            info.pending_stub_bytes = out_bytes
+        primary_skim_source = out_bytes
 
     coupled_digest = compute_coupled_skim_hash(
         info.source_hash,
@@ -3502,6 +4205,14 @@ def discover_adr_records(
     return records
 
 
+def serialize_plugin_digests_preimage(
+    plugin_digests: Sequence[Tuple[str, str]],
+) -> Optional[bytes]:
+    if not plugin_digests:
+        return None
+    return "\n".join(f"{rel}:{sha64}" for rel, sha64 in sorted(plugin_digests)).encode("utf-8")
+
+
 def serialize_why_sidecars_preimage(
     entries: Sequence[Tuple[str, bytes]],
 ) -> Optional[bytes]:
@@ -3524,6 +4235,7 @@ def compute_merkle_state_root_from_text(
     agents_bytes: Optional[bytes] = None,
     config_delta_bytes: Optional[bytes] = None,
     why_sidecars_bytes: Optional[bytes] = None,
+    plugin_preimage_bytes: Optional[bytes] = None,
 ) -> str:
     """Compute coupled Merkle STATE_ROOT over AGENTS.md (or pre-read agents_bytes) and masked TOKENME text."""
     if not (8 <= root_len <= 64):
@@ -3537,6 +4249,8 @@ def compute_merkle_state_root_from_text(
     parts: List[bytes] = [agents_payload]
     if config_delta_bytes:
         parts.append(config_delta_bytes)
+    if plugin_preimage_bytes:
+        parts.append(plugin_preimage_bytes)
     if why_sidecars_bytes is not None:
         parts.append(why_sidecars_bytes)
     parts.append(masked_tokenme)
@@ -3550,6 +4264,7 @@ def stamp_state_root_in_text(
     root_len: int = DEFAULT_ROOT_HASH_LEN,
     config_delta_bytes: Optional[bytes] = None,
     why_sidecars_bytes: Optional[bytes] = None,
+    plugin_preimage_bytes: Optional[bytes] = None,
 ) -> Tuple[str, str]:
     digest = compute_merkle_state_root_from_text(
         tokenme_text,
@@ -3557,6 +4272,7 @@ def stamp_state_root_in_text(
         root_len=root_len,
         config_delta_bytes=config_delta_bytes,
         why_sidecars_bytes=why_sidecars_bytes,
+        plugin_preimage_bytes=plugin_preimage_bytes,
     )
     stamped = STATE_ROOT_PATTERN.sub(rf"\g<1>{digest}\g<3>", tokenme_text)
     return stamped, digest
@@ -4159,6 +4875,9 @@ def scan_repository(
     discovered_skim_sidecars: Optional[List[Path]] = None,
     discovered_legacy_l3: Optional[List[Path]] = None,
     discovered_why_sidecars: Optional[List[Path]] = None,
+    allow_class_b_hydration: bool = False,
+    advisories: Optional[List[str]] = None,
+    class_a_extractors: Optional[Dict[str, Callable[[str, str], object]]] = None,
 ) -> Tuple[List[FileRecord], List[QuarantineEntry], List[str], Dict[str, Dict[str, str]]]:
     """
     Scans the repository, building FileRecords and the global workspace_sig_map[rel_path][anchor] = 6-hex.
@@ -4275,8 +4994,35 @@ def scan_repository(
             ext = fpath.suffix.lower()
 
             # Branch 1: Opaque / Vector / PDF Pipeline
-            if ext in OPAQUE_EXTENSIONS:
-                opaque_info = inspect_opaque_candidate(fpath, rel_file, cfg=active_cfg)
+            matched_hyd = (
+                _match_plugin_rule(rel_file, active_cfg.plugins.sidecar_hydrators)
+                if (ext not in OPAQUE_EXTENSIONS and rel_file not in governed_set)
+                else None
+            )
+            if ext in OPAQUE_EXTENSIONS or matched_hyd is not None:
+                if ext in OPAQUE_EXTENSIONS:
+                    opaque_info = inspect_opaque_candidate(fpath, rel_file, cfg=active_cfg)
+                else:
+                    assert matched_hyd is not None
+                    try:
+                        src_hash = stream_sha256_hex(fpath, length=12)
+                    except OSError as exc:
+                        quarantine_log.append(
+                            QuarantineEntry(
+                                rel_path=rel_file,
+                                reason=f"[UNPARSEABLE: ReadError ({exc.__class__.__name__})]",
+                            )
+                        )
+                        continue
+                    opaque_info = OpaqueAssetInfo(
+                        modality="CUSTOM_PAYLOAD",
+                        source_hash=src_hash,
+                        est_pages=1,
+                        dimensions=f"{byte_size}B",
+                        pre_scraped_meta=f"CUSTOM_PAYLOAD:{matched_hyd[0]}",
+                        is_cold_payload=True,
+                        sidecar_rel_path=f"{rel_file}{SKIM_SIDECAR_SUFFIX}",
+                    )
                 if opaque_info is None:
                     continue
                 arch = "OPAQUE_ASSET"
@@ -4315,12 +5061,26 @@ def scan_repository(
                 child_paths = [Path(dirpath) / cn for cn in child_names]
                 if opaque_info.is_cold_payload:
                     sync_skim_sidecar_file(
-                        root, rec, leaf_len=leaf_len, dry_run=dry_run, child_skim_paths=child_paths
+                        root,
+                        rec,
+                        leaf_len=leaf_len,
+                        dry_run=dry_run,
+                        child_skim_paths=child_paths,
+                        cfg=active_cfg,
+                        allow_class_b_hydration=allow_class_b_hydration,
+                        advisories=advisories,
                     )
                 elif opt_in_primary is not None:
                     opaque_info.sidecar_rel_path = f"{rel_dir}/{opt_in_primary}".lstrip("/")
                     sync_skim_sidecar_file(
-                        root, rec, leaf_len=leaf_len, dry_run=dry_run, child_skim_paths=child_paths
+                        root,
+                        rec,
+                        leaf_len=leaf_len,
+                        dry_run=dry_run,
+                        child_skim_paths=child_paths,
+                        cfg=active_cfg,
+                        allow_class_b_hydration=False,
+                        advisories=advisories,
                     )
                 workspace_sig_map[rel_file] = anchor_sigs_map
                 records.append(rec)
@@ -4422,6 +5182,34 @@ def scan_repository(
                 ast_col = res.column4_signature
                 is_python = ext in PYTHON_AST_EXTS
                 symbols = list(res.symbols)
+            elif (
+                class_a_extractors is not None
+                and (matched_cls_a := _match_plugin_rule(rel_file, active_cfg.plugins.symbol_extractors)) is not None
+                and (plug_fn := class_a_extractors.get(matched_cls_a[1])) is not None
+            ):
+                res_a, q_reason = _invoke_class_a_extractor(
+                    matched_cls_a[1], plug_fn, rel_file, text, lines, active_cfg
+                )
+                if q_reason is not None or res_a is None:
+                    quarantine_log.append(
+                        QuarantineEntry(
+                            rel_path=rel_file,
+                            reason=f"[UNPARSEABLE: PluginQuarantine ({q_reason})]",
+                        )
+                    )
+                    continue
+                eff_loc = max(1, res_a.effective_loc)
+                arch = res_a.archetype or classify_archetype(
+                    rel_file, is_opaque=False, source_text=text, cfg=active_cfg
+                )
+                if res_a.b_target is not None and res_a.b_hard is not None:
+                    b_target, b_hard = res_a.b_target, res_a.b_hard
+                else:
+                    _, b_target, b_hard = compute_file_budget_bytes(arch, eff_loc, cfg=active_cfg)
+                anchor_sigs = res_a.symbol_sigs
+                ast_col = res_a.column4_signature
+                is_python = False
+                symbols = list(res_a.symbols)
             else:
                 arch = classify_archetype(rel_file, is_opaque=False, source_text=text, cfg=active_cfg)
                 lower_fname = fname.lower()
@@ -6099,6 +6887,7 @@ def build_documents(
         root_len=root_len,
         config_delta_bytes=active_cfg.config_delta_bytes,
         why_sidecars_bytes=root_why_bytes,
+        plugin_preimage_bytes=active_cfg.plugin_preimage_bytes,
     )
     outputs[root / "TOKENME.txt"] = stamped_root_text
     return outputs
@@ -6794,6 +7583,7 @@ def run_triage_dispatcher(
     custom_adr_dir: Optional[str] = None,
     cfg: Optional[EffectiveConfig] = None,
     adr_hash_len: Optional[int] = None,
+    allow_plugins: bool = False,
 ) -> Tuple[List[TriageItem], int]:
     """
     ADR-015 & ADR-016: Scans all shards and disk files in memory, emitting the deterministic
@@ -6801,6 +7591,17 @@ def run_triage_dispatcher(
     """
     cli_cmd = _cli_cmd_hint()
     active_cfg = cfg if cfg is not None else DEFAULT_EFFECTIVE_CONFIG
+    trust_err = verify_required_plugin_trust(
+        root, active_cfg, allow_plugins=allow_plugins, mode_label="--triage", require_class_b=False
+    )
+    if trust_err is not None:
+        print(trust_err, file=sys.stderr)
+        return [], 2
+    try:
+        class_a_extractors = load_trusted_class_a_extractors(root, active_cfg)
+    except PluginExecutionError as exc:
+        print(f"[PLUGIN ERROR] Exit 2: {exc}", file=sys.stderr)
+        return [], 2
     eff_adr_len = _resolve_adr_hash_len(leaf_len, adr_hash_len)
     ignore_ctx = _build_workspace_ignore_context(root, cfg=active_cfg)
     adr_records = discover_adr_records(
@@ -6815,19 +7616,24 @@ def run_triage_dispatcher(
     discovered_skim_sidecars: List[Path] = []
     discovered_legacy_l3: List[Path] = []
     discovered_why_sidecars: List[Path] = []
-    records, _, _, workspace_sig_map = scan_repository(
-        root,
-        max_size_bytes=max_size_bytes,
-        leaf_len=leaf_len,
-        dry_run=True,
-        adr_records=adr_records,
-        discovered_shards=discovered_shards,
-        ignore_ctx=ignore_ctx,
-        cfg=active_cfg,
-        discovered_skim_sidecars=discovered_skim_sidecars,
-        discovered_legacy_l3=discovered_legacy_l3,
-        discovered_why_sidecars=discovered_why_sidecars,
-    )
+    try:
+        records, _, _, workspace_sig_map = scan_repository(
+            root,
+            max_size_bytes=max_size_bytes,
+            leaf_len=leaf_len,
+            dry_run=True,
+            adr_records=adr_records,
+            discovered_shards=discovered_shards,
+            ignore_ctx=ignore_ctx,
+            cfg=active_cfg,
+            discovered_skim_sidecars=discovered_skim_sidecars,
+            discovered_legacy_l3=discovered_legacy_l3,
+            discovered_why_sidecars=discovered_why_sidecars,
+            class_a_extractors=class_a_extractors,
+        )
+    except PluginExecutionError as exc:
+        print(f"[PLUGIN ERROR] Exit 2: {exc}", file=sys.stderr)
+        return [], 2
     preloaded_shard_texts: Dict[str, str] = {}
     legacy_reason = _detect_legacy_v2_artifacts(
         root, discovered_shards, discovered_legacy_l3, preloaded_texts=preloaded_shard_texts
@@ -7334,6 +8140,19 @@ def run_triage_dispatcher(
                         recommended_action="Inspect `git diff HEAD -- .tokenme/config.json` (human-governed read-only control plane for agents) and stage or revert before release.",
                     )
                 )
+        for rel_plug, _ in active_cfg.plugin_digests:
+            plug_xy = porcelain_state[0].get(rel_plug, "")
+            if plug_xy.strip():
+                advisory_items.append(
+                    TriageItem(
+                        item_type="PLUGIN_MODIFIED (ADVISORY)",
+                        target_shard="TOKENME.txt",
+                        line_anchor=rel_plug,
+                        tracked_file=rel_plug,
+                        current_text=f"{rel_plug} has uncommitted changes ({plug_xy.strip()}). Verify human authorization and re-trust if approved.",
+                        recommended_action=f"Inspect `git diff HEAD -- {rel_plug}` and run `{cli_cmd} --trust-plugins` if approved.",
+                    )
+                )
 
     all_items = blocking_items + advisory_items
     if not blocking_items and not advisory_items:
@@ -7381,6 +8200,7 @@ def run_atomic_ack(
     custom_adr_dir: Optional[str] = None,
     cfg: Optional[EffectiveConfig] = None,
     adr_hash_len: Optional[int] = None,
+    allow_plugins: bool = False,
 ) -> int:
     """
     ADR-015 Sec 2.4 & ADR-016 HC-02:
@@ -7389,6 +8209,17 @@ def run_atomic_ack(
     """
     cli_cmd = _cli_cmd_hint()
     active_cfg = cfg if cfg is not None else DEFAULT_EFFECTIVE_CONFIG
+    trust_err = verify_required_plugin_trust(
+        root, active_cfg, allow_plugins=allow_plugins, mode_label="--ack", require_class_b=False
+    )
+    if trust_err is not None:
+        print(trust_err, file=sys.stderr)
+        return 2
+    try:
+        class_a_extractors = load_trusted_class_a_extractors(root, active_cfg)
+    except PluginExecutionError as exc:
+        print(f"[PLUGIN ERROR] Exit 2: {exc}", file=sys.stderr)
+        return 2
     eff_adr_len = _resolve_adr_hash_len(leaf_len, adr_hash_len)
     normalized_targets: List[str] = []
     seen_targets: Set[str] = set()
@@ -7430,18 +8261,23 @@ def run_atomic_ack(
     discovered_shards: List[Path] = []
     discovered_legacy_l3: List[Path] = []
     discovered_why_sidecars: List[Path] = []
-    records, quarantine_log, runtimes, workspace_sig_map = scan_repository(
-        root,
-        max_size_bytes=max_size_bytes,
-        leaf_len=leaf_len,
-        dry_run=True,
-        adr_records=adr_records,
-        discovered_shards=discovered_shards,
-        ignore_ctx=ignore_ctx,
-        cfg=active_cfg,
-        discovered_legacy_l3=discovered_legacy_l3,
-        discovered_why_sidecars=discovered_why_sidecars,
-    )
+    try:
+        records, quarantine_log, runtimes, workspace_sig_map = scan_repository(
+            root,
+            max_size_bytes=max_size_bytes,
+            leaf_len=leaf_len,
+            dry_run=True,
+            adr_records=adr_records,
+            discovered_shards=discovered_shards,
+            ignore_ctx=ignore_ctx,
+            cfg=active_cfg,
+            discovered_legacy_l3=discovered_legacy_l3,
+            discovered_why_sidecars=discovered_why_sidecars,
+            class_a_extractors=class_a_extractors,
+        )
+    except PluginExecutionError as exc:
+        print(f"[PLUGIN ERROR] Exit 2: {exc}", file=sys.stderr)
+        return 2
     preloaded_shard_texts: Dict[str, str] = {}
     legacy_reason = _detect_legacy_v2_artifacts(
         root, discovered_shards, discovered_legacy_l3, preloaded_texts=preloaded_shard_texts
@@ -7719,6 +8555,186 @@ def _confirm_interactive_tty_why_ack(
 _DEFAULT_CONFIRM_INTERACTIVE_TTY_WHY_ACK = _confirm_interactive_tty_why_ack
 
 
+def _plugin_git_config_key(rel_plugin_posix: str) -> str:
+    """Derive a collision-free, Git-grammar-safe local config key for a declared plugin path."""
+    # Why: Git <varname> forbids underscores, slashes, dots, and leading digits (^[A-Za-z][A-Za-z0-9-]*$), so prefix with `p-` and append a 12-hex path hash.
+    stem = rel_plugin_posix.lower().removeprefix(".tokenme/plugins/").removesuffix(".py")
+    stem_slug = re.sub(r"[^a-z0-9]+", "-", stem).strip("-") or "plugin"
+    path_h12 = hashlib.sha256(rel_plugin_posix.encode("utf-8")).hexdigest()[:12]
+    slug_part = stem_slug[:32].strip("-") or "plugin"
+    return f"tokenme.trustedPlugin.p-{slug_part}-{path_h12}"
+
+
+def _query_local_trusted_plugin_entries(root: Path) -> List[Tuple[str, str]]:
+    """Query all locally trusted plugin config key/digest pairs from `git config --local`."""
+    if not _has_own_git_marker(root):
+        return []
+    try:
+        # Why: Git preserves subsection case (`trustedPlugin`) and `--get-regexp` uses POSIX REG_EXTENDED without REG_ICASE.
+        proc = subprocess.run(
+            [
+                _GIT_EXECUTABLE,
+                "-C",
+                str(root),
+                "config",
+                "--local",
+                "--get-regexp",
+                r"^tokenme\.trusted[Pp]lugin\.",
+            ],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=5,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return []
+    if proc.returncode != 0 or not proc.stdout:
+        return []
+    entries: List[Tuple[str, str]] = []
+    for raw_line in proc.stdout.splitlines():
+        stripped = raw_line.strip()
+        if not stripped:
+            continue
+        parts = stripped.split(None, 1)
+        if len(parts) == 2:
+            entries.append((parts[0], parts[1].strip().lower()))
+    return entries
+
+
+def _query_local_trusted_plugins(root: Path) -> Dict[str, str]:
+    return {k.lower(): v for k, v in _query_local_trusted_plugin_entries(root)}
+
+
+def _confirm_interactive_tty_plugin_trust(
+    plugin_digests: Sequence[Tuple[str, str]],
+) -> bool:
+    lines = ["[PLUGIN TRUST APPROVAL] Declared .tokenme/plugins/ scripts to trust locally:"]
+    for rel, sha64 in plugin_digests:
+        lines.append(f"  - {rel}  sha256:{sha64}")
+    return _prompt_tty_csprng_challenge(
+        banner_text="\n".join(lines),
+        action_desc=f"trust {len(plugin_digests)} plugin(s) in local Git config",
+        reject_prefix="[PLUGIN TRUST REJECTED]",
+        abort_prefix="[PLUGIN TRUST ABORTED]",
+        require_tty_msg="`--trust-plugins` requires an interactive human TTY session; use `--allow-plugins` in CI.",
+    )
+
+
+_DEFAULT_CONFIRM_INTERACTIVE_TTY_PLUGIN_TRUST = _confirm_interactive_tty_plugin_trust
+
+
+def run_trust_plugins(root: Path, cfg: EffectiveConfig) -> int:
+    if not _has_own_git_marker(root):
+        print(
+            "[PLUGIN TRUST REJECTED] Exit 2: '--trust-plugins' requires a Git repository (<root>/.git); use '--allow-plugins' for non-Git directories.",
+            file=sys.stderr,
+        )
+        return 2
+    if not cfg.plugin_digests:
+        print("[NOTICE] No plugins declared in '.tokenme/config.json'.", file=sys.stderr)
+        return 1
+    if not _confirm_interactive_tty_plugin_trust(cfg.plugin_digests):
+        return 2
+    for rel, sha64 in cfg.plugin_digests:
+        key = _plugin_git_config_key(rel)
+        try:
+            proc = subprocess.run(
+                [_GIT_EXECUTABLE, "-C", str(root), "config", "--local", key, sha64],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=5,
+                check=False,
+            )
+        except (OSError, subprocess.SubprocessError) as exc:
+            print(
+                f"[PLUGIN TRUST REJECTED] Exit 2: Failed to write local Git config for '{rel}': {exc}",
+                file=sys.stderr,
+            )
+            return 2
+        if proc.returncode != 0:
+            detail = (proc.stderr or proc.stdout or f"git exit {proc.returncode}").strip()
+            print(
+                f"[PLUGIN TRUST REJECTED] Exit 2: Failed to write local Git config for '{rel}': {detail}",
+                file=sys.stderr,
+            )
+            return 2
+    print(f"[OK] Trusted {len(cfg.plugin_digests)} plugin(s) in local Git configuration.")
+    return 0
+
+
+def run_untrust_plugins(root: Path) -> int:
+    """Revoke all locally trusted .tokenme/plugins/ keys from untracked `git config --local`."""
+    if not _has_own_git_marker(root):
+        print(
+            "[ERROR] '--untrust-plugins' requires a Git repository (<root>/.git).",
+            file=sys.stderr,
+        )
+        return 1
+    entries = _query_local_trusted_plugin_entries(root)
+    unique_keys = list(dict.fromkeys(k for k, _ in entries))
+    # Why: Batch revocation via `--remove-section` in O(1) subprocesses instead of per-key `--unset-all` loops.
+    sections = list(dict.fromkeys(k.rsplit(".", 1)[0] for k in unique_keys if "." in k))
+    for sec in sections:
+        try:
+            proc = subprocess.run(
+                [_GIT_EXECUTABLE, "-C", str(root), "config", "--local", "--remove-section", sec],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=5,
+                check=False,
+            )
+        except (OSError, subprocess.SubprocessError) as exc:
+            print(
+                f"[ERROR] Failed to remove local Git trust section '{sec}': {exc}",
+                file=sys.stderr,
+            )
+            return 1
+        if proc.returncode != 0:
+            detail = (proc.stderr or proc.stdout or f"git exit {proc.returncode}").strip()
+            print(
+                f"[ERROR] Failed to remove local Git trust section '{sec}': {detail}",
+                file=sys.stderr,
+            )
+            return 1
+    print(f"[OK] Revoked local execution trust for {len(unique_keys)} plugin key(s).")
+    return 0
+
+
+def verify_required_plugin_trust(
+    root: Path,
+    cfg: EffectiveConfig,
+    allow_plugins: bool,
+    mode_label: str,
+    require_class_b: bool,
+) -> Optional[str]:
+    if require_class_b:
+        required_paths = [p for p, _ in cfg.plugin_digests]
+    else:
+        required_paths = sorted({p for _, p in cfg.plugins.symbol_extractors})
+    if not required_paths or allow_plugins:
+        return None
+    trusted_map = _query_local_trusted_plugins(root)
+    digest_map = dict(cfg.plugin_digests)
+    untrusted = [
+        p
+        for p in required_paths
+        if trusted_map.get(_plugin_git_config_key(p).lower()) != digest_map.get(p)
+    ]
+    if not untrusted:
+        return None
+    return (
+        f"[UNTRUSTED_PLUGIN_REQUIRED] Exit 2: Untrusted plugin(s) required for '{mode_label}' "
+        f"({', '.join(untrusted)}). Inspect plugin source and run "
+        f"'{_cli_cmd_hint()} --trust-plugins' interactively, or pass '--allow-plugins' in CI."
+    )
+
+
 def _parse_override_target(
     root: Path, target_spec: str
 ) -> Tuple[Optional[Tuple[str, str, str]], Optional[str]]:
@@ -7870,9 +8886,20 @@ def run_interactive_budget_override(
     custom_adr_dir: Optional[str] = None,
     cfg: Optional[EffectiveConfig] = None,
     adr_hash_len: Optional[int] = None,
+    allow_plugins: bool = False,
 ) -> int:
     """Verify TTY and CSPRNG challenge, then stamp a content-bound [#ovrd:xxxxxx] lock and cascade STATE_ROOT."""
     active_cfg = cfg if cfg is not None else DEFAULT_EFFECTIVE_CONFIG
+    trust_err = verify_required_plugin_trust(
+        root,
+        active_cfg,
+        allow_plugins=allow_plugins,
+        mode_label="--override-budget",
+        require_class_b=False,
+    )
+    if trust_err is not None:
+        print(trust_err, file=sys.stderr)
+        return 2
     eff_adr_len = _resolve_adr_hash_len(leaf_len, adr_hash_len)
     if _confirm_interactive_tty_override is _DEFAULT_CONFIRM_INTERACTIVE_TTY_OVERRIDE:
         if not _is_interactive_tty():
@@ -7926,18 +8953,24 @@ def run_interactive_budget_override(
     discovered_shards: List[Path] = []
     discovered_legacy_l3: List[Path] = []
     discovered_why_sidecars: List[Path] = []
-    records, quarantine_log, runtimes, workspace_sig_map = scan_repository(
-        root,
-        max_size_bytes=max_size_bytes,
-        leaf_len=leaf_len,
-        dry_run=True,
-        adr_records=adr_records,
-        discovered_shards=discovered_shards,
-        ignore_ctx=ignore_ctx,
-        cfg=active_cfg,
-        discovered_legacy_l3=discovered_legacy_l3,
-        discovered_why_sidecars=discovered_why_sidecars,
-    )
+    try:
+        class_a_extractors = load_trusted_class_a_extractors(root, active_cfg)
+        records, quarantine_log, runtimes, workspace_sig_map = scan_repository(
+            root,
+            max_size_bytes=max_size_bytes,
+            leaf_len=leaf_len,
+            dry_run=True,
+            adr_records=adr_records,
+            discovered_shards=discovered_shards,
+            ignore_ctx=ignore_ctx,
+            cfg=active_cfg,
+            discovered_legacy_l3=discovered_legacy_l3,
+            discovered_why_sidecars=discovered_why_sidecars,
+            class_a_extractors=class_a_extractors,
+        )
+    except PluginExecutionError as exc:
+        print(f"[PLUGIN ERROR] Exit 2: {exc}", file=sys.stderr)
+        return 2
     preloaded_shard_texts: Dict[str, str] = {}
     legacy_reason = _detect_legacy_v2_artifacts(
         root, discovered_shards, discovered_legacy_l3, preloaded_texts=preloaded_shard_texts
@@ -8010,6 +9043,8 @@ def _run_integrity_check_with_state(
     cfg: Optional[EffectiveConfig] = None,
     preloaded_config_tracked: Optional[bool] = None,
     adr_hash_len: Optional[int] = None,
+    preloaded_plugins_tracked: Optional[Set[str]] = None,
+    allow_plugins: bool = False,
 ) -> Tuple[
     int,
     List[str],
@@ -8029,6 +9064,12 @@ def _run_integrity_check_with_state(
     else:
         active_cfg = cfg
 
+    trust_err = verify_required_plugin_trust(
+        root, active_cfg, allow_plugins=allow_plugins, mode_label="--check", require_class_b=False
+    )
+    if trust_err is not None:
+        return 2, [trust_err], [], [], {}, [], {}
+
     eff_adr_len = _resolve_adr_hash_len(leaf_len, adr_hash_len)
     errors_exit2: List[str] = []
     errors_exit1: List[str] = []
@@ -8036,8 +9077,11 @@ def _run_integrity_check_with_state(
     if not root_tokenme.is_file():
         return 2, ["Missing root `TOKENME.txt`."], [], [], {}, [], {}
 
-    git_cfg_status = probe_config_git_status(
-        root, active_cfg, preloaded_tracked=preloaded_config_tracked
+    git_cfg_status, plugin_git_statuses = _probe_control_plane_git_statuses(
+        root,
+        active_cfg,
+        preloaded_config_tracked=preloaded_config_tracked,
+        preloaded_plugins_tracked=preloaded_plugins_tracked,
     )
     if git_cfg_status == "GITIGNORED":
         return (
@@ -8056,6 +9100,26 @@ def _run_integrity_check_with_state(
             1,
             [
                 "[FAIL: CONFIG_UNTRACKED_OR_IGNORED] .tokenme/config.json is untracked by Git; stage it via 'git add .tokenme/config.json' so CI evaluates identical shard thresholds."
+            ],
+            [],
+            [],
+            {},
+            [],
+            {},
+        )
+
+    untracked_or_ignored_plugins = [
+        f"{rel} ({st_lbl.lower()})"
+        for rel, st_lbl in sorted(plugin_git_statuses.items())
+        if st_lbl in ("GITIGNORED", "UNTRACKED")
+    ]
+    if untracked_or_ignored_plugins:
+        return (
+            1,
+            [
+                "[FAIL: PLUGIN_UNTRACKED_OR_IGNORED] Declared plugin(s) must be tracked in Git: "
+                + ", ".join(untracked_or_ignored_plugins)
+                + "."
             ],
             [],
             [],
@@ -8329,6 +9393,7 @@ def _run_integrity_check_with_state(
             agents_bytes=agents_canonical,
             config_delta_bytes=active_cfg.config_delta_bytes,
             why_sidecars_bytes=root_why_bytes,
+            plugin_preimage_bytes=active_cfg.plugin_preimage_bytes,
         )
         if recorded_root != expected_root:
             errors_exit2.append(f"Root STATE_ROOT mismatch: recorded `{recorded_root}` != computed `{expected_root}`.")
@@ -8422,14 +9487,27 @@ def _run_integrity_check_with_state(
             for wrow in pw.rows:
                 if wrow.watch_file is not None:
                     referenced_files.add(wrow.watch_file)
+        check_class_a: Optional[Dict[str, Callable[[str, str], object]]] = None
+        if active_cfg.plugins.symbol_extractors and any(
+            _match_plugin_rule(rf, active_cfg.plugins.symbol_extractors) is not None
+            for rf in referenced_files
+        ):
+            try:
+                check_class_a = load_trusted_class_a_extractors(root, active_cfg)
+            except PluginExecutionError as exc:
+                return 2, [f"[PLUGIN ERROR] Exit 2: {exc}"], shard_paths, all_sidecar_paths, all_rows, adr_records, {}
         for rf in sorted(referenced_files):
-            sigs = _extract_single_file_anchor_sigs(
-                root,
-                rf,
-                cfg=active_cfg,
-                harvested_row=all_rows.get(rf),
-                opaque_hashes_out=precomputed_payload_hashes,
-            )
+            try:
+                sigs = _extract_single_file_anchor_sigs(
+                    root,
+                    rf,
+                    cfg=active_cfg,
+                    harvested_row=all_rows.get(rf),
+                    opaque_hashes_out=precomputed_payload_hashes,
+                    class_a_extractors=check_class_a,
+                )
+            except PluginExecutionError as exc:
+                return 2, [f"[PLUGIN ERROR] Exit 2: {exc}"], shard_paths, all_sidecar_paths, all_rows, adr_records, {}
             if sigs is not None:
                 live_sigs_by_file[rf] = sigs
 
@@ -8495,6 +9573,7 @@ def run_integrity_check(
     custom_adr_dir: Optional[str] = None,
     cfg: Optional[EffectiveConfig] = None,
     adr_hash_len: Optional[int] = None,
+    allow_plugins: bool = False,
 ) -> Tuple[int, List[str]]:
     """
     Verify Merkle STATE_ROOTs, ADR/sidecar hashes, [#ovrd] locks, and structural gates in read-only mode.
@@ -8514,6 +9593,7 @@ def run_integrity_check(
         custom_adr_dir=custom_adr_dir,
         cfg=cfg,
         adr_hash_len=adr_hash_len,
+        allow_plugins=allow_plugins,
     )
     return code, errors
 
@@ -8524,6 +9604,7 @@ def _is_eligible_governed_disk_artifact(
     max_size_bytes: int,
     st: Optional[os.stat_result] = None,
     cfg: Optional[EffectiveConfig] = None,
+    class_a_extractors: Optional[Dict[str, Callable[[str, str], object]]] = None,
 ) -> bool:
     active_cfg = cfg if cfg is not None else DEFAULT_EFFECTIVE_CONFIG
     min_raster_dim_px = active_cfg.discovery.opaque_icon_min_px
@@ -8570,6 +9651,12 @@ def _is_eligible_governed_disk_artifact(
                     return False
             return True
         return False
+    if _match_plugin_rule(rel_posix, active_cfg.plugins.sidecar_hydrators) is not None:
+        try:
+            with disk_p.open("rb"):
+                return True
+        except OSError:
+            return False
     if size > max_size_bytes * 2:
         return False
     try:
@@ -8598,6 +9685,19 @@ def _is_eligible_governed_disk_artifact(
                 extractor(rel_posix, text)
         except SyntaxError:
             return False
+    else:
+        matched_cls_a = _match_plugin_rule(rel_posix, active_cfg.plugins.symbol_extractors)
+        if matched_cls_a is not None and class_a_extractors is not None:
+            plug_fn = class_a_extractors.get(matched_cls_a[1])
+            if plug_fn is not None:
+                norm_t = text.replace("\r\n", "\n").replace("\r", "\n") if "\r" in text else text
+                norm_lines = norm_t.splitlines()
+                if not norm_lines:
+                    return False
+                _, q_reason = _invoke_class_a_extractor(
+                    matched_cls_a[1], plug_fn, rel_posix, norm_t, norm_lines, active_cfg
+                )
+                return q_reason is None
     return True
 
 
@@ -8609,6 +9709,7 @@ def run_staged_index_check(
     custom_adr_dir: Optional[str] = None,
     cfg: Optional[EffectiveConfig] = None,
     adr_hash_len: Optional[int] = None,
+    allow_plugins: bool = False,
 ) -> Tuple[int, List[str]]:
     """Enforce bi-directional Git index parity and worktree content alignment for --check --staged."""
     if cfg is None:
@@ -8618,6 +9719,15 @@ def run_staged_index_check(
             return 2, [f"[CONFIG ERROR] Exit 2: {exc}"]
     else:
         active_cfg = cfg
+    trust_err = verify_required_plugin_trust(
+        root,
+        active_cfg,
+        allow_plugins=allow_plugins,
+        mode_label="--check --staged",
+        require_class_b=False,
+    )
+    if trust_err is not None:
+        return 2, [trust_err]
     if not _has_own_git_marker(root):
         return 1, ["'--check --staged' requires a Git repository root (<root>/.git not found)."]
     try:
@@ -8638,6 +9748,8 @@ def run_staged_index_check(
 
     staged_entries: List[Tuple[str, str, str]] = []
     config_in_index = False
+    declared_plugins: Set[str] = {rel for rel, _ in active_cfg.plugin_digests}
+    plugins_in_index: Set[str] = set()
     visible_files_set: Set[str] = {u for u in untracked_paths if not u.endswith("/")}
     stage_out = stage_proc.stdout.decode("utf-8", errors="replace") if stage_proc.stdout else ""
     for raw_entry in stage_out.split("\0"):
@@ -8653,6 +9765,8 @@ def run_staged_index_check(
             continue
         if p == ".tokenme/config.json":
             config_in_index = True
+        if p in declared_plugins:
+            plugins_in_index.add(p)
         visible_files_set.add(p)
         staged_entries.append((mode, stage, p))
 
@@ -8672,6 +9786,8 @@ def run_staged_index_check(
             cfg=active_cfg,
             preloaded_config_tracked=config_in_index,
             adr_hash_len=adr_hash_len,
+            preloaded_plugins_tracked=plugins_in_index,
+            allow_plugins=allow_plugins,
         )
     )
     if code != 0:
@@ -8691,7 +9807,7 @@ def run_staged_index_check(
             if child_agents.is_file() and not child_agents.is_symlink():
                 m_agents.add(child_agents.relative_to(root).as_posix())
     m_cfg: Set[str] = {".tokenme/config.json"} if active_cfg.config_present else set()
-    m_gov: Set[str] = m_files | m_adrs | m_manifests | m_sidecars | m_agents | m_cfg
+    m_gov: Set[str] = m_files | m_adrs | m_manifests | m_sidecars | m_agents | m_cfg | declared_plugins
 
     staged_errors: List[str] = []
     for rel_path, h_row in sorted(all_rows.items()):
@@ -8727,6 +9843,7 @@ def run_staged_index_check(
     i_gov: Set[str] = set()
     unmerged_paths: Set[str] = set()
     seen_staged: Set[str] = set()
+    staged_class_a: Optional[Dict[str, Callable[[str, str], object]]] = None
     for mode, stage, p in staged_entries:
         if mode not in ("100644", "100755"):
             continue
@@ -8735,7 +9852,8 @@ def run_staged_index_check(
         if p in seen_staged:
             continue
         seen_staged.add(p)
-        if p == "AGENTS.md" or p == ".tokenme/config.json":
+        # Why: `.tokenme` is in DEFAULT_IGNORE_DIRS, so route declared plugins into i_gov before is_hard_excluded_rel_path.
+        if p == "AGENTS.md" or p == ".tokenme/config.json" or p in declared_plugins:
             i_gov.add(p)
             continue
         fname = p.rsplit("/", 1)[-1]
@@ -8763,8 +9881,22 @@ def run_staged_index_check(
             except (OSError, ValueError):
                 i_gov.add(p)
             else:
-                if _is_eligible_governed_disk_artifact(disk_p, p, max_size_bytes, st=st, cfg=active_cfg):
-                    i_gov.add(p)
+                if (
+                    staged_class_a is None
+                    and active_cfg.plugins.symbol_extractors
+                    and _match_plugin_rule(p, active_cfg.plugins.symbol_extractors) is not None
+                ):
+                    try:
+                        staged_class_a = load_trusted_class_a_extractors(root, active_cfg)
+                    except PluginExecutionError as exc:
+                        return 2, [f"[PLUGIN ERROR] Exit 2: {exc}"]
+                try:
+                    if _is_eligible_governed_disk_artifact(
+                        disk_p, p, max_size_bytes, st=st, cfg=active_cfg, class_a_extractors=staged_class_a
+                    ):
+                        i_gov.add(p)
+                except PluginExecutionError as exc:
+                    return 2, [f"[PLUGIN ERROR] Exit 2: {exc}"]
 
     unmerged_xy = {"DD", "AU", "UD", "UA", "DU", "AA", "UU"}
     for p in sorted(m_gov - i_gov):
@@ -8921,6 +10053,7 @@ def _rewrite_jsonc_v1_to_v2(raw_text: str) -> str:
 
 def _validate_config_for_migration(
     raw_cfg: Dict[str, object],
+    root: Optional[Path] = None,
 ) -> Tuple[bool, EffectiveConfig]:
     """Validate config_version 1 or 2 JSONC object for --migrate-v3, rejecting conflicting v1/v2 keys."""
     _check_cfg_allowlist(raw_cfg, _ROOT_CONFIG_KEYS, ".tokenme/config.json")
@@ -8977,7 +10110,9 @@ def _validate_config_for_migration(
                     norm_tiers[k] = v
             norm_arch["state_tiers"] = norm_tiers
         norm_cfg["archetypes"] = norm_arch
-    eff_cfg = _validate_config_object(norm_cfg)
+    if "plugins" in raw_cfg:
+        norm_cfg["plugins"] = raw_cfg["plugins"]
+    eff_cfg = _validate_config_object(norm_cfg, root=root)
     return needs_rewrite, eff_cfg
 
 
@@ -9038,8 +10173,9 @@ def run_migrate_v3(
     force_single: bool = False,
     compact_mode: bool = False,
     dry_run: bool = False,
+    allow_plugins: bool = False,
 ) -> int:
-    """ADR-022 Sec 2.4: Atomically and idempotently upgrade a v2.x repository to TOKENME v3.0."""
+    """ADR-022 Sec 2.4 & ADR-024: Atomically and idempotently upgrade a v2.x repository (preserving plugins) to TOKENME v3.0."""
     # Why: Auto-acks AGENTS.md GOVERNANCE struct_sig and re-locks its [TOPOLOGY] edges so migration does not emit false [SIG_DRIFT].
     cli_cmd = _cli_cmd_hint()
     cfg_path = root / ".tokenme" / "config.json"
@@ -9051,12 +10187,19 @@ def run_migrate_v3(
         raw_cfg_text = _read_repo_config_text(root)
         if raw_cfg_text is not None:
             parsed_cfg = parse_jsonc_config_text(raw_cfg_text)
-            cfg_needs_rewrite, eff_cfg = _validate_config_for_migration(parsed_cfg)
+            cfg_needs_rewrite, eff_cfg = _validate_config_for_migration(parsed_cfg, root=root)
             if cfg_needs_rewrite:
                 rewritten_cfg_text = _rewrite_jsonc_v1_to_v2(raw_cfg_text)
-                eff_cfg = _validate_config_object(parse_jsonc_config_text(rewritten_cfg_text))
+                eff_cfg = _validate_config_object(parse_jsonc_config_text(rewritten_cfg_text), root=root)
     except ConfigValidationError as exc:
         print(f"[CONFIG ERROR] Exit 2: {exc}", file=sys.stderr)
+        return 2
+
+    trust_err = verify_required_plugin_trust(
+        root, eff_cfg, allow_plugins=allow_plugins, mode_label="--migrate-v3", require_class_b=False
+    )
+    if trust_err is not None:
+        print(trust_err, file=sys.stderr)
         return 2
 
     ignore_ctx = _build_workspace_ignore_context(root, cfg=eff_cfg)
@@ -9120,6 +10263,7 @@ def run_migrate_v3(
     adr_hash_len = leaf_len if leaf_len is not None else DEFAULT_ADR_HASH_LEN
 
     adr_records: List[ADRRecord] = []
+    migrate_class_a: Dict[str, Callable[[str, str], object]] = {}
     if has_root_tokenme:
         try:
             adr_records = discover_adr_records(
@@ -9128,6 +10272,11 @@ def run_migrate_v3(
         except Exception as exc:
             print(f"[ERROR] ADR discovery failed: {exc}", file=sys.stderr)
             return 1
+        try:
+            migrate_class_a = load_trusted_class_a_extractors(root, eff_cfg)
+        except PluginExecutionError as exc:
+            print(f"[PLUGIN ERROR] Exit 2: {exc}", file=sys.stderr)
+            return 2
 
     if not dry_run:
         pre_scan_writes: Dict[Path, str] = {}
@@ -9165,18 +10314,23 @@ def run_migrate_v3(
 
     post_shards: List[Path] = []
     discovered_why_sidecars: List[Path] = []
-    records, quarantine_log, runtimes, workspace_sig_map = scan_repository(
-        root,
-        max_size_bytes=max_size_bytes,
-        leaf_len=sidecar_leaf_len,
-        dry_run=dry_run,
-        adr_records=adr_records,
-        discovered_shards=post_shards,
-        ignore_ctx=ignore_ctx,
-        cfg=eff_cfg,
-        discovered_legacy_l3=[],
-        discovered_why_sidecars=discovered_why_sidecars,
-    )
+    try:
+        records, quarantine_log, runtimes, workspace_sig_map = scan_repository(
+            root,
+            max_size_bytes=max_size_bytes,
+            leaf_len=sidecar_leaf_len,
+            dry_run=dry_run,
+            adr_records=adr_records,
+            discovered_shards=post_shards,
+            ignore_ctx=ignore_ctx,
+            cfg=eff_cfg,
+            discovered_legacy_l3=[],
+            discovered_why_sidecars=discovered_why_sidecars,
+            class_a_extractors=migrate_class_a,
+        )
+    except PluginExecutionError as exc:
+        print(f"[PLUGIN ERROR] Exit 2: {exc}", file=sys.stderr)
+        return 2
     harvested_shards, all_rows = harvest_existing_shards(
         root, shard_paths=existing_shards, preloaded_texts=upgraded_shard_texts
     )
@@ -9284,12 +10438,34 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--adr-dir", type=str, default=None, help="Override ADR directory relative to root.")
     parser.add_argument("--max-size-kb", type=int, default=None, help="Max text file size in KiB.")
     parser.add_argument("--dry-run", action="store_true", help="Compute state in memory without writing files.")
+    parser.add_argument("--trust-plugins", action="store_true", help="Interactively approve declared .tokenme/plugins/ SHA-256 digests in local Git config (ADR-024).")
+    parser.add_argument("--untrust-plugins", action="store_true", help="Revoke locally trusted .tokenme/plugins/ keys from local Git config (ADR-024).")
+    parser.add_argument("--allow-plugins", action="store_true", help="Authorize declared .tokenme/plugins/ execution for this invocation in CI or non-Git directories (ADR-024).")
     parser.add_argument("--override-budget", metavar="TARGET", default=None, help=argparse.SUPPRESS)
 
     args = parser.parse_args(argv)
     if args.force_init:
         args.init = True
         args.force = True
+
+    if (args.trust_plugins or args.untrust_plugins) and (
+        (args.trust_plugins and args.untrust_plugins)
+        or args.check
+        or args.staged
+        or args.triage
+        or bool(args.ack)
+        or args.init
+        or args.sync
+        or args.compact
+        or args.dump_config
+        or args.migrate_v3
+        or args.override_budget is not None
+    ):
+        print(
+            f"[ERROR] '--trust-plugins' and '--untrust-plugins' cannot be combined with other mode flags.",
+            file=sys.stderr,
+        )
+        return 1
 
     if args.migrate_v3 and (
         args.check
@@ -9300,6 +10476,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         or args.force
         or args.force_init
         or args.dump_config
+        or args.trust_plugins
+        or args.untrust_plugins
         or args.override_budget is not None
     ):
         print(
@@ -9317,6 +10495,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         or args.compact
         or args.dump_config
         or args.migrate_v3
+        or args.trust_plugins
+        or args.untrust_plugins
         or args.override_budget is not None
     ):
         print(
@@ -9334,6 +10514,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         print(f"[ERROR] Target directory does not exist: {root_path}", file=sys.stderr)
         return 1
 
+    if args.untrust_plugins:
+        return run_untrust_plugins(root_path)
+
     if args.migrate_v3:
         return run_migrate_v3(
             root_path,
@@ -9344,6 +10527,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             force_single=args.single,
             compact_mode=args.compact,
             dry_run=args.dry_run,
+            allow_plugins=args.allow_plugins,
         )
 
     try:
@@ -9351,6 +10535,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     except ConfigValidationError as exc:
         print(f"[CONFIG ERROR] Exit 2: {exc}", file=sys.stderr)
         return 2
+
+    if args.trust_plugins:
+        return run_trust_plugins(root_path, cfg)
 
     effective_max_size_kb = (
         args.max_size_kb if args.max_size_kb is not None else cfg.discovery.max_file_size_kb
@@ -9371,6 +10558,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             custom_adr_dir=args.adr_dir,
             cfg=cfg,
             adr_hash_len=adr_hash_len,
+            allow_plugins=args.allow_plugins,
         )
         if args.check and any(not it.item_type.endswith("(ADVISORY)") for it in items):
             return 2
@@ -9386,6 +10574,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             custom_adr_dir=args.adr_dir,
             cfg=cfg,
             adr_hash_len=adr_hash_len,
+            allow_plugins=args.allow_plugins,
         )
 
     if args.override_budget is not None:
@@ -9398,6 +10587,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             custom_adr_dir=args.adr_dir,
             cfg=cfg,
             adr_hash_len=adr_hash_len,
+            allow_plugins=args.allow_plugins,
         )
 
     if args.check:
@@ -9410,6 +10600,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 custom_adr_dir=args.adr_dir,
                 cfg=cfg,
                 adr_hash_len=adr_hash_len,
+                allow_plugins=args.allow_plugins,
             )
             ok_msg = (
                 f"[OK] TOKENME v{SPEC_VERSION} Merkle STATE_ROOT, epistemic gates, and staged Git index parity verified CLEAN."
@@ -9422,6 +10613,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 custom_adr_dir=args.adr_dir,
                 cfg=cfg,
                 adr_hash_len=adr_hash_len,
+                allow_plugins=args.allow_plugins,
             )
             ok_msg = f"[OK] TOKENME v{SPEC_VERSION} Merkle STATE_ROOT and epistemic gates verified CLEAN."
         if code == 0:
@@ -9434,6 +10626,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         for e in err_list:
             print(f"  - {e}", file=sys.stderr)
         return code
+
+    mode_lbl = "--init" if args.init else ("--compact" if args.compact else "--sync")
+    trust_err = verify_required_plugin_trust(
+        root_path, cfg, allow_plugins=args.allow_plugins, mode_label=mode_lbl, require_class_b=True
+    )
+    if trust_err is not None:
+        print(trust_err, file=sys.stderr)
+        return 2
 
     target_root_file = root_path / "TOKENME.txt"
     tokenme_exists = target_root_file.is_file() and not target_root_file.is_symlink()
@@ -9472,18 +10672,32 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     discovered_shards: List[Path] = []
     discovered_legacy_l3: List[Path] = []
     discovered_why_sidecars: List[Path] = []
-    records, quarantine_log, runtimes, workspace_sig_map = scan_repository(
-        root_path,
-        max_size_bytes=max_size_bytes,
-        leaf_len=sidecar_leaf_len,
-        dry_run=True if enforce_legacy_guard else args.dry_run,
-        adr_records=adr_records,
-        discovered_shards=discovered_shards,
-        ignore_ctx=ignore_ctx,
-        cfg=cfg,
-        discovered_legacy_l3=discovered_legacy_l3 if enforce_legacy_guard else None,
-        discovered_why_sidecars=discovered_why_sidecars,
-    )
+    advisories: List[str] = []
+    try:
+        class_a_extractors = load_trusted_class_a_extractors(root_path, cfg)
+        records, quarantine_log, runtimes, workspace_sig_map = scan_repository(
+            root_path,
+            max_size_bytes=max_size_bytes,
+            leaf_len=sidecar_leaf_len,
+            dry_run=True if enforce_legacy_guard else args.dry_run,
+            adr_records=adr_records,
+            discovered_shards=discovered_shards,
+            ignore_ctx=ignore_ctx,
+            cfg=cfg,
+            discovered_legacy_l3=discovered_legacy_l3 if enforce_legacy_guard else None,
+            discovered_why_sidecars=discovered_why_sidecars,
+            allow_class_b_hydration=True,
+            advisories=advisories,
+            class_a_extractors=class_a_extractors,
+        )
+    except PluginExecutionError as exc:
+        if agents_created_by_init:
+            try:
+                agents_target.unlink(missing_ok=True)
+            except OSError:
+                pass
+        print(f"[PLUGIN ERROR] Exit 2: {exc}", file=sys.stderr)
+        return 2
 
     preloaded_shard_texts: Dict[str, str] = {}
     if enforce_legacy_guard:
@@ -9506,7 +10720,6 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             _flush_pending_skim_stubs(root_path, records)
 
     harvested_shards: Dict[str, HarvestedShardState] = {}
-    advisories: List[str] = []
     if not args.init:
         harvested_shards, all_rows = harvest_existing_shards(
             root_path,

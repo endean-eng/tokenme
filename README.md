@@ -32,18 +32,18 @@ flowchart TB
     subgraph Control["Repository Context Triad & Optional Control Plane"]
         direction LR
         Agents["AGENTS.md (Imperative Rules)"]
-        Config[".tokenme/config.json (Optional v2 JSONC)"]
+        Config[".tokenme/config.json + .tokenme/plugins/ (Optional v2)"]
         Source["Source Tree, ADRs & Opaque Assets"]
     end
-    subgraph Engine["Zero-Dependency CLI & Verification Pipeline (tokenme / tokenme_sync.py v3.1.0)"]
+    subgraph Engine["Zero-Dependency CLI & Verification Pipeline (tokenme / tokenme_sync.py v3.2.0)"]
         direction LR
         Sync["--init / --sync / --compact / --migrate-v3"]
-        Triage["--triage / --ack"]
+        Triage["--triage / --ack / --trust-plugins"]
         Check["--check / --check --staged"]
     end
     Control ~~~ Engine
     Source --> Sync
-    Config -.->|"Validated Tier A/B + Delta_cfg"| Sync
+    Config -.->|"Validated Tier A/B + Delta_cfg + C_plug"| Sync
     Agents -->|"Coupled Merkle Preimage"| Sync
     Sync --> Manifests["TOKENME.txt + Child/Decisions Shards + *.skim.txt & *.why.txt Sidecars"]
     Manifests --> Triage
@@ -59,7 +59,7 @@ flowchart TB
 ```markdown
 # TOKENME_VERSION: 3.0
 # STATE_ROOT: 3ff2a096
-# ADR_COUNT: 23
+# ADR_COUNT: 24
 
 # === [PURPOSE] ===
 SYSTEM: Deterministic epistemic state compiler, triage dispatcher, and Merkle verifier for multi-agent repos.
@@ -71,14 +71,14 @@ tokenme_sync.py::scan_repository -> tokenme_sync.py::build_documents : Feeds AST
 AGENTS.md::* -> tokenme_sync.py::compute_merkle_state_root_from_text : Couples imperative governance bytes into STATE_ROOT [#sig:462c7a]
 
 # === [ADRS] ===
-# DECISIONS_SHARD: ./TOKENME.decisions.txt (total=23, active=23)
+# DECISIONS_SHARD: ./TOKENME.decisions.txt (total=24, active=24)
 
 # === [FILES] ===
 | Path & Span | Archetype & Budget | Hash (`content:struct`) | Deterministic AST / Structural Signature | Declarative Role & Invariants |
 | :--- | :--- | :--- | :--- | :--- |
 | `AGENTS.md` `[L1-L66]` | `GOVERNANCE` (<=78 B) | `003cf908:6b8110` | `secs=1. Context Triad, 2. Epistemic State...` | Imperative rules, [ADRS] routing, *.skim/*.why gates, read-only .tokenme/. |
 | `docs/assets/TOKENME_triad.png` `[INLINE_ASSET]` | `OPAQUE_ASSET` (<=88 B) | `5a6a4a1b:d92781` | `RASTER_IMAGE (2238x1157px) ; meta=NONE` | Architectural diagram contrasting README.md, AGENTS.md, and TOKENME.txt. |
-| `tokenme_sync.py` `[L1-L8900]` | `ORCHESTRATOR` (<=490 B) | `b29f501a:6ed4b6` | `classes=FileRecord... ; defs=main/1...` | Canonical v3.1.0 state compiler, multi-stage *.skim.txt & causal *.why.txt verifier, .svg geometry normalizer, config_version 2 validator, and Merkle verifier. |
+| `tokenme_sync.py` `[L1-L9900]` | `ORCHESTRATOR` (<=490 B) | `b29f501a:6ed4b6` | `classes=FileRecord... ; defs=main/1...` | Canonical v3.2.0 state compiler, scoped .tokenme/plugins/ Class A/B loader & TTY trust verifier, *.skim.txt/*.why.txt sidecar engine, config_version 2 validator, and Merkle verifier. |
 ```
 
 ---
@@ -135,11 +135,14 @@ Once populated, `--sync` self-consumes the bootstrap comments (`0` permanent pro
 | `tokenme --sync --compact` | Coalesce shrunk subdirectory shards ($\le 35\%$) and `TOKENME.decisions.txt` ($\le 65\%$ merge floor) into parent | Maintainer |
 | `tokenme --migrate-v3` | Atomically upgrade legacy v2.x manifests, `*.l3.txt` sidecars, `AGENTS.md`, and `.tokenme/config.json` (`v1 -> v2`) to `TOKENME` v3.0 | Maintainer |
 | `tokenme --dump-config` | Print canonical `config_version: 2` JSONC catalog for optional `.tokenme/config.json` overrides | Maintainer |
+| `tokenme --trust-plugins` | Inspect declared `.tokenme/plugins/*.py` SHA-256 digests and stamp untracked `git config --local` trust via TTY CSPRNG challenge | Human Only |
+| `tokenme --untrust-plugins` | Revoke local `git config --local` plugin execution trust keys | Human / Maintainer |
+| `tokenme ... --allow-plugins` | Per-invocation opt-in authorizing declared `.tokenme/plugins/*.py` execution in headless CI or non-Git archives | CI Pipeline |
 | `tokenme --override-budget <target>` | Stamp human-only `[#ovrd:xxxxxx]` lock via interactive TTY + 4-char CSPRNG challenge | Human Only |
 
-### Optional Per-Repository Configuration (`.tokenme/config.json`)
+### Optional Per-Repository Configuration (`.tokenme/config.json`) & Scoped Plugins (`.tokenme/plugins/`)
 
-Repositories work out of the box with zero configuration. When you need custom sharding thresholds, cold-payload binary caps, additive ignore globs, or domain-specific extension archetypes (such as `.qmd`, `.tex`, `.schema.json`, or `.policy`), inspect the annotated `config_version: 2` JSONC reference catalog with `tokenme --dump-config` and commit a sparse `.tokenme/config.json` file:
+Repositories work out of the box with zero configuration. When you need custom sharding thresholds, cold-payload binary caps, additive ignore globs, domain-specific extension archetypes, or opt-in repository hooks (`ADR-024`), inspect the annotated `config_version: 2` JSONC reference catalog with `tokenme --dump-config` and commit a sparse `.tokenme/config.json` file:
 
 ```jsonc
 {
@@ -152,11 +155,20 @@ Repositories work out of the box with zero configuration. When you need custom s
   "archetypes": {
     "extension_map": { ".schema.json": "DATA_SCHEMA", ".qmd": "SPEC_DOC" },
     "state_tiers": { "ROOT_ROUTER": { "topology_max_edges": 8 } }
+  },
+  "plugins": {
+    "plugin_timeout_sec": 15, // valid: 1..120 (Class B subprocess timeout)
+    "symbol_extractors": { ".gcode": ".tokenme/plugins/gcode_lexer.py" },
+    "sidecar_hydrators": { ".step": ".tokenme/plugins/step_skim.py" }
   }
 }
 ```
 
-`.tokenme/` is human-governed (read-only for coding agents), excluded from `# === [FILES] ===` tables, verified as Git-tracked during `--check` (`Exit 1` if untracked or gitignored), and cryptographically bound into root `# STATE_ROOT` via its canonical non-default override delta ($\Delta_{\mathrm{cfg}}$) so comment or whitespace edits cause zero Merkle churn.
+`.tokenme/` is human-governed (read-only for coding agents), excluded from `# === [FILES] ===` tables, verified as Git-tracked during `--check` (`Exit 1` if `.tokenme/config.json` or any declared `.tokenme/plugins/*.py` script is untracked or gitignored), and cryptographically bound into root `# STATE_ROOT` via its canonical non-default override delta ($\Delta_{\mathrm{cfg}}$) and sorted 64-hex plugin digests ($C_{\mathrm{plug}}$).
+
+Declared `.tokenme/plugins/*.py` scripts obey a zero-import stdlib contract (`PLUGIN_API_VERSION = 1`) and never execute automatically on untrusted clones:
+* **Class A (`symbol_extractors` — `extract_symbols(rel_path, text) -> dict`):** Pure-Python deterministic lexers (for non-`.py` text/HDL/G-code formats) running in-process via `importlib.util` after SHA-256 trust verification (`tokenme --trust-plugins` on interactive workstations or `--allow-plugins` in CI; `Exit 2: [UNTRUSTED_PLUGIN_REQUIRED]` if untrusted).
+* **Class B (`sidecar_hydrators` — `hydrate_sidecar(rel_path, asset_path, asset_meta) -> dict`):** Pre-hydrates `[COLD_PAYLOAD]` `*.skim.txt` sidecars (and routes custom CAD/binary extensions like `.step` or `.dxf` into `[COLD_PAYLOAD]`) inside a timeout-bounded child Python subprocess during `--init` / `--sync`, falling back cleanly to `UNHYDRATED_STUB` on timeout or missing workstation tools. Repositories declaring **Class B plugins only** pass bare `tokenme --check` (`Exit 0`) in minimal CI containers without `--allow-plugins` or heavy CAD binaries installed.
 
 ---
 
@@ -164,10 +176,10 @@ Repositories work out of the box with zero configuration. When you need custom s
 
 `tokenme-sync.py` is designed to be dropped into commercial, air-gapped, or security-sensitive repositories and audited end-to-end in minutes:
 
-* **Zero Third-Party Dependencies (`0` Packages):** Uses **exclusively the Python $\ge 3.9$ standard library** (`ast`, `argparse`, `csv`, `fnmatch`, `hashlib`, `json`, `os`, `pathlib`, `re`, `secrets`, `struct`, `subprocess`, `sys`, `tempfile`, `xml.etree.ElementTree`). No `pip install`, no `node_modules`, no `tiktoken` Rust wheels, and zero transitive supply-chain attack surface.
+* **Zero Third-Party Dependencies (`0` Packages):** Uses **exclusively the Python $\ge 3.9$ standard library** (`ast`, `argparse`, `csv`, `fnmatch`, `hashlib`, `importlib.util`, `json`, `os`, `pathlib`, `re`, `secrets`, `struct`, `subprocess`, `sys`, `tempfile`, `xml.etree.ElementTree`). No `pip install`, no `node_modules`, no `tiktoken` Rust wheels, and zero transitive supply-chain attack surface.
 * **100% Offline & Zero Telemetry:** Opens **zero network sockets**, makes zero API calls, spawns zero background daemons, and creates zero hidden SQLite or vector cache directories.
 * **Subprocess & Filesystem Boundaries:**
-  * The only external subprocesses ever invoked are root-guarded, read-only `git ls-files` / `git check-ignore` / `git status` / `git log` / `git diff --numstat` queries during Git-backed discovery, `--triage`, `--check --staged`, and `.tokenme/config.json` tracking verification (with hard `5s`/`10s` timeouts and pure-Python worktree/`.gitignore` fallback; zero-config `--check` spawns zero subprocesses).
+  * By default (`plugins` empty), the only external subprocesses ever invoked are root-guarded, read-only `git ls-files` / `git check-ignore` / `git status` / `git log` / `git diff --numstat` / `git config --local` queries during Git-backed discovery, `--triage`, `--check --staged`, and `.tokenme/` tracking verification (with hard `5s`/`10s` timeouts and pure-Python worktree/`.gitignore` fallback; zero-config `--check` spawns zero subprocesses). Opt-in `.tokenme/plugins/*.py` hooks never import or execute unless explicitly approved via interactive TTY `tokenme --trust-plugins` (untracked `git config --local` SHA-256 match) or `--allow-plugins`.
   * Symlinks, binary null-byte files, invalid UTF-8, files $> 1\text{ MiB}$, and Python syntax errors fail closed into `# === [QUARANTINE] ===` without crashing traversal.
   * Manifest writes stage to process-isolated temporary files (`tempfile.mkstemp` + `os.fsync`) and commit via atomic `os.replace()`.
 * **Least-Privilege CI & Local Self-Verification:** Repository workflows run under `permissions: contents: read`. Verify the implementation and the repository's own Merkle state locally in under 3 seconds:
@@ -186,6 +198,7 @@ Repositories work out of the box with zero configuration. When you need custom s
 * **Hop-Distance Sharding & Multi-Stage `*.skim.txt` Sidecars (`ADR-022`):** Large subdirectories automatically spawn `<subdir>/TOKENME.<slug>.txt` domain shards (`MONOLITHIC_MANIFEST` / `ROOT_ROUTER` / `DOMAIN_SHARD`) with hysteresis retention against thrashing. Small visuals summarize inline (`[INLINE_ASSET]`), while heavy PDFs and schematics (`[COLD_PAYLOAD]`) pair with co-located `<asset>.skim.txt` and optional `<asset>.<part>.skim.txt` sub-sidecars whose canonical bytes roll up cryptographically into `# === [FILES] ===` and `# STATE_ROOT`. Existing v2.x repositories upgrade atomically via `tokenme --migrate-v3`.
 * **Opt-In `*.why.txt` Causal Write-Gate Sidecars, `HUMAN_LOCKED` TTY Gates & `.svg` Geometry Hashing (`ADR-023`):** While hand-maintained source code keeps rationale in inline comments (**Comment-First Precedence**), comment-hostile and tool-regenerated artifacts (`.json`, `.csv`, `.tsv`, `.svg`, `.step`, binaries) can pair with an opt-in `<filename>.<ext>.why.txt` 4-column table (`INVARIANT`, `TOMBSTONE`, `TRANSIENT`) locking sub-file anchors (`[#sig:6hex]`) and cross-file upstream watches (`Check: <path>::<anchor>` `[#check_sig:6hex]`). `--sync` badges parent rows with `[+why]` (excluded from Column 5 byte budgets and `[#ovrd]` locks) and folds canonical `*.why.txt` bytes conditionally into the owning shard's `# STATE_ROOT`; `HUMAN_LOCKED` rows block headless `--ack` behind an interactive `CONIN$` / `/dev/tty` 4-character CSPRNG challenge, while stdlib `xml.etree.ElementTree` `.svg` geometry normalization ignores Inkscape/Sodipodi/RDF metadata saves.
 * **Declarative `.tokenme/config.json` Control Plane (`ADR-019`, `ADR-022`):** Optional stdlib double-quote JSONC configuration (`config_version: 2`) tunes Tier A/B sharding curves, `cold_*` binary demotion limits, additive ignores, and longest-suffix `extension_map` routing (intercepting `TOKENME*.txt` and exact compound-suffix `*.skim.txt` / `*.why.txt` sidecars prior to lookup) with fail-closed `Exit 2` deadband/legacy checks and semantic-delta ($\Delta_{\mathrm{cfg}}$) `# STATE_ROOT` binding.
+* **Scoped `.tokenme/plugins/` Hooks, Untrusted-Clone Guards & Bare-CI Asymmetry (`ADR-024`):** Optional symlink-free `.tokenme/plugins/*.py` hooks (`PLUGIN_API_VERSION = 1`) support Class A `symbol_extractors` (in-process `importlib.util` lexers with `sys.dont_write_bytecode` isolation) and Class B `sidecar_hydrators` (timeout-bounded `PYTHONSAFEPATH=1` child subprocesses pre-hydrating `[COLD_PAYLOAD]` `*.skim.txt` sidecars with `UNHYDRATED_STUB` fallback). Canonical 64-hex LF SHA-256 plugin digests ($C_{\mathrm{plug}}$) fold into root `# STATE_ROOT`, while code execution requires untracked `git config --local` TTY CSPRNG approval (`--trust-plugins`) or `--allow-plugins`—with Class-B-only repositories passing bare `tokenme --check` at zero plugin execution cost.
 * **Hybrid `# === [ADRS] ===` Blast-Radius Indexing & `TOKENME.decisions.txt` Sharding (`ADR-020`):** Separates decision routing coordinates (`touchpoints`) and directed lineage (`Ext:`, `Pres:`, `Sup:`, `SupBy:`) from normative rule prose via Tier-1 multi-dialect stdlib header scraping (`* **Touchpoints:**`, YAML frontmatter, Nygard `## Status`) and Tier-2 hash-locked fallback, backed by touchpoint-stripped full-text hashing ($B_{\mathrm{strip}}$), `Exit 1` lexical anti-prose coordinate checks, inactive compaction, and hysteresis-gated `TOKENME.decisions.txt` ejection ($> 20$ ADRs).
 * **Dual-Surface PEP 621 Packaging & Invocation-Invariant `STATE_ROOT` (`ADR-021`):** Ships a zero-dependency `pyproject.toml` (`setuptools>=61.0`) exposing `tokenme`, `tokenme-sync`, `python -m tokenme`, and a `PYTHONSAFEPATH=1`-safe `tokenme-sync.py` wrapper around canonical root `tokenme_sync.py` (staying `INLINE_IN_ROOT`), pruning `*.egg-info`/`*.whl`/`*.egg` artifacts and adapting ephemeral terminal hints while keeping persisted disk templates 100% `sys.argv[0]`-invariant.
 
@@ -213,7 +226,7 @@ Deep-dive derivations, enterprise shared-drive schemas, and the complete Merkle-
 | **[`Complexity & Token Economics`](docs/papers/Complexity_and_Economics.md)** | Formal retrieval bounds, cumulative $\mathcal{O}(S^2)$ multi-turn billing analysis, and mipmap routing economics. |
 | **[`Enterprise Epistemics White Paper`](docs/papers/Enterprise_Epistemics_v2_0_Whitepaper.md)** | Extending `TOKENME` beyond Git into shared SMB/NTFS engineering drives via `/.tokenme/index.jsonl` and Levels 1–3 compliance. |
 | **[`Contributing Language Extractors`](docs/CONTRIBUTING_EXTRACTORS.md)** | Step-by-step stdlib lexer guide, `NativeExtractionResult` contract, and `unittest` template for adding non-Python `SYMBOL_EXTRACTORS` plugins. |
-| **[`Architecture Decision Records (ADR-001..023)`](docs/decisions/)** | Chronological, leaf-hashed engineering rationale and rejected-alternative postmortems governing every rule in `TOKENME` v2.0–v3.0 (`v3.1.0` CLI). |
+| **[`Architecture Decision Records (ADR-001..024)`](docs/decisions/)** | Chronological, leaf-hashed engineering rationale and rejected-alternative postmortems governing every rule in `TOKENME` v2.0–v3.0 (`v3.2.0` CLI). |
 
 ---
 

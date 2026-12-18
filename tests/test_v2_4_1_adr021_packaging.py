@@ -116,7 +116,7 @@ class TokenmeSyncV241ADR021PackagingTestSuite(TokenmeTestCase):
 
         proj = data["project"]
         self.assertEqual(proj["name"], "tokenme")
-        self.assertEqual(proj["version"], "3.1.0")
+        self.assertEqual(proj["version"], "3.2.0")
         self.assertEqual(proj["version"], ts.VERSION)
         self.assertEqual(proj["version"], tokenme.VERSION)
         self.assertEqual(ts.SPEC_VERSION, "3.0")

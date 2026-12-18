@@ -22,6 +22,11 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 SCRIPT_PATH = REPO_ROOT / "tokenme-sync.py"
 
 
+class _FakeTTYStream(io.StringIO):
+    def isatty(self) -> bool:
+        return True
+
+
 class TokenmeSyncV310ADR023WhySidecarsTestSuite(TokenmeTestCase):
     ts_mod = ts
     tmp_prefix = "tokenme_test_v310_adr023_"
@@ -47,7 +52,7 @@ class TokenmeSyncV310ADR023WhySidecarsTestSuite(TokenmeTestCase):
         return path
 
     def test_01_opt_in_discovery_compound_suffix_badge_and_ovrd_budget_insulation(self) -> None:
-        self.assertEqual(ts.VERSION, "3.1.0")
+        self.assertEqual(ts.VERSION, "3.2.0")
         self.assertEqual(ts.SPEC_VERSION, "3.0")
 
         repo = self.tmp_dir / "t1_repo"
@@ -391,15 +396,14 @@ class TokenmeSyncV310ADR023WhySidecarsTestSuite(TokenmeTestCase):
         self.assertEqual(self._run_cli([str(repo), "--check"])[0], 0)
 
         err_mismatch = io.StringIO()
-        out_mismatch = io.StringIO()
+        out_mismatch = _FakeTTYStream()
         # Why ExitStack: Multi-line parenthesized `with (...)` syntax requires Python >= 3.10; ExitStack preserves Python 3.9 compatibility.
         with contextlib.ExitStack() as stack:
-            stack.enter_context(mock.patch.object(sys.stdin, "isatty", return_value=True))
-            stack.enter_context(mock.patch.object(sys.stdout, "isatty", return_value=True))
+            stack.enter_context(mock.patch.object(ts.sys, "stdin", _FakeTTYStream("")))
+            stack.enter_context(mock.patch.object(ts.sys, "stdout", out_mismatch))
+            stack.enter_context(mock.patch.object(ts.sys, "stderr", err_mismatch))
             stack.enter_context(mock.patch.object(ts.secrets, "choice", side_effect=["A", "B", "C", "D"]))
             stack.enter_context(mock.patch("builtins.open", return_value=io.StringIO("WXYZ\n")))
-            stack.enter_context(contextlib.redirect_stdout(out_mismatch))
-            stack.enter_context(contextlib.redirect_stderr(err_mismatch))
             ok_mismatch = ts._prompt_tty_csprng_challenge(
                 "[HUMAN_LOCKED WHY ACK]",
                 "re-lock constraints",
@@ -411,14 +415,13 @@ class TokenmeSyncV310ADR023WhySidecarsTestSuite(TokenmeTestCase):
         self.assertIn("[WHY ACK ABORTED]", err_mismatch.getvalue())
 
         err_match = io.StringIO()
-        out_match = io.StringIO()
+        out_match = _FakeTTYStream()
         with contextlib.ExitStack() as stack:
-            stack.enter_context(mock.patch.object(sys.stdin, "isatty", return_value=True))
-            stack.enter_context(mock.patch.object(sys.stdout, "isatty", return_value=True))
+            stack.enter_context(mock.patch.object(ts.sys, "stdin", _FakeTTYStream("")))
+            stack.enter_context(mock.patch.object(ts.sys, "stdout", out_match))
+            stack.enter_context(mock.patch.object(ts.sys, "stderr", err_match))
             stack.enter_context(mock.patch.object(ts.secrets, "choice", side_effect=["A", "B", "C", "D"]))
             stack.enter_context(mock.patch("builtins.open", return_value=io.StringIO("ABCD\n")))
-            stack.enter_context(contextlib.redirect_stdout(out_match))
-            stack.enter_context(contextlib.redirect_stderr(err_match))
             ok_match = ts._prompt_tty_csprng_challenge(
                 "[HUMAN_LOCKED WHY ACK]",
                 "re-lock constraints",

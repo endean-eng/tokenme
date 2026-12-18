@@ -31,6 +31,21 @@ class TokenmeSyncV230ADR019ConfigTestSuite(TokenmeTestCase):
         self.assertIn("# === [ADRS] ===", tokenme_text)
         return tokenme_text.split("# === [ADRS] ===", 1)[1].split("# === [", 1)[0]
 
+    def _extract_files_section(self, tokenme_text: str) -> str:
+        self.assertIn("# === [FILES] ===", tokenme_text)
+        return tokenme_text.split("# === [FILES] ===", 1)[1].split("# === [", 1)[0]
+
+    def _extract_quarantine_section(self, tokenme_text: str) -> str:
+        self.assertIn("# === [QUARANTINE] ===", tokenme_text)
+        return tokenme_text.split("# === [QUARANTINE] ===", 1)[1].split("# === [", 1)[0]
+
+    def _find_file_row(
+        self, tokenme_text: str, rel_path: str, required: bool = True
+    ) -> str:
+        return super()._find_file_row(
+            self._extract_files_section(tokenme_text), rel_path, required=required
+        )
+
     def test_01_dump_config_roundtrip_and_zero_churn_state_root(self) -> None:
         empty_dir = self.tmp_dir / "empty_uninit"
         empty_dir.mkdir()
@@ -212,6 +227,8 @@ class TokenmeSyncV230ADR019ConfigTestSuite(TokenmeTestCase):
             {"sharding": {"root_line_celing": 150}},
             {"bytes_per_token_safe": 2.8},
             {"plugins": []},
+            {"plugins": {"bad_hook": {}}},
+            {"remote_manifest": {}},
             {"archetypes": {"state_tiers": {"ROOT_ROUTER": {"unknown_key": 10}}}},
             {"sharding": {"hop0_split_tokens": "1500"}},
             {"sharding": {"hop0_split_tokens": True}},
@@ -494,7 +511,9 @@ class TokenmeSyncV230ADR019ConfigTestSuite(TokenmeTestCase):
             "",
         )
         self.assertEqual(self._find_file_row(co_txt, "medium.txt", required=False), "")
-        self.assertIn("OversizeText", co_txt)
+        co_quarantine = self._extract_quarantine_section(co_txt)
+        self.assertIn("medium.txt", co_quarantine)
+        self.assertIn("OversizeText", co_quarantine)
         self.assertEqual(ts.load_repo_config(cli_repo).delta_cfg, delta_before)
 
         def_adr_repo = self.tmp_dir / "default_adr_priority"
