@@ -1,5 +1,5 @@
 # TOKENME_VERSION: 3.0
-# STATE_ROOT: 1b84acc7
+# STATE_ROOT: e727ceed
 # ADR_COUNT: 24
 
 # === [PURPOSE] ===
@@ -19,7 +19,7 @@ tokenme-sync.py::main -> tokenme_sync.py::main : PYTHONSAFEPATH legacy shim [#si
 | Scope | Shard Mount Path | Trigger Reason | Files | Est. Tokens | Child `STATE_ROOT` |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `docs/` | `./docs/TOKENME.docs.txt` | `MONOLITH_EJECT(854t)` | 7 | ~1144t | `001b050f` |
-| `tests/` | `./tests/TOKENME.tests.txt` | `MONOLITH_EJECT(1362t)` | 13 | ~1692t | `03f6337b` |
+| `tests/` | `./tests/TOKENME.tests.txt` | `MONOLITH_EJECT(1352t)` | 13 | ~1682t | `000b189c` |
 | `decisions` | `./TOKENME.decisions.txt` | `ADR_COUNT(24>20)` | 24 | ~1907t | `d9ae00af` |
 
 # === [ADRS] ===
@@ -40,4 +40,4 @@ tokenme-sync.py::main -> tokenme_sync.py::main : PYTHONSAFEPATH legacy shim [#si
 | `tokenme-sync.py` `[L1-L36]` | `ORCHESTRATOR` (<=123 B) | `0aebd0bc:c4f2a0` | `defs=main/1:30-32` | PYTHONSAFEPATH-safe shim to tokenme_sync. |
 | `tokenme/__init__.py` `[L1-L7]` | `BARREL_INIT` (<=43 B) | `4d310f40:eaefe1` | `module_script (no top-level class/def)` | Re-exports VERSION, cli_entry, and main. |
 | `tokenme/__main__.py` `[L1-L8]` | `ORCHESTRATOR` (<=123 B) | `02946f0a:eaefe1` | `module_script (no top-level class/def)` | Enables python -m tokenme execution. |
-| `tokenme_sync.py` `[L1-L11104]` | `ORCHESTRATOR` (<=490 B) | `5eb9d388:d4abd2` | `classes=StateTierSpec:378-383, ArchetypeSpec:394-398, ConfigValidationError:414-415, PluginExecutionError:418-419, ShardingConfig:423-436, ControlLoopConfig:440-444, DiscoveryConfig:448-461, ArchetypesConfig:465-469, PluginsConfig:473-476, EffectiveConfig:480-491, SymbolSpan:2269-2276, OpaqueAssetInfo(.is_l4_demoted/0), FileRecord:2302-2325, WhySidecarRow:2329-2341, ParsedWhySidecar:234...` | [SIG_DRIFT: f19295->d4abd2] Canonical v3.2.0 zero-dependency epistemic state compiler, scoped Class A/B .tokenme/plugins/ loader and TTY trust verifier, confined *.why.txt Check: & *.skim.txt sidecar engine, re.error-safe ignore matcher, iterative .svg normalizer & cold_raster_max_mb gate, config_version 2 validator, --migrate-v3, ADR indexer, --triage, --ack topology preservation, and Merkle/shard-mount verifier. |
+| `tokenme_sync.py` `[L1-L11104]` | `ORCHESTRATOR` (<=490 B) | `5eb9d388:d4abd2` | `classes=StateTierSpec:378-383, ArchetypeSpec:394-398, ConfigValidationError:414-415, PluginExecutionError:418-419, ShardingConfig:423-436, ControlLoopConfig:440-444, DiscoveryConfig:448-461, ArchetypesConfig:465-469, PluginsConfig:473-476, EffectiveConfig:480-491, SymbolSpan:2269-2276, OpaqueAssetInfo(.is_l4_demoted/0), FileRecord:2302-2325, WhySidecarRow:2329-2341, ParsedWhySidecar:234...` | Canonical v3.2.0 zero-dependency epistemic state compiler, scoped Class A/B .tokenme/plugins/ loader and TTY trust verifier, confined *.why.txt Check: & *.skim.txt sidecar engine, re.error-safe ignore matcher, iterative .svg normalizer & cold_raster_max_mb gate, config_version 2 validator, --migrate-v3, ADR indexer, --triage, --ack topology preservation, and Merkle/shard-mount verifier. |
