@@ -5,7 +5,7 @@
 * **Author:** Elijah N. Dean, BSME (`endean-eng` / Dean Innovative Design LLC)
 * **Target Specification:** `TOKENME` v3.0 (`tokenme` CLI v3.3.0)
 * **Supersedes / Refines:** Extends ADR-008 (Multi-Tier Merkle Verification), ADR-015 (`--triage` & `--ack`), ADR-019 (`.tokenme/` Control-Plane Config), ADR-020 (`# === [ADRS] ===` Blast-Radius Indexing), ADR-022 (`*.skim.txt` Sidecars), and ADR-023 (`*.why.txt` Causal Write-Gates); Preserves ADR-001 (Repository Context Triad), ADR-006 (Zero-Dependency Stdlib CLI & `followlinks=False`), and ADR-014 (Single-State `AGENTS.md` Isolation)
-* **Touchpoints:** TOKENME.local.txt, .tokenme/config.local.json, LOCAL_STATE_ROOT, --init-local, --public-only, AGENTS.md, tokenme_sync.py, --check, --triage, --ack
+* **Touchpoints:** TOKENME.local.txt, .tokenme/config.local.json, LOCAL_STATE_ROOT, --init-local, --public-only, AGENTS.md, tokenme_sync.py, --check
 
 ---
 

@@ -1,5 +1,5 @@
 # TOKENME_VERSION: 3.0
-# STATE_ROOT: bbd0058d
+# STATE_ROOT: 3c2acb5a
 # ADR_COUNT: 25
 
 # === [PURPOSE] ===
@@ -18,9 +18,9 @@ tokenme-sync.py::main -> tokenme_sync.py::main : PYTHONSAFEPATH legacy shim [#si
 # === [SHARDS] ===
 | Scope | Shard Mount Path | Trigger Reason | Files | Est. Tokens | Child `STATE_ROOT` |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `docs/` | `./docs/TOKENME.docs.txt` | `MONOLITH_EJECT(854t)` | 7 | ~1241t | `15582516` |
+| `docs/` | `./docs/TOKENME.docs.txt` | `MONOLITH_EJECT(854t)` | 7 | ~1144t | `db8d1c2f` |
 | `tests/` | `./tests/TOKENME.tests.txt` | `MONOLITH_EJECT(1577t)` | 15 | ~1906t | `a03dd9e2` |
-| `decisions` | `./TOKENME.decisions.txt` | `ADR_COUNT(25>20)` | 25 | ~2017t | `88d1f7ef` |
+| `decisions` | `./TOKENME.decisions.txt` | `ADR_COUNT(25>20)` | 25 | ~2011t | `330ed573` |
 
 # === [ADRS] ===
 # DECISIONS_SHARD: ./TOKENME.decisions.txt (total=25, active=25)
@@ -35,9 +35,9 @@ tokenme-sync.py::main -> tokenme_sync.py::main : PYTHONSAFEPATH legacy shim [#si
 | `AGENTS.md` `[L1-L63]` | `GOVERNANCE` (<=78 B) | `4d2d0a68:33ac18` | `secs=AGENTS.md — Imperative Gover, 1. Context Triad & Turn-1 Mi, 2. Epistemic State & Declara, 3. Decision Record Taxonomy , 4. Opaque Assets, *.skim.txt` | Imperative rules, Turn-1 TOKENME.local.txt, [ADRS], read-only .tokenme/. |
 | `CITATION.cff` `[L1-L25]` | `BUILD_CONFIG` (<=53 B) | `34fb87a7:f1b2a0` | `keys=[cff-version, title, message, type, authors, doi, identifiers, repository-code, url, license, keywords]` | Academic citation metadata and Zenodo DOI registry. |
 | `LICENSE` `[L1-L28]` | `GOVERNANCE` (<=78 B) | `3b117773:5c658c` | `license=[Copyright (c) 2026 Elijah N. Dean / Dean]` | Dual license: CC-BY 4.0 for specifications and MIT for code/scripts. |
-| `README.md` `[L1-L258]` | `SPEC_DOC` (<=173 B) | `3b2360a8:66d6e1` | `secs=TOKENME.txt, 1. The Repository Context Tr, 2. What TOKENME.txt Looks Li, 3. 60-Second Quickstart, Step 1: Install tokenme Glob...` | [SIG_DRIFT: c1e131->66d6e1] Repository front door, quickstart, v3.3.0 local overlay (TOKENME.local.txt / --init-local), .tokenme/plugins/, *.skim/*.why sidecars, config_version 2, and spec index. |
+| `README.md` `[L1-L258]` | `SPEC_DOC` (<=173 B) | `3b2360a8:66d6e1` | `secs=TOKENME.txt, 1. The Repository Context Tr, 2. What TOKENME.txt Looks Li, 3. 60-Second Quickstart, Step 1: Install tokenme Glob...` | Repository front door, quickstart, v3.3.0 local overlay (TOKENME.local.txt / --init-local), .tokenme/plugins/, *.skim/*.why sidecars, config_version 2, and spec index. |
 | `pyproject.toml` `[L1-L52]` | `BUILD_CONFIG` (<=53 B) | `6d9889d8:d34711` | `keys=[build-system, project, tool]` | Zero-dep PEP 621 manifest and CLI entrypoints. |
 | `tokenme-sync.py` `[L1-L36]` | `ORCHESTRATOR` (<=123 B) | `0aebd0bc:c4f2a0` | `defs=main/1:30-32` | PYTHONSAFEPATH-safe shim to tokenme_sync. |
 | `tokenme/__init__.py` `[L1-L7]` | `BARREL_INIT` (<=43 B) | `4d310f40:eaefe1` | `module_script (no top-level class/def)` | Re-exports VERSION, cli_entry, and main. |
 | `tokenme/__main__.py` `[L1-L8]` | `ORCHESTRATOR` (<=123 B) | `02946f0a:eaefe1` | `module_script (no top-level class/def)` | Enables python -m tokenme execution. |
-| `tokenme_sync.py` `[L1-L15029]` | `ORCHESTRATOR` (<=490 B) | `10f0b8a1:6e1ab1` | `classes=StateTierSpec:411-416, ArchetypeSpec:427-431, ConfigValidationError:447-448, PluginExecutionError:451-452, ShardingConfig:456-469, ControlLoopConfig:473-477, DiscoveryConfig:481-494, ArchetypesConfig:498-502, PluginsConfig:506-509, EffectiveConfig:513-524, LocalOverlayConfig:528-540, SymbolSpan:2492-2499, OpaqueAssetInfo(.is_l4_demoted/0), FileRecord:2525-2548, WhySidecarRow:255...` | [SIG_DRIFT: e67b0c->6e1ab1] Canonical v3.3.0 zero-dependency epistemic state compiler, grouped --help, -V/--version, --init-config, --init-why, --init-skim, TOKENME.local.txt / # LOCAL_STATE_ROOT overlay (--init-local, --public-only), scoped Class A/B .tokenme/plugins/ loader, *.why.txt & *.skim.txt sidecar engine, config_version 2 validator, --migrate-v3, ADR indexer, --triage, --ack, and Merkle verifier. |
+| `tokenme_sync.py` `[L1-L15029]` | `ORCHESTRATOR` (<=490 B) | `10f0b8a1:6e1ab1` | `classes=StateTierSpec:411-416, ArchetypeSpec:427-431, ConfigValidationError:447-448, PluginExecutionError:451-452, ShardingConfig:456-469, ControlLoopConfig:473-477, DiscoveryConfig:481-494, ArchetypesConfig:498-502, PluginsConfig:506-509, EffectiveConfig:513-524, LocalOverlayConfig:528-540, SymbolSpan:2492-2499, OpaqueAssetInfo(.is_l4_demoted/0), FileRecord:2525-2548, WhySidecarRow:255...` | Canonical v3.3.0 zero-dependency epistemic state compiler, grouped --help, -V/--version, --init-config, --init-why, --init-skim, TOKENME.local.txt / # LOCAL_STATE_ROOT overlay (--init-local, --public-only), scoped Class A/B .tokenme/plugins/ loader, *.why.txt & *.skim.txt sidecar engine, config_version 2 validator, --migrate-v3, ADR indexer, --triage, --ack, and Merkle verifier. |
