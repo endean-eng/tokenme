@@ -1,5 +1,5 @@
 # TOKENME_VERSION: 3.0
-# STATE_ROOT: b972fc61
+# STATE_ROOT: bbd0058d
 # ADR_COUNT: 25
 
 # === [PURPOSE] ===
@@ -8,23 +8,18 @@ BOUNDARY: Repo AST, docs/decisions ADRs, and opaque assets -> Cryptographically 
 RUNTIME: Python >= 3.9 (Standard Library Only) [#sig:0c987c]
 
 # === [TOPOLOGY] ===
-# [SIG_DRIFT: Structural signature shifted (72cf4a -> 546aa3). Verify edge accuracy, then run `--ack` or delete [#sig:old] to re-lock.]
-# [SIG_DRIFT: Structural signature shifted (c43b8a -> 10742b). Verify edge accuracy, then run `--ack` or delete [#sig:old] to re-lock.]
-# [SIG_DRIFT: Structural signature shifted (5d5670 -> 878ba1). Verify edge accuracy, then run `--ack` or delete [#sig:old] to re-lock.]
-# [SIG_DRIFT: Structural signature shifted (18dbf4 -> efe943). Verify edge accuracy, then run `--ack` or delete [#sig:old] to re-lock.]
-# [SIG_DRIFT: Structural signature shifted (5fcc62 -> abfa7b). Verify edge accuracy, then run `--ack` or delete [#sig:old] to re-lock.]
-tokenme_sync.py::main -> TOKENME.txt::* : Compiles shards, sidecars, and STATE_ROOT [#sig:72cf4a]
-tokenme_sync.py::run_triage_dispatcher -> TOKENME.txt::* : Emits triage work queue [#sig:c43b8a]
-tokenme_sync.py::run_atomic_ack -> TOKENME.txt::* : Seals acknowledged drift [#sig:5d5670]
-tokenme_sync.py::run_integrity_check -> AGENTS.md::* : Verifies isolation and STATE_ROOT [#sig:18dbf4]
+tokenme_sync.py::main -> TOKENME.txt::* : Compiles shards, sidecars, and STATE_ROOT [#sig:3e128c]
+tokenme_sync.py::run_triage_dispatcher -> TOKENME.txt::* : Emits triage work queue [#sig:10742b]
+tokenme_sync.py::run_atomic_ack -> TOKENME.txt::* : Seals acknowledged drift [#sig:878ba1]
+tokenme_sync.py::run_integrity_check -> AGENTS.md::* : Verifies isolation and STATE_ROOT [#sig:efe943]
 tokenme/__main__.py::* -> tokenme_sync.py::cli_entry : Module CLI entrypoint [#sig:d16e78]
-tokenme-sync.py::main -> tokenme_sync.py::main : PYTHONSAFEPATH legacy shim [#sig:5fcc62]
+tokenme-sync.py::main -> tokenme_sync.py::main : PYTHONSAFEPATH legacy shim [#sig:4aad5c]
 
 # === [SHARDS] ===
 | Scope | Shard Mount Path | Trigger Reason | Files | Est. Tokens | Child `STATE_ROOT` |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `docs/` | `./docs/TOKENME.docs.txt` | `MONOLITH_EJECT(854t)` | 7 | ~1241t | `a1c54be5` |
-| `tests/` | `./tests/TOKENME.tests.txt` | `MONOLITH_EJECT(1473t)` | 14 | ~1948t | `eaf04eac` |
+| `docs/` | `./docs/TOKENME.docs.txt` | `MONOLITH_EJECT(854t)` | 7 | ~1241t | `15582516` |
+| `tests/` | `./tests/TOKENME.tests.txt` | `MONOLITH_EJECT(1577t)` | 15 | ~1906t | `a03dd9e2` |
 | `decisions` | `./TOKENME.decisions.txt` | `ADR_COUNT(25>20)` | 25 | ~2017t | `88d1f7ef` |
 
 # === [ADRS] ===
@@ -37,12 +32,12 @@ tokenme-sync.py::main -> tokenme_sync.py::main : PYTHONSAFEPATH legacy shim [#si
 | `.github/workflows/ci.yml` `[L1-L56]` | `BUILD_CONFIG` (<=53 B) | `ed8e52c0:cfa726` | `keys=[name, on, permissions, env, jobs]` | Cross-OS CI running tests and --check. |
 | `.github/workflows/notebook-sync.yml` `[L1-L38]` | `BUILD_CONFIG` (<=53 B) | `52b356ad:8d75e3` | `keys=[name, on, permissions, jobs]` | GitHub Actions workflow syncing repository shards to Google Drive and Notebooks. [#ovrd:915043] |
 | `.gitignore` `[L1-L41]` | `GOVERNANCE` (<=78 B) | `0bdaa0ee:d4e943` | `ignore_rules=30` | Git ignore patterns excluding caches, local state, and private *IDR*.md files. |
-| `AGENTS.md` `[L1-L63]` | `GOVERNANCE` (<=78 B) | `4d2d0a68:33ac18` | `secs=AGENTS.md — Imperative Gover, 1. Context Triad & Turn-1 Mi, 2. Epistemic State & Declara, 3. Decision Record Taxonomy , 4. Opaque Assets, *.skim.txt` | [SIG_DRIFT: 338f9f->33ac18] Imperative rules, Turn-1 TOKENME.local.txt, [ADRS], read-only .tokenme/. |
+| `AGENTS.md` `[L1-L63]` | `GOVERNANCE` (<=78 B) | `4d2d0a68:33ac18` | `secs=AGENTS.md — Imperative Gover, 1. Context Triad & Turn-1 Mi, 2. Epistemic State & Declara, 3. Decision Record Taxonomy , 4. Opaque Assets, *.skim.txt` | Imperative rules, Turn-1 TOKENME.local.txt, [ADRS], read-only .tokenme/. |
 | `CITATION.cff` `[L1-L25]` | `BUILD_CONFIG` (<=53 B) | `34fb87a7:f1b2a0` | `keys=[cff-version, title, message, type, authors, doi, identifiers, repository-code, url, license, keywords]` | Academic citation metadata and Zenodo DOI registry. |
 | `LICENSE` `[L1-L28]` | `GOVERNANCE` (<=78 B) | `3b117773:5c658c` | `license=[Copyright (c) 2026 Elijah N. Dean / Dean]` | Dual license: CC-BY 4.0 for specifications and MIT for code/scripts. |
-| `README.md` `[L1-L254]` | `SPEC_DOC` (<=169 B) | `02ea11db:c1e131` | `secs=TOKENME.txt, 1. The Repository Context Tr, 2. What TOKENME.txt Looks Li, 3. 60-Second Quickstart, Step 1: Install tokenme Glob...` | [SIG_DRIFT: d7bfe1->c1e131] Repository front door, quickstart, v3.3.0 local overlay (TOKENME.local.txt / --init-local), .tokenme/plugins/, *.skim/*.why sidecars, config_version 2, and spec index. |
-| `pyproject.toml` `[L1-L52]` | `BUILD_CONFIG` (<=53 B) | `6d9889d8:d34711` | `keys=[build-system, project, tool]` | [SIG_DRIFT: 4780c8->d34711] Zero-dep PEP 621 manifest and CLI entrypoints. |
+| `README.md` `[L1-L258]` | `SPEC_DOC` (<=173 B) | `3b2360a8:66d6e1` | `secs=TOKENME.txt, 1. The Repository Context Tr, 2. What TOKENME.txt Looks Li, 3. 60-Second Quickstart, Step 1: Install tokenme Glob...` | [SIG_DRIFT: c1e131->66d6e1] Repository front door, quickstart, v3.3.0 local overlay (TOKENME.local.txt / --init-local), .tokenme/plugins/, *.skim/*.why sidecars, config_version 2, and spec index. |
+| `pyproject.toml` `[L1-L52]` | `BUILD_CONFIG` (<=53 B) | `6d9889d8:d34711` | `keys=[build-system, project, tool]` | Zero-dep PEP 621 manifest and CLI entrypoints. |
 | `tokenme-sync.py` `[L1-L36]` | `ORCHESTRATOR` (<=123 B) | `0aebd0bc:c4f2a0` | `defs=main/1:30-32` | PYTHONSAFEPATH-safe shim to tokenme_sync. |
 | `tokenme/__init__.py` `[L1-L7]` | `BARREL_INIT` (<=43 B) | `4d310f40:eaefe1` | `module_script (no top-level class/def)` | Re-exports VERSION, cli_entry, and main. |
 | `tokenme/__main__.py` `[L1-L8]` | `ORCHESTRATOR` (<=123 B) | `02946f0a:eaefe1` | `module_script (no top-level class/def)` | Enables python -m tokenme execution. |
-| `tokenme_sync.py` `[L1-L13879]` | `ORCHESTRATOR` (<=490 B) | `32e8329a:e67b0c` | `classes=StateTierSpec:410-415, ArchetypeSpec:426-430, ConfigValidationError:446-447, PluginExecutionError:450-451, ShardingConfig:455-468, ControlLoopConfig:472-476, DiscoveryConfig:480-493, ArchetypesConfig:497-501, PluginsConfig:505-508, EffectiveConfig:512-523, LocalOverlayConfig:527-539, SymbolSpan:2486-2493, OpaqueAssetInfo(.is_l4_demoted/0), FileRecord:2519-2542, WhySidecarRow:254...` | [SIG_DRIFT: d4abd2->e67b0c] Canonical v3.3.0 zero-dependency epistemic state compiler, presence-gated TOKENME.local.txt / # LOCAL_STATE_ROOT local overlay & .tokenme/config.local.json verifier, --init-local & --public-only CLI, scoped Class A/B .tokenme/plugins/ loader, confined *.why.txt & *.skim.txt sidecar engine, config_version 2 validator, --migrate-v3, ADR indexer, --triage, --ack, and Merkle/shard-mount verifier. |
+| `tokenme_sync.py` `[L1-L15029]` | `ORCHESTRATOR` (<=490 B) | `10f0b8a1:6e1ab1` | `classes=StateTierSpec:411-416, ArchetypeSpec:427-431, ConfigValidationError:447-448, PluginExecutionError:451-452, ShardingConfig:456-469, ControlLoopConfig:473-477, DiscoveryConfig:481-494, ArchetypesConfig:498-502, PluginsConfig:506-509, EffectiveConfig:513-524, LocalOverlayConfig:528-540, SymbolSpan:2492-2499, OpaqueAssetInfo(.is_l4_demoted/0), FileRecord:2525-2548, WhySidecarRow:255...` | [SIG_DRIFT: e67b0c->6e1ab1] Canonical v3.3.0 zero-dependency epistemic state compiler, grouped --help, -V/--version, --init-config, --init-why, --init-skim, TOKENME.local.txt / # LOCAL_STATE_ROOT overlay (--init-local, --public-only), scoped Class A/B .tokenme/plugins/ loader, *.why.txt & *.skim.txt sidecar engine, config_version 2 validator, --migrate-v3, ADR indexer, --triage, --ack, and Merkle verifier. |

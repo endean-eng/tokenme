@@ -27,6 +27,7 @@ Changelog (v3.3.0):
   - Added gitignored local overlay manifest (TOKENME.local.txt), untracked .tokenme/config.local.json (config_version: 2) selector, and decoupled # LOCAL_STATE_ROOT Merkle verification.
   - Added tokenme --init-local (--topology, --purpose, --gitignore) scaffolding with <git-common-dir>/info/exclude default wiring and --public-only execution filter.
   - Added batched fail-closed Git isolation checks (PRIVATE_PATH_NOT_GITIGNORED, ORPHANED_LOCAL_MANIFEST, STAGED_LOCAL_OVERLAY_ARTIFACT), asymmetric S_pub U S_loc [TOPOLOGY] validation, and transparent --ack / --override-budget routing.
+  - Restructured CLI --help into 5 pure-ASCII groups with exit-code/workflow epilog, suppressed --override-budget, -V/--version, UTF-8 No-BOM --init-config, explicit --init-why / --init-skim scaffolders with missing/invalid-target diagnostics, and unified primary-mode mutual-exclusion guards.
 
 Changelog (v3.2.0):
   - Added opt-in .tokenme/plugins/ Class A symbol_extractors (importlib.util with sys.dont_write_bytecode) and subprocess-bounded Class B sidecar_hydrators (PLUGIN_API_VERSION = 1) with custom [COLD_PAYLOAD] routing and UNHYDRATED_STUB timeout fallback.
@@ -111,7 +112,7 @@ import tempfile
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable, Dict, FrozenSet, Iterator, List, Optional, Sequence, Set, Tuple, Union
+from typing import Callable, Dict, FrozenSet, Iterator, List, NoReturn, Optional, Sequence, Set, Tuple, Union
 
 VERSION = "3.3.0"
 SPEC_VERSION = "3.0"
@@ -2180,10 +2181,15 @@ def _extract_single_file_anchor_sigs(
     opaque_hashes_out: Optional[Dict[str, str]] = None,
     class_a_extractors: Optional[Dict[str, Callable[[str, str], object]]] = None,
     root_real: Optional[Path] = None,
+    pre_resolved: Optional[Tuple[Path, os.stat_result]] = None,
 ) -> Optional[Dict[str, str]]:
     """Extract live structural anchor signatures for a single file referenced by *.why.txt."""
     # Why: Targeted per-file extraction avoids full-repo AST walks during --check, preserving < 2.0 ms hot-path latency.
-    resolved = _resolve_confined_repo_file(root, rel_file, root_real=root_real)
+    resolved = (
+        pre_resolved
+        if pre_resolved is not None
+        else _resolve_confined_repo_file(root, rel_file, root_real=root_real)
+    )
     if resolved is None:
         return None
     fpath, st = resolved
@@ -4022,6 +4028,83 @@ def inspect_opaque_candidate(
     return None
 
 
+def _render_primary_skim_sidecar(
+    root: Path,
+    rel_asset: str,
+    byte_size: int,
+    info: OpaqueAssetInfo,
+    cfg: EffectiveConfig,
+    *,
+    matched_hyd: Optional[Tuple[str, str]] = None,
+    rec: Optional[FileRecord] = None,
+    child_fnames: Sequence[str] = (),
+    run_hydrator: bool = True,
+) -> Tuple[bytes, Optional[str]]:
+    """Render primary *.skim.txt sidecar bytes via Class B hydrator or canonical UNHYDRATED_STUB."""
+    header_lines = [
+        "# TOKENME SKIM SIDECAR",
+        f"# PAYLOAD_FILE: {rel_asset}",
+        f"# PAYLOAD_HASH: {info.source_hash}",
+        f"# PAYLOAD_BYTES: {byte_size} | EST_PAGES: {info.est_pages} | MODALITY: {info.modality}",
+    ]
+    fallback_warn: Optional[str] = None
+    if matched_hyd is not None and run_hydrator:
+        hyd_rec = (
+            rec
+            if rec is not None
+            else FileRecord(
+                rel_asset,
+                "",
+                "",
+                byte_size,
+                info.est_pages,
+                info.est_pages,
+                0,
+                "OPAQUE_ASSET",
+                0,
+                0,
+                "",
+                "",
+                "",
+                is_opaque=True,
+                opaque_info=info,
+            )
+        )
+        hydrated_bytes, fallback_err = invoke_class_b_sidecar_hydrator(
+            root, matched_hyd[1], hyd_rec, info, header_lines, cfg
+        )
+        if hydrated_bytes is not None:
+            if child_fnames:
+                hyd_text = hydrated_bytes.decode("utf-8", errors="replace").replace("\r\n", "\n")
+                hyd_text = _ensure_parent_skim_references_children(hyd_text, child_fnames)
+                return hyd_text.encode("utf-8"), None
+            return hydrated_bytes, None
+        fallback_warn = (
+            f"[WARN: PLUGIN_HYDRATOR_FALLBACK] Class B hydrator '{matched_hyd[1]}' "
+            f"failed on '{rel_asset}' ({fallback_err}); falling back to UNHYDRATED_STUB."
+        )
+    page_map_lines = [
+        "  - <PENDING: Map page ranges to section headers so cold payload can be queried by page slice>"
+    ]
+    for cf in child_fnames:
+        page_map_lines.append(f"  - Sub-sidecar: {cf}")
+    stub_lines = header_lines + [
+        "# STATUS: UNHYDRATED_STUB",
+        "",
+        "[DETERMINISTIC_PRE_SCRAPE]",
+        f"Extracted_Metadata: {info.pre_scraped_meta}",
+        "",
+        "[AGENT_HYDRATION_REQUIRED]",
+        "Asset_Class: <PENDING: CAD_Render | Datasheet_Scan | Field_Photo | Manual | Receipt_Invoice | Schematic>",
+        "Visual_Or_Content_Summary: <PENDING: 1-3 dense engineering sentence summary>",
+        "Page_Map_And_TOC:",
+        *page_map_lines,
+        "Key_Specs_And_OCR:",
+        "  - <PENDING: Critical extracted tables, pinouts, part numbers, or torque specs (`NONE` if non-text photo)>",
+    ]
+    return ("\n".join(stub_lines) + "\n").encode("utf-8"), fallback_warn
+
+
 def sync_skim_sidecar_file(
     root: Path,
     rec: FileRecord,
@@ -4050,12 +4133,6 @@ def sync_skim_sidecar_file(
         )
     )
     info.child_skim_rel_paths = tuple(p.relative_to(root).as_posix() for p in sorted_children)
-    header_lines = [
-        "# TOKENME SKIM SIDECAR",
-        f"# PAYLOAD_FILE: {rec.rel_path}",
-        f"# PAYLOAD_HASH: {info.source_hash}",
-        f"# PAYLOAD_BYTES: {rec.byte_size} | EST_PAGES: {info.est_pages} | MODALITY: {info.modality}",
-    ]
     primary_skim_source: Optional[Union[Path, bytes]] = None
     info.pending_stub_bytes = None
     if sidecar_path.is_file() and not sidecar_path.is_symlink():
@@ -4075,32 +4152,17 @@ def sync_skim_sidecar_file(
             pass
 
     if primary_skim_source is None:
-        stub_lines = header_lines + [
-            "# STATUS: UNHYDRATED_STUB",
-            "",
-            "[DETERMINISTIC_PRE_SCRAPE]",
-            f"Extracted_Metadata: {info.pre_scraped_meta}",
-            "",
-            "[AGENT_HYDRATION_REQUIRED]",
-            "Asset_Class: <PENDING: CAD_Render | Datasheet_Scan | Field_Photo | Manual | Receipt_Invoice | Schematic>",
-            "Visual_Or_Content_Summary: <PENDING: 1-3 dense engineering sentence summary>",
-            "Page_Map_And_TOC:",
-            "  - <PENDING: Map page ranges to section headers so cold payload can be queried by page slice>",
-            "Key_Specs_And_OCR:",
-            "  - <PENDING: Critical extracted tables, pinouts, part numbers, or torque specs (`NONE` if non-text photo)>",
-        ]
-        stub_bytes = ("\n".join(stub_lines) + "\n").encode("utf-8")
-        out_bytes = stub_bytes
-        if matched_hyd is not None:
-            hydrated_bytes, fallback_err = invoke_class_b_sidecar_hydrator(
-                root, matched_hyd[1], rec, info, header_lines, active_cfg
-            )
-            if hydrated_bytes is not None:
-                out_bytes = hydrated_bytes
-            elif advisories is not None:
-                advisories.append(
-                    f"[WARN: PLUGIN_HYDRATOR_FALLBACK] Class B hydrator '{matched_hyd[1]}' failed on '{rec.rel_path}' ({fallback_err}); falling back to UNHYDRATED_STUB."
-                )
+        out_bytes, fallback_warn = _render_primary_skim_sidecar(
+            root,
+            rec.rel_path,
+            rec.byte_size,
+            info,
+            active_cfg,
+            matched_hyd=matched_hyd,
+            rec=rec,
+        )
+        if fallback_warn is not None and advisories is not None:
+            advisories.append(fallback_warn)
         if not dry_run:
             try:
                 sidecar_path.write_bytes(out_bytes)
@@ -13353,47 +13415,1030 @@ def run_migrate_v3(
     return 0
 
 
-def main(argv: Optional[Sequence[str]] = None) -> int:
-    """Parse CLI flags and dispatch --init, --sync, --check, --triage, --ack, --dump-config, or --migrate-v3."""
-    cli_cmd = _cli_cmd_hint()
-    parser = argparse.ArgumentParser(
-        prog=cli_cmd,
-        description="TOKENME v3.0 Epistemic State Compiler, ADR Blast-Radius Indexer, Control-Plane Validator, Triage Dispatcher, and Merkle Verifier.",
+def _format_init_why_missing_target_error(cli_cmd: str) -> str:
+    return (
+        "[ERROR] '--init-why' requires at least one governed target file path.\n"
+        f"  Usage:   {cli_cmd} [root] --init-why FILE [FILE ...] [--force] [--dry-run]\n"
+        "  Purpose: Scaffolds co-located '<FILE>.why.txt' pre-mutation rationale sidecar(s)\n"
+        "           for comment-hostile configs/tables (.json, .csv), vector/CAD assets (.svg),\n"
+        "           or file-wide invariants.\n"
+        f"  Example: {cli_cmd} --init-why config/pinmap.json assets/cut_profile.svg"
     )
-    parser.add_argument("root", nargs="?", default=".", help="Repository root directory.")
-    parser.add_argument("--init", action="store_true", help="Scaffold a cold repository.")
-    parser.add_argument("--init-local", action="store_true", help="Initialize gitignored local overlay (.tokenme/config.local.json and TOKENME.local.txt) (ADR-025).")
-    parser.add_argument("--topology", action="store_true", help="With --init-local, scaffold # === [TOPOLOGY] === in TOKENME.local.txt.")
-    parser.add_argument("--purpose", action="store_true", help="With --init-local, scaffold # === [PURPOSE] === in TOKENME.local.txt.")
-    parser.add_argument("--gitignore", action="store_true", help="With --init-local, append generic local overlay ignore rules to tracked .gitignore.")
-    parser.add_argument("--public-only", action="store_true", help="Operate strictly on public TOKENME manifests, bypassing local overlay config and manifests.")
-    parser.add_argument("--force", action="store_true", help="Overwrite existing TOKENME files when combined with --init or --init-local.")
-    parser.add_argument("--force-init", action="store_true", help="Alias for --init --force (ADR-011).")
-    parser.add_argument("--sync", "--fix", dest="sync", action="store_true", help="Synchronize coordinates, hashes, and STATE_ROOT.")
-    parser.add_argument("--check", action="store_true", help="Fast read-only Merkle & validation check (exits 2 on drift/unfilled).")
+
+
+def _format_init_skim_missing_target_error(cli_cmd: str) -> str:
+    return (
+        "[ERROR] '--init-skim' requires at least one opaque asset or part-sidecar target path.\n"
+        f"  Usage:   {cli_cmd} [root] --init-skim TARGET [TARGET ...] [--force] [--dry-run]\n"
+        "  Targets: Pass an opaque asset path to scaffold '<asset>.skim.txt', or pass an\n"
+        "           explicit '<asset>.<part>.skim.txt' path (next to an existing '<asset>')\n"
+        "           to scaffold a multi-stage part sidecar (<part> matches [A-Za-z0-9_-]+).\n"
+        f"  Example: {cli_cmd} --init-skim docs/manual.pdf docs/manual.pdf.ch1.skim.txt"
+    )
+
+
+class _TokenmeHelpFormatter(argparse.RawDescriptionHelpFormatter):
+    pass
+
+
+class _TokenmeArgumentParser(argparse.ArgumentParser):
+    def error(self, message: str) -> NoReturn:
+        if "argument --init-why:" in message:
+            print(_format_init_why_missing_target_error(self.prog), file=sys.stderr)
+            self.exit(2)
+        if "argument --init-skim:" in message:
+            print(_format_init_skim_missing_target_error(self.prog), file=sys.stderr)
+            self.exit(2)
+        super().error(message)
+
+
+def build_arg_parser(cli_cmd: Optional[str] = None) -> argparse.ArgumentParser:
+    """Build the 5-group pure-ASCII CLI ArgumentParser with -V/--version and suppressed --override-budget."""
+    eff_cmd = cli_cmd if cli_cmd is not None else _cli_cmd_hint()
+    epilog = (
+        "Exit Codes:\n"
+        "  0  Success (or CLEAN verification / triage with non-blocking advisories only)\n"
+        "  1  Usage/CLI error, missing target, clobber abort, or lexical ADR touchpoint error\n"
+        "  2  Drift/epistemic gate failure, config/plugin trust/security error, or missing CLI target\n"
+        "\n"
+        "Common 3.x Workflows:\n"
+        f"  {eff_cmd} --init                      Cold-start TOKENME.txt and AGENTS.md\n"
+        f"  {eff_cmd}                             Synchronize spans, hashes, sidecars, and STATE_ROOT (alias: --sync)\n"
+        f"  {eff_cmd} --triage                    List drift/unfilled items; seal internal edits with {eff_cmd} --ack <file>\n"
+        f"  {eff_cmd} --check --staged            CI and pre-commit Merkle + staged Git index parity gate\n"
+        f"  {eff_cmd} --init-config               Write canonical config_version 2 .tokenme/config.json\n"
+        f"  {eff_cmd} --init-why <file>           Scaffold co-located <file>.why.txt pre-mutation rationale stub\n"
+        f"  {eff_cmd} --init-skim <asset>         Scaffold <asset>.skim.txt or <asset>.<part>.skim.txt stub\n"
+        f"  {eff_cmd} --init-local                Initialize gitignored TOKENME.local.txt private overlay\n"
+        f"  {eff_cmd} --trust-plugins             Interactively trust .tokenme/plugins/ SHA-256 digests\n"
+    )
+    parser = _TokenmeArgumentParser(
+        prog=eff_cmd,
+        formatter_class=_TokenmeHelpFormatter,
+        description=(
+            f"TOKENME Spec v{SPEC_VERSION} | CLI v{VERSION} -- Zero-dependency epistemic state compiler, "
+            "ADR blast-radius indexer, sidecar scaffolder, triage dispatcher, and Merkle verifier."
+        ),
+        epilog=epilog,
+    )
     parser.add_argument(
+        "root",
+        nargs="?",
+        default=".",
+        help="Repository root directory (default: current directory).",
+    )
+    parser.add_argument(
+        "-V",
+        "--version",
+        action="version",
+        version=f"%(prog)s {VERSION} (TOKENME Spec v{SPEC_VERSION})",
+    )
+    parser.add_argument(
+        "--override-budget",
+        nargs="+",
+        metavar="TARGET",
+        default=None,
+        help=argparse.SUPPRESS,
+    )
+
+    g_core = parser.add_argument_group("Core Workflow & Verification Modes")
+    g_core.add_argument(
+        "--init",
+        action="store_true",
+        help="Scaffold TOKENME.txt (and Profile A AGENTS.md if missing) in a cold repository.",
+    )
+    g_core.add_argument(
+        "--sync",
+        "--fix",
+        dest="sync",
+        action="store_true",
+        help="Synchronize [L1-Ln] spans, structural signatures, sidecars, and STATE_ROOT (default when no mode flag is given).",
+    )
+    g_core.add_argument(
+        "--compact",
+        action="store_true",
+        help="Coalesce contracted child shards below the hysteresis merge floor.",
+    )
+    g_core.add_argument(
+        "--check",
+        action="store_true",
+        help="Read-only Merkle STATE_ROOT and epistemic validation gate (exits 2 on drift or unfilled stubs).",
+    )
+    g_core.add_argument(
         "--staged",
         action="store_true",
-        help="With --check, enforce bi-directional Git index parity and zero unstaged drift on governed files.",
+        help="With --check, enforce bi-directional Git staged-index parity and zero unstaged drift.",
     )
-    parser.add_argument("--triage", action="store_true", help="Emit deterministic maintenance work queue (ADR-015).")
-    parser.add_argument("--ack", nargs="+", metavar="FILE", help="Atomically acknowledge internal edits without prose changes (ADR-015).")
-    parser.add_argument("--compact", action="store_true", help="Coalesce contracted shards below hysteresis floor (ADR-013, ADR-020).")
-    parser.add_argument("--dump-config", action="store_true", help="Emit canonical config_version 2 JSONC catalog to stdout and exit 0.")
-    parser.add_argument("--migrate-v3", action="store_true", help="Atomically upgrade a TOKENME v2.x repository (.l3.txt, config_version 1, shards, AGENTS.md) to v3.0.")
-    parser.add_argument("--strict-bytes", action="store_true", help="Report comment-only byte changes in --triage even when struct_sig matches.")
-    parser.add_argument("--single", action="store_true", help="Force monolithic single-file output.")
-    parser.add_argument("--leaf-len", type=int, default=None, help="Hex length override for ADR (default 8) and sidecar (default 6) leaf digests (6..64).")
-    parser.add_argument("--root-len", type=int, default=DEFAULT_ROOT_HASH_LEN, help="Hex length for Merkle STATE_ROOT (8..64).")
-    parser.add_argument("--adr-dir", type=str, default=None, help="Override ADR directory relative to root.")
-    parser.add_argument("--max-size-kb", type=int, default=None, help="Max text file size in KiB.")
-    parser.add_argument("--dry-run", action="store_true", help="Compute state in memory without writing files.")
-    parser.add_argument("--trust-plugins", action="store_true", help="Interactively approve declared .tokenme/plugins/ SHA-256 digests in local Git config (ADR-024).")
-    parser.add_argument("--untrust-plugins", action="store_true", help="Revoke locally trusted .tokenme/plugins/ keys from local Git config (ADR-024).")
-    parser.add_argument("--allow-plugins", action="store_true", help="Authorize declared .tokenme/plugins/ execution for this invocation in CI or non-Git directories (ADR-024).")
-    parser.add_argument("--override-budget", nargs="+", metavar="TARGET", default=None, help=argparse.SUPPRESS)
+    g_core.add_argument(
+        "--triage",
+        action="store_true",
+        help="Emit deterministic maintenance work queue without mutating disk (pair with --check to exit 2 on active items).",
+    )
+    g_core.add_argument(
+        "--strict-bytes",
+        action="store_true",
+        help="With --triage, report comment-only byte changes even when structural signatures match.",
+    )
+    g_core.add_argument(
+        "--ack",
+        nargs="+",
+        metavar="FILE",
+        help="Atomically re-seal hashes for internal edits whose public contract and prose remain unchanged.",
+    )
 
-    args = parser.parse_args(argv)
+    g_util = parser.add_argument_group("Sidecar, Config & Migration Utilities")
+    g_util.add_argument(
+        "--init-why",
+        nargs="+",
+        metavar="FILE",
+        default=None,
+        help="Scaffold co-located <FILE>.why.txt pre-mutation rationale sidecar stub(s).",
+    )
+    g_util.add_argument(
+        "--init-skim",
+        nargs="+",
+        metavar="TARGET",
+        default=None,
+        help="Scaffold <asset>.skim.txt or multi-stage <asset>.<part>.skim.txt opaque asset sidecar stub(s).",
+    )
+    g_util.add_argument(
+        "--init-config",
+        action="store_true",
+        help="Write canonical config_version 2 JSONC template to .tokenme/config.json (UTF-8 without BOM).",
+    )
+    g_util.add_argument(
+        "--dump-config",
+        action="store_true",
+        help="Print canonical config_version 2 JSONC reference catalog to stdout and exit 0.",
+    )
+    g_util.add_argument(
+        "--migrate-v3",
+        action="store_true",
+        help="Atomically upgrade a TOKENME v2.x workspace (.l3.txt, config_version 1, shards, AGENTS.md) to v3.0.",
+    )
+
+    g_local = parser.add_argument_group("Local Private Overlay (TOKENME.local.txt)")
+    g_local.add_argument(
+        "--init-local",
+        action="store_true",
+        help="Initialize gitignored local overlay (.tokenme/config.local.json and TOKENME.local.txt).",
+    )
+    g_local.add_argument(
+        "--purpose",
+        action="store_true",
+        help="With --init-local, include # === [PURPOSE] === in TOKENME.local.txt.",
+    )
+    g_local.add_argument(
+        "--topology",
+        action="store_true",
+        help="With --init-local, include # === [TOPOLOGY] === in TOKENME.local.txt.",
+    )
+    g_local.add_argument(
+        "--gitignore",
+        action="store_true",
+        help="With --init-local, append generic local overlay ignore rules to tracked .gitignore instead of .git/info/exclude.",
+    )
+    g_local.add_argument(
+        "--public-only",
+        action="store_true",
+        help="With --sync, --compact, --check, or --triage, operate strictly on public manifests and bypass local overlays.",
+    )
+
+    g_plug = parser.add_argument_group("Plugin Execution Trust (.tokenme/plugins/)")
+    g_plug.add_argument(
+        "--trust-plugins",
+        action="store_true",
+        help="Interactively approve declared .tokenme/plugins/ SHA-256 digests in local Git config (requires TTY).",
+    )
+    g_plug.add_argument(
+        "--untrust-plugins",
+        action="store_true",
+        help="Revoke locally trusted .tokenme/plugins/ entries from local Git config.",
+    )
+    g_plug.add_argument(
+        "--allow-plugins",
+        action="store_true",
+        help="Authorize declared .tokenme/plugins/ execution for this invocation in CI or non-Git workspaces.",
+    )
+
+    g_mod = parser.add_argument_group("Execution Modifiers & Threshold Overrides")
+    g_mod.add_argument(
+        "--force",
+        action="store_true",
+        help="Allow overwriting existing targets with --init, --init-local, --init-config, --init-why, or --init-skim.",
+    )
+    g_mod.add_argument(
+        "--force-init",
+        action="store_true",
+        help="Alias for --init --force.",
+    )
+    g_mod.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Preview state computation or scaffolding without writing files to disk.",
+    )
+    g_mod.add_argument(
+        "--single",
+        action="store_true",
+        help="Force monolithic single-file TOKENME.txt output without child shard splitting.",
+    )
+    g_mod.add_argument(
+        "--leaf-len",
+        type=int,
+        default=None,
+        metavar="N",
+        help="Hex digest length override for ADR (default 8) and sidecar (default 6) leaf hashes (6..64).",
+    )
+    g_mod.add_argument(
+        "--root-len",
+        type=int,
+        default=DEFAULT_ROOT_HASH_LEN,
+        metavar="N",
+        help="Hex digest length for Merkle STATE_ROOT (default 8, range 8..64).",
+    )
+    g_mod.add_argument(
+        "--adr-dir",
+        type=str,
+        default=None,
+        metavar="DIR",
+        help="Override decision-record directory relative to repository root.",
+    )
+    g_mod.add_argument(
+        "--max-size-kb",
+        type=int,
+        default=None,
+        metavar="KB",
+        help="Override max text/source file size ceiling in KiB (default 1024).",
+    )
+    return parser
+
+
+def _rel_posix_under_root(abs_p: Path, root_real: Path) -> Optional[str]:
+    try:
+        rel_str = abs_p.relative_to(root_real).as_posix()
+        return None if rel_str in ("", ".") else rel_str
+    except ValueError:
+        if _CASE_FOLD_FS:
+            abs_s = str(abs_p)
+            root_s = str(root_real)
+            prefix = root_s if root_s.endswith(os.sep) else root_s + os.sep
+            if abs_s.lower().startswith(prefix.lower()):
+                rel_tail = abs_s[len(prefix) :].replace("\\", "/").strip("/")
+                return rel_tail or None
+        return None
+
+
+def _walk_confined_segments(
+    root_real: Path, rel_posix: str, raw_target: str
+) -> Tuple[Optional[os.stat_result], bool, int, Optional[str]]:
+    """Walk path segments via os.lstat to reject symlinks and Windows junctions escaping root_real."""
+    segs = rel_posix.split("/")
+    cur = root_real
+    leaf_st: Optional[os.stat_result] = None
+    last_idx = len(segs) - 1
+    parent_exists = last_idx == 0
+    for idx, seg in enumerate(segs):
+        cur = cur / seg
+        try:
+            st = os.lstat(cur)
+        except OSError:
+            break
+        if stat.S_ISLNK(st.st_mode):
+            return (
+                None,
+                False,
+                2,
+                f"[SECURITY ERROR] Exit 2: Symlink component prohibited in target path '{raw_target}'.",
+            )
+        if os.name == "nt":
+            try:
+                cur_real = cur.resolve()
+                if cur_real == root_real or _rel_posix_under_root(cur_real, root_real) is None:
+                    return (
+                        None,
+                        False,
+                        2,
+                        f"[SECURITY ERROR] Exit 2: Symlink or directory junction escaping root prohibited in '{raw_target}'.",
+                    )
+            except (OSError, RuntimeError):
+                return (
+                    None,
+                    False,
+                    2,
+                    f"[SECURITY ERROR] Exit 2: Unable to verify path confinement for '{raw_target}'.",
+                )
+        if idx == last_idx - 1:
+            parent_exists = stat.S_ISDIR(st.st_mode)
+        if idx == last_idx:
+            leaf_st = st
+    return leaf_st, parent_exists, 0, None
+
+
+def _resolve_scaffolder_rel_target(
+    root_real: Path, raw_target: str, root_abs: Optional[Path] = None
+) -> Tuple[Optional[str], Optional[os.stat_result], bool, int, Optional[str]]:
+    """Resolve and confine a scaffolder target path using lexical abspath and lstat segment checks.
+
+    Why: Using os.path.abspath before _walk_confined_segments avoids premature symlink
+    resolution from Path.resolve(), preserving symlink/junction rejection (Exit 2).
+    """
+    if not isinstance(raw_target, str) or not raw_target.strip() or "\x00" in raw_target:
+        return None, None, False, 1, f"[ERROR] Invalid empty or malformed target path '{raw_target}'."
+    raw_clean = raw_target.strip()
+    raw_posix = raw_clean.replace("\\", "/")
+    raw_parts = raw_posix.split("/")
+    if ".." in raw_parts:
+        return (
+            None,
+            None,
+            False,
+            1,
+            f"[ERROR] Parent directory traversal ('..') is prohibited in target path '{raw_target}'.",
+        )
+    is_abs = Path(raw_clean).is_absolute() or _RE_DRIVE_PREFIX.match(raw_posix) is not None
+    if is_abs:
+        abs_p = Path(os.path.abspath(raw_clean))
+        rel_str = _rel_posix_under_root(abs_p, root_real)
+        if rel_str is None and root_abs is not None:
+            rel_str = _rel_posix_under_root(abs_p, root_abs)
+        if rel_str is None:
+            return (
+                None,
+                None,
+                False,
+                1,
+                f"[ERROR] Target path '{raw_target}' resolves outside repository root '{root_real}'.",
+            )
+        rel_posix = rel_str
+    else:
+        segs = [s for s in raw_parts if s and s != "."]
+        if not segs:
+            return None, None, False, 1, f"[ERROR] Target path '{raw_target}' does not identify a file."
+        rel_posix = "/".join(segs)
+    if not _is_confined_repo_rel_posix(rel_posix):
+        return None, None, False, 1, f"[ERROR] Target path '{raw_target}' is not a valid repository-relative path."
+    leaf_st, parent_exists, err_code, err_msg = _walk_confined_segments(
+        root_real, rel_posix, raw_target
+    )
+    if err_code != 0:
+        return None, None, False, err_code, err_msg
+    if leaf_st is None and not is_abs:
+        abs_cwd = Path(os.path.abspath(Path.cwd() / raw_clean))
+        alt_rel = _rel_posix_under_root(abs_cwd, root_real)
+        if alt_rel is None and root_abs is not None:
+            alt_rel = _rel_posix_under_root(abs_cwd, root_abs)
+        if alt_rel is not None and alt_rel != rel_posix and _is_confined_repo_rel_posix(alt_rel):
+            alt_leaf_st, alt_parent_exists, alt_code, alt_err = _walk_confined_segments(
+                root_real, alt_rel, raw_target
+            )
+            if alt_code != 0:
+                return None, None, False, alt_code, alt_err
+            if alt_leaf_st is not None or alt_parent_exists:
+                rel_posix, leaf_st, parent_exists = alt_rel, alt_leaf_st, alt_parent_exists
+    return rel_posix, leaf_st, parent_exists, 0, None
+
+
+def run_init_config(
+    root: Path,
+    *,
+    force: bool = False,
+    dry_run: bool = False,
+    cli_cmd: Optional[str] = None,
+) -> int:
+    """Materialize canonical config_version 2 JSONC template to .tokenme/config.json in UTF-8 without BOM."""
+    eff_cmd = cli_cmd if cli_cmd is not None else _cli_cmd_hint()
+    if not root.is_dir():
+        print(f"[ERROR] Target directory does not exist: {root}", file=sys.stderr)
+        return 1
+    root_real = root.resolve()
+    control_dir = root_real / ".tokenme"
+    cfg_path = control_dir / "config.json"
+    if os.path.lexists(control_dir):
+        if os.path.islink(control_dir) or not control_dir.is_dir():
+            print(
+                "[CONFIG ERROR] Exit 2: Control-plane directory '.tokenme' must be a non-symlink directory.",
+                file=sys.stderr,
+            )
+            return 2
+        if os.name == "nt":
+            try:
+                if _rel_posix_under_root(control_dir.resolve(), root_real) is None:
+                    print(
+                        "[CONFIG ERROR] Exit 2: Control-plane directory '.tokenme' must reside inside repository root.",
+                        file=sys.stderr,
+                    )
+                    return 2
+            except (OSError, RuntimeError):
+                print(
+                    "[CONFIG ERROR] Exit 2: Control-plane directory '.tokenme' could not be verified.",
+                    file=sys.stderr,
+                )
+                return 2
+    if os.path.lexists(cfg_path):
+        if os.path.islink(cfg_path) or not cfg_path.is_file():
+            print(
+                "[CONFIG ERROR] Exit 2: '.tokenme/config.json' cannot be a symlink or directory.",
+                file=sys.stderr,
+            )
+            return 2
+        if not force:
+            print(
+                f"[ABORT] '.tokenme/config.json' already exists. Use '{eff_cmd} --init-config --force' to overwrite, "
+                f"or '{eff_cmd} --dump-config' to print defaults to stdout.",
+                file=sys.stderr,
+            )
+            return 1
+    text_payload = DUMP_CONFIG_TEMPLATE.replace("\r\n", "\n").rstrip("\n") + "\n"
+    byte_len = utf8_byte_len(text_payload)
+    if dry_run:
+        print(
+            f"[DRY-RUN] Would write canonical config_version 2 template to .tokenme/config.json ({byte_len} bytes, UTF-8 no-BOM)."
+        )
+        return 0
+    atomic_commit_outputs(root_real, {cfg_path: text_payload}, clean_stale_shards=False)
+    git_hint = (
+        " Stage via 'git add .tokenme/config.json' before running '--check'."
+        if _has_own_git_marker(root_real)
+        else ""
+    )
+    print(f"[OK] Wrote canonical config_version 2 template to .tokenme/config.json.{git_hint}")
+    return 0
+
+
+def run_init_why(
+    root: Path,
+    targets: Sequence[str],
+    *,
+    force: bool = False,
+    dry_run: bool = False,
+    cfg: Optional[EffectiveConfig] = None,
+    cli_cmd: Optional[str] = None,
+) -> int:
+    """Scaffold co-located <FILE>.why.txt pre-mutation rationale stubs for explicit governed targets."""
+    eff_cmd = cli_cmd if cli_cmd is not None else _cli_cmd_hint()
+    active_cfg = cfg if cfg is not None else DEFAULT_EFFECTIVE_CONFIG
+    if not targets:
+        print(_format_init_why_missing_target_error(eff_cmd), file=sys.stderr)
+        return 2
+    if not root.is_dir():
+        print(f"[ERROR] Target directory does not exist: {root}", file=sys.stderr)
+        return 1
+    root_abs = Path(os.path.abspath(root))
+    root_real = root.resolve()
+
+    def _fail_why(msg: str, code: int = 1) -> int:
+        if code == 1:
+            print(
+                f"{msg}\n"
+                f"  Usage:   {eff_cmd} [root] --init-why FILE [FILE ...] [--force] [--dry-run]\n"
+                f"  Example: {eff_cmd} --init-why config/pinmap.json",
+                file=sys.stderr,
+            )
+        else:
+            print(msg, file=sys.stderr)
+        return code
+
+    validated_targets: List[Tuple[str, Path, os.stat_result]] = []
+    seen_targets: Set[str] = set()
+    for raw_t in targets:
+        rel_target, leaf_st, _, err_code, err_msg = _resolve_scaffolder_rel_target(
+            root_real, raw_t, root_abs=root_abs
+        )
+        if rel_target is None:
+            return _fail_why(err_msg or f"[ERROR] Invalid target '{raw_t}'.", code=err_code)
+        dedup_key = rel_target.lower() if _CASE_FOLD_FS else rel_target
+        if dedup_key in seen_targets:
+            continue
+        segs = rel_target.split("/")
+        if any(s.lower() in (".git", ".tokenme") for s in segs):
+            return _fail_why(
+                f"[ERROR] Control-plane or Git path '{rel_target}' cannot carry a '*.why.txt' sidecar."
+            )
+        fname = segs[-1]
+        fname_low = fname.lower()
+        if (
+            fname_low == "agents.md"
+            or (fname.startswith("TOKENME") and fname.endswith(".txt"))
+            or is_local_overlay_manifest(fname)
+        ):
+            return _fail_why(
+                f"[ERROR] Governance or manifest file '{rel_target}' cannot carry a '*.why.txt' sidecar."
+            )
+        if is_why_sidecar_filename(fname):
+            parent_rel = rel_target[: -len(WHY_SIDECAR_SUFFIX)]
+            return _fail_why(
+                f"[ERROR] '{rel_target}' is already a why-sidecar; pass governed parent path '{parent_rel}' instead."
+            )
+        if is_skim_sidecar_filename(fname) or fname_low.endswith(LEGACY_L3_SIDECAR_SUFFIX):
+            return _fail_why(
+                f"[ERROR] Sidecar file '{rel_target}' cannot carry a '*.why.txt' sidecar; pass the governed parent asset path instead."
+            )
+        if leaf_st is None:
+            return _fail_why(f"[ERROR] Target file '{rel_target}' does not exist.")
+        if not stat.S_ISREG(leaf_st.st_mode):
+            return _fail_why(
+                f"[ERROR] Target '{rel_target}' is a directory or non-regular file; pass a governed file path."
+            )
+        if leaf_st.st_size <= 0:
+            return _fail_why(
+                f"[ERROR] Target file '{rel_target}' is empty (0 bytes) and cannot be indexed."
+            )
+        dest_rel = f"{rel_target}{WHY_SIDECAR_SUFFIX}"
+        dest_path = root_real / dest_rel
+        try:
+            dest_st: Optional[os.stat_result] = os.lstat(dest_path)
+        except OSError:
+            dest_st = None
+        if dest_st is not None:
+            if stat.S_ISLNK(dest_st.st_mode):
+                return _fail_why(
+                    f"[SECURITY ERROR] Exit 2: Destination '{dest_rel}' is a symlink.",
+                    code=2,
+                )
+            if not stat.S_ISREG(dest_st.st_mode):
+                return _fail_why(
+                    f"[ERROR] Destination '{dest_rel}' exists and is not a regular file."
+                )
+            if not force:
+                print(
+                    f"[ABORT] '{dest_rel}' already exists. Pass '--force' to overwrite.",
+                    file=sys.stderr,
+                )
+                return 1
+        seen_targets.add(dedup_key)
+        validated_targets.append((rel_target, root_real / rel_target, leaf_st))
+
+    planned_writes: Dict[Path, str] = {}
+    planned_rels: List[str] = []
+    for rel_target, target_path, target_st in validated_targets:
+        sigs = _extract_single_file_anchor_sigs(
+            root_real,
+            rel_target,
+            cfg=active_cfg,
+            class_a_extractors=None,
+            root_real=root_real,
+            pre_resolved=(target_path, target_st),
+        )
+        sample = sorted(k for k in (sigs or {}) if k != "*")[:8]
+        anchors_hint = "`*` (file-wide)" + (
+            ", " + ", ".join(f"`{a}`" for a in sample) if sample else ""
+        )
+        dest_rel = f"{rel_target}{WHY_SIDECAR_SUFFIX}"
+        stub_text = (
+            f"# TOKENME WHY SIDECAR | TARGET: {rel_target}\n"
+            "# Classes: INVARIANT | TOMBSTONE | TRANSIENT\n"
+            "# Optional Column 4 tokens: HUMAN_LOCKED (requires interactive TTY on --ack) | Check: <rel_file>::<anchor>\n"
+            f"# Available anchors: {anchors_hint}\n"
+            "\n"
+            "| Anchor | Class | Constraint & Causal Rationale | Authority / Clear_Condition |\n"
+            "| :--- | :--- | :--- | :--- |\n"
+            "| `*` | `INVARIANT` | [BOOTSTRAP_REQUIRED] Replace with concrete constraint and causal failure mode. | [BOOTSTRAP_REQUIRED] Replace with ADR/spec authority, HUMAN_LOCKED, or Check: file::anchor. |\n"
+        )
+        planned_writes[root_real / dest_rel] = stub_text
+        planned_rels.append(dest_rel)
+
+    if dry_run:
+        print(
+            f"[DRY-RUN] Would scaffold {len(planned_rels)} *.why.txt sidecar stub(s): {', '.join(planned_rels)}."
+        )
+        return 0
+    atomic_commit_outputs(root_real, planned_writes, clean_stale_shards=False)
+    print(
+        f"[OK] Scaffolded {len(planned_rels)} *.why.txt sidecar stub(s) ({', '.join(planned_rels)}). "
+        f"Populate rationale row(s), then run '{eff_cmd} --sync' to stamp [#sig] locks and badge [+why]."
+    )
+    return 0
+
+
+def _ensure_parent_skim_references_children(
+    primary_text: str, child_fnames: Sequence[str]
+) -> str:
+    missing: List[str] = []
+    for cf in child_fnames:
+        if not re.search(
+            r"(?<![A-Za-z0-9_.-])" + re.escape(cf) + r"(?![A-Za-z0-9_.-])",
+            primary_text,
+        ):
+            missing.append(cf)
+    if not missing:
+        return primary_text
+    base = primary_text.replace("\r\n", "\n").rstrip("\n")
+    add_lines = ["", "Sub_Sidecars:"] + [f"  - {cf}" for cf in missing]
+    return base + "\n" + "\n".join(add_lines) + "\n"
+
+
+def run_init_skim(
+    root: Path,
+    targets: Sequence[str],
+    *,
+    force: bool = False,
+    dry_run: bool = False,
+    leaf_len: int = DEFAULT_LEAF_HASH_LEN,
+    allow_plugins: bool = False,
+    cfg: Optional[EffectiveConfig] = None,
+    cli_cmd: Optional[str] = None,
+) -> int:
+    """Scaffold primary <asset>.skim.txt or multi-stage <asset>.<part>.skim.txt stubs for opaque assets.
+
+    Supports OPAQUE_EXTENSIONS and Class B plugins.sidecar_hydrators suffixes, updates
+    existing parent primary sidecars while preserving Lines 1-4, and calls
+    inspect_opaque_candidate() without leaf_len (Why not pass leaf_len: raises TypeError).
+    """
+    eff_cmd = cli_cmd if cli_cmd is not None else _cli_cmd_hint()
+    active_cfg = cfg if cfg is not None else DEFAULT_EFFECTIVE_CONFIG
+    if not targets:
+        print(_format_init_skim_missing_target_error(eff_cmd), file=sys.stderr)
+        return 2
+    if not root.is_dir():
+        print(f"[ERROR] Target directory does not exist: {root}", file=sys.stderr)
+        return 1
+    root_abs = Path(os.path.abspath(root))
+    root_real = root.resolve()
+
+    def _fail_skim(msg: str, code: int = 1) -> int:
+        if code == 1 and "Usage:" not in msg:
+            print(
+                f"{msg}\n"
+                f"  Usage:   {eff_cmd} [root] --init-skim TARGET [TARGET ...] [--force] [--dry-run]\n"
+                f"  Example: {eff_cmd} --init-skim docs/manual.pdf docs/manual.pdf.ch1.skim.txt",
+                file=sys.stderr,
+            )
+        else:
+            print(msg, file=sys.stderr)
+        return code
+
+    parent_probe_cache: Dict[Tuple[Path, str], Optional[Tuple[str, os.stat_result]]] = {}
+    asset_meta_cache: Dict[str, Tuple[OpaqueAssetInfo, int, Optional[Tuple[str, str]]]] = {}
+    sidecar_lstat_cache: Dict[str, Optional[os.stat_result]] = {}
+
+    def _is_excluded_skim_parent_name(name: str) -> bool:
+        low = name.lower()
+        return (
+            not name
+            or name in (".", "..")
+            or "/" in name
+            or "\\" in name
+            or is_skim_sidecar_filename(name)
+            or is_why_sidecar_filename(name)
+            or low.endswith(LEGACY_L3_SIDECAR_SUFFIX)
+            or (name.startswith("TOKENME") and name.endswith(".txt"))
+            or is_local_overlay_manifest(name)
+        )
+
+    def _probe_skim_parent_candidate(
+        parent_dir: Path, cand_name: str
+    ) -> Optional[Tuple[str, os.stat_result]]:
+        if _is_excluded_skim_parent_name(cand_name):
+            return None
+        cache_key = (parent_dir, cand_name.lower() if _CASE_FOLD_FS else cand_name)
+        if cache_key in parent_probe_cache:
+            return parent_probe_cache[cache_key]
+        cand_path = parent_dir / cand_name
+        try:
+            st = os.lstat(cand_path)
+        except OSError:
+            parent_probe_cache[cache_key] = None
+            return None
+        if stat.S_ISLNK(st.st_mode):
+            res: Optional[Tuple[str, os.stat_result]] = (cand_name, st)
+            parent_probe_cache[cache_key] = res
+            return res
+        actual_name = cand_name
+        if _CASE_FOLD_FS and stat.S_ISREG(st.st_mode):
+            try:
+                actual_name = cand_path.resolve().name
+            except (OSError, RuntimeError):
+                actual_name = cand_name
+            if _is_excluded_skim_parent_name(actual_name):
+                parent_probe_cache[cache_key] = None
+                return None
+        res = (actual_name, st)
+        parent_probe_cache[cache_key] = res
+        return res
+
+    def _get_sidecar_lstat(rel_p: str) -> Optional[os.stat_result]:
+        k = rel_p.lower() if _CASE_FOLD_FS else rel_p
+        if k in sidecar_lstat_cache:
+            return sidecar_lstat_cache[k]
+        try:
+            st_val: Optional[os.stat_result] = os.lstat(root_real / rel_p)
+        except OSError:
+            st_val = None
+        sidecar_lstat_cache[k] = st_val
+        return st_val
+
+    def _inspect_eligible_skim_asset(
+        asset_path: Path, rel_asset: str, st: os.stat_result
+    ) -> Tuple[Optional[Tuple[OpaqueAssetInfo, int, Optional[Tuple[str, str]]]], int, Optional[str]]:
+        cached = asset_meta_cache.get(rel_asset)
+        if cached is not None:
+            return cached, 0, None
+        ext = asset_path.suffix.lower()
+        matched_hyd = _match_plugin_rule(rel_asset, active_cfg.plugins.sidecar_hydrators)
+        if ext not in OPAQUE_EXTENSIONS and matched_hyd is None:
+            return (
+                None,
+                1,
+                f"[ERROR] '{rel_asset}' is not an eligible opaque asset for '--init-skim'.\n"
+                "  Supported: .pdf, .png, .jpg, .jpeg, .webp, .gif, .bmp, .tif, .tiff, .svg, or extensions declared in plugins.sidecar_hydrators.\n"
+                f"  Hint:      For text, code, or config rationale sidecars, run '{eff_cmd} --init-why {rel_asset}'.",
+            )
+        byte_size = st.st_size
+        if byte_size <= 0:
+            return (
+                None,
+                1,
+                f"[ERROR] Target asset '{rel_asset}' is empty (0 bytes) and cannot be indexed.",
+            )
+        if ext in OPAQUE_EXTENSIONS:
+            info = inspect_opaque_candidate(asset_path, rel_asset, cfg=active_cfg)
+            if info is None:
+                return (
+                    None,
+                    1,
+                    f"[ERROR] '{rel_asset}' is below the minimum opaque indexing threshold "
+                    f"(micro-icon raster < {MIN_RASTER_BYTES} B or < {active_cfg.discovery.opaque_icon_min_px}px, "
+                    f"or decorative micro-SVG < {MIN_SVG_ICON_BYTES} B without '<text>' or 'id=').",
+                )
+        else:
+            assert matched_hyd is not None
+            try:
+                src_hash = stream_sha256_hex(asset_path, length=12)
+            except OSError as exc:
+                return None, 1, f"[ERROR] Failed to read asset '{rel_asset}': {exc}"
+            info = OpaqueAssetInfo(
+                modality="CUSTOM_PAYLOAD",
+                source_hash=src_hash,
+                est_pages=1,
+                dimensions=f"{byte_size}B",
+                pre_scraped_meta=f"CUSTOM_PAYLOAD:{matched_hyd[0]}",
+                is_cold_payload=True,
+                sidecar_rel_path=f"{rel_asset}{SKIM_SIDECAR_SUFFIX}",
+            )
+        result = (info, byte_size, matched_hyd)
+        asset_meta_cache[rel_asset] = result
+        return result, 0, None
+
+    raw_specs: List[Tuple[str, str, Optional[str]]] = []
+    for raw_t in targets:
+        rel_target, leaf_st, parent_exists, err_code, err_msg = _resolve_scaffolder_rel_target(
+            root_real, raw_t, root_abs=root_abs
+        )
+        if rel_target is None:
+            return _fail_skim(err_msg or f"[ERROR] Invalid target '{raw_t}'.", code=err_code)
+        segs = rel_target.split("/")
+        if any(s.lower() in (".git", ".tokenme") for s in segs):
+            return _fail_skim(
+                f"[ERROR] Control-plane or Git path '{rel_target}' cannot be targeted by '--init-skim'."
+            )
+        target_name = segs[-1]
+        target_low = target_name.lower()
+        if (
+            target_low == "agents.md"
+            or (target_name.startswith("TOKENME") and target_name.endswith(".txt"))
+            or is_local_overlay_manifest(target_name)
+        ):
+            return _fail_skim(
+                f"[ERROR] Governance or manifest file '{rel_target}' cannot carry a '*.skim.txt' sidecar."
+            )
+        if is_why_sidecar_filename(target_name) or target_low.endswith(LEGACY_L3_SIDECAR_SUFFIX):
+            return _fail_skim(
+                f"[ERROR] Sidecar file '{rel_target}' cannot be targeted by '--init-skim'; pass the parent opaque asset path instead."
+            )
+        if not is_skim_sidecar_filename(target_name):
+            if leaf_st is None:
+                return _fail_skim(f"[ERROR] Target asset '{rel_target}' does not exist.")
+            if not stat.S_ISREG(leaf_st.st_mode):
+                return _fail_skim(
+                    f"[ERROR] Target '{rel_target}' is a directory or non-regular file."
+                )
+            meta, m_code, m_err = _inspect_eligible_skim_asset(
+                root_real / rel_target, rel_target, leaf_st
+            )
+            if meta is None:
+                return _fail_skim(
+                    m_err or f"[ERROR] Asset '{rel_target}' is not eligible.", code=m_code
+                )
+            raw_specs.append((rel_target, f"{rel_target}{SKIM_SIDECAR_SUFFIX}", None))
+        else:
+            if not parent_exists:
+                return _fail_skim(f"[ERROR] Parent directory for '{rel_target}' does not exist.")
+            parent_rel = rel_target.rsplit("/", 1)[0] if "/" in rel_target else ""
+            parent_dir = root_real / parent_rel if parent_rel else root_real
+            stem = target_name[: -len(SKIM_SIDECAR_SUFFIX)]
+            matched_part: Optional[str] = None
+            probed = _probe_skim_parent_candidate(parent_dir, stem)
+            if probed is None:
+                base, sep, cand_part = stem.rpartition(".")
+                if sep == "." and _RE_SKIM_PART_SLUG.fullmatch(cand_part):
+                    probed = _probe_skim_parent_candidate(parent_dir, base)
+                    if probed is not None:
+                        matched_part = cand_part
+            if probed is None:
+                return _fail_skim(
+                    f"[ERROR] Cannot bind '{rel_target}' to an existing parent opaque asset.\n"
+                    "  Expected: An existing '<asset>' path, '<asset>.skim.txt', or '<asset>.<part>.skim.txt'\n"
+                    "            where '<asset>' exists in the same directory and '<part>' matches [A-Za-z0-9_-]+ (no dots)."
+                )
+            actual_name, st_parent = probed
+            rel_asset = f"{parent_rel}/{actual_name}".lstrip("/")
+            if stat.S_ISLNK(st_parent.st_mode):
+                return _fail_skim(
+                    f"[SECURITY ERROR] Exit 2: Symlink target prohibited '{rel_asset}'.",
+                    code=2,
+                )
+            if not stat.S_ISREG(st_parent.st_mode):
+                return _fail_skim(
+                    f"[ERROR] Parent asset '{rel_asset}' for '{rel_target}' is not a regular file."
+                )
+            meta, m_code, m_err = _inspect_eligible_skim_asset(
+                parent_dir / actual_name, rel_asset, st_parent
+            )
+            if meta is None:
+                return _fail_skim(
+                    m_err or f"[ERROR] Asset '{rel_asset}' is not eligible.", code=m_code
+                )
+            rel_sidecar = (
+                f"{rel_asset}.{matched_part}{SKIM_SIDECAR_SUFFIX}"
+                if matched_part is not None
+                else f"{rel_asset}{SKIM_SIDECAR_SUFFIX}"
+            )
+            sc_key = rel_sidecar.lower() if _CASE_FOLD_FS else rel_sidecar
+            tgt_key = rel_target.lower() if _CASE_FOLD_FS else rel_target
+            if sc_key == tgt_key:
+                sidecar_lstat_cache[sc_key] = leaf_st
+            raw_specs.append((rel_asset, rel_sidecar, matched_part))
+
+    dedup_specs: List[Tuple[str, str, Optional[str]]] = []
+    seen_sidecars: Set[str] = set()
+    for rel_asset, rel_sidecar, part_slug in raw_specs:
+        s_key = rel_sidecar.lower() if _CASE_FOLD_FS else rel_sidecar
+        if s_key in seen_sidecars:
+            continue
+        seen_sidecars.add(s_key)
+        dedup_specs.append((rel_asset, rel_sidecar, part_slug))
+
+    for rel_asset, rel_sidecar, part_slug in dedup_specs:
+        dest_st = _get_sidecar_lstat(rel_sidecar)
+        if dest_st is not None:
+            if stat.S_ISLNK(dest_st.st_mode):
+                print(
+                    f"[SECURITY ERROR] Exit 2: Destination '{rel_sidecar}' is a symlink.",
+                    file=sys.stderr,
+                )
+                return 2
+            if not stat.S_ISREG(dest_st.st_mode):
+                print(
+                    f"[ERROR] Destination '{rel_sidecar}' exists and is not a regular file.",
+                    file=sys.stderr,
+                )
+                return 1
+            if not force:
+                print(
+                    f"[ABORT] '{rel_sidecar}' already exists. Pass '--force' to overwrite.",
+                    file=sys.stderr,
+                )
+                return 1
+        if part_slug is not None:
+            primary_rel = f"{rel_asset}{SKIM_SIDECAR_SUFFIX}"
+            primary_st = _get_sidecar_lstat(primary_rel)
+            if primary_st is not None:
+                if stat.S_ISLNK(primary_st.st_mode):
+                    print(
+                        f"[SECURITY ERROR] Exit 2: Parent primary sidecar '{primary_rel}' is a symlink.",
+                        file=sys.stderr,
+                    )
+                    return 2
+                if not stat.S_ISREG(primary_st.st_mode):
+                    print(
+                        f"[ERROR] Parent primary sidecar '{primary_rel}' exists and is not a regular file.",
+                        file=sys.stderr,
+                    )
+                    return 1
+
+    explicit_primary_assets = {ra for ra, _, ps in dedup_specs if ps is None}
+    auto_primary_assets = [
+        ra
+        for ra in dict.fromkeys(ra for ra, _, ps in dedup_specs if ps is not None)
+        if ra not in explicit_primary_assets
+        and _get_sidecar_lstat(f"{ra}{SKIM_SIDECAR_SUFFIX}") is None
+    ]
+    primaries_to_create = list(
+        dict.fromkeys([ra for ra, _, ps in dedup_specs if ps is None] + auto_primary_assets)
+    )
+    needs_class_b = any(asset_meta_cache[ra][2] is not None for ra in primaries_to_create)
+    if needs_class_b:
+        trust_err = verify_required_plugin_trust(
+            root_real,
+            active_cfg,
+            allow_plugins=allow_plugins,
+            mode_label="--init-skim",
+            require_class_b=True,
+        )
+        if trust_err is not None:
+            print(trust_err, file=sys.stderr)
+            return 2
+
+    children_by_rel_asset: Dict[str, List[str]] = {}
+    for rel_asset, rel_sidecar, part_slug in dedup_specs:
+        if part_slug is not None:
+            children_by_rel_asset.setdefault(rel_asset, []).append(rel_sidecar.rsplit("/", 1)[-1])
+
+    planned_writes: Dict[Path, str] = {}
+    planned_rels: List[str] = []
+    primaries_created_set: Set[str] = set(primaries_to_create)
+
+    for rel_asset in primaries_to_create:
+        info, byte_size, matched_hyd = asset_meta_cache[rel_asset]
+        primary_rel = f"{rel_asset}{SKIM_SIDECAR_SUFFIX}"
+        primary_bytes, fallback_warn = _render_primary_skim_sidecar(
+            root_real,
+            rel_asset,
+            byte_size,
+            info,
+            active_cfg,
+            matched_hyd=matched_hyd,
+            child_fnames=children_by_rel_asset.get(rel_asset, ()),
+            run_hydrator=not dry_run,
+        )
+        if fallback_warn is not None:
+            print(fallback_warn, file=sys.stderr)
+        planned_writes[root_real / primary_rel] = primary_bytes.decode(
+            "utf-8", errors="replace"
+        ).replace("\r\n", "\n")
+        planned_rels.append(primary_rel)
+
+    for rel_asset, child_fnames in children_by_rel_asset.items():
+        if rel_asset in primaries_created_set:
+            continue
+        primary_rel = f"{rel_asset}{SKIM_SIDECAR_SUFFIX}"
+        primary_path = root_real / primary_rel
+        try:
+            existing_primary = primary_path.read_text(encoding="utf-8", errors="ignore").replace(
+                "\r\n", "\n"
+            )
+        except OSError as exc:
+            print(f"[ERROR] Failed to read existing '{primary_rel}': {exc}", file=sys.stderr)
+            return 1
+        updated_primary = _ensure_parent_skim_references_children(existing_primary, child_fnames)
+        if updated_primary != existing_primary:
+            planned_writes[primary_path] = updated_primary
+
+    for rel_asset, rel_sidecar, part_slug in dedup_specs:
+        if part_slug is None:
+            continue
+        info, byte_size, _ = asset_meta_cache[rel_asset]
+        child_lines = [
+            "# TOKENME SKIM SUB-SIDECAR",
+            f"# PARENT_SKIM_FILE: {rel_asset}{SKIM_SIDECAR_SUFFIX}",
+            f"# PAYLOAD_FILE: {rel_asset}",
+            f"# PAYLOAD_HASH: {info.source_hash}",
+            f"# PAYLOAD_BYTES: {byte_size} | EST_PAGES: {info.est_pages} | MODALITY: {info.modality} | PART: {part_slug}",
+            "# STATUS: UNHYDRATED_STUB",
+            "",
+            "[DETERMINISTIC_PRE_SCRAPE]",
+            f"Part_ID: {part_slug}",
+            f"Extracted_Metadata: {info.pre_scraped_meta}",
+            "",
+            "[AGENT_HYDRATION_REQUIRED]",
+            "Asset_Class: <PENDING: Manual_Chapter | Schematic_Sheet | Datasheet_Section | Workbook_Tab>",
+            f"Visual_Or_Content_Summary: <PENDING: 1-3 dense engineering sentence summary for part '{part_slug}'>",
+            "Page_Map_And_TOC:",
+            f"  - <PENDING: Map page or sheet slice covered by part '{part_slug}'>",
+            "Key_Specs_And_OCR:",
+            f"  - <PENDING: Critical extracted tables, pinouts, part numbers, or specs for part '{part_slug}'>",
+        ]
+        planned_writes[root_real / rel_sidecar] = "\n".join(child_lines) + "\n"
+        planned_rels.append(rel_sidecar)
+
+    if dry_run:
+        print(
+            f"[DRY-RUN] Would scaffold {len(planned_rels)} *.skim.txt sidecar stub(s): {', '.join(planned_rels)}."
+        )
+        return 0
+    atomic_commit_outputs(root_real, planned_writes, clean_stale_shards=False)
+    print(
+        f"[OK] Scaffolded {len(planned_rels)} *.skim.txt sidecar stub(s) ({', '.join(planned_rels)}). "
+        f"Hydrate <PENDING:...> fields and set '# STATUS: HYDRATED', then run '{eff_cmd} --sync'."
+    )
+    return 0
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    """Parse CLI flags, enforce mode hygiene, and dispatch init, sync, check, triage, ack, or scaffolders.
+
+    Why not evaluate --staged before --migrate-v3, reject --sync --compact, or dispatch
+    --init-config after load_repo_config(): --migrate-v3 --staged and --sync --compact
+    have existing regression assertions, and --init-config --force must repair corrupted/BOM configs.
+    """
+    cli_cmd = _cli_cmd_hint()
+    parser = build_arg_parser(cli_cmd)
+    try:
+        args = parser.parse_args(argv)
+    except SystemExit as exc:
+        if isinstance(exc.code, int):
+            return exc.code
+        return 0 if exc.code is None else 2
     if args.force_init:
         args.init = True
         args.force = True
@@ -13408,6 +14453,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if args.init_local and (
         args.init
         or args.force_init
+        or args.init_config
+        or bool(args.init_why)
+        or bool(args.init_skim)
         or args.sync
         or args.check
         or args.staged
@@ -13431,12 +14479,16 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         args.init
         or args.force_init
         or args.init_local
+        or args.init_config
+        or bool(args.init_why)
+        or bool(args.init_skim)
         or bool(args.ack)
         or args.override_budget is not None
         or args.dump_config
         or args.migrate_v3
         or args.trust_plugins
         or args.untrust_plugins
+        or args.staged
     ):
         print(
             "[ERROR] '--public-only' is valid only with '--sync', '--compact', '--check', or '--triage'.",
@@ -13452,6 +14504,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         or bool(args.ack)
         or args.init
         or args.init_local
+        or args.init_config
+        or bool(args.init_why)
+        or bool(args.init_skim)
         or args.sync
         or args.compact
         or args.dump_config
@@ -13460,7 +14515,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         or args.override_budget is not None
     ):
         print(
-            f"[ERROR] '--trust-plugins' and '--untrust-plugins' cannot be combined with other mode flags.",
+            "[ERROR] '--trust-plugins' and '--untrust-plugins' cannot be combined with other mode flags.",
             file=sys.stderr,
         )
         return 1
@@ -13472,6 +14527,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         or bool(args.ack)
         or args.init
         or args.init_local
+        or args.init_config
+        or bool(args.init_why)
+        or bool(args.init_skim)
+        or args.sync
         or args.force
         or args.force_init
         or args.dump_config
@@ -13491,6 +14550,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         or args.triage
         or args.init
         or args.init_local
+        or args.init_config
+        or bool(args.init_why)
+        or bool(args.init_skim)
         or args.sync
         or bool(args.ack)
         or args.compact
@@ -13506,6 +14568,63 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         )
         return 1
 
+    active_modes: Set[str] = set()
+    if args.init:
+        active_modes.add("--init")
+    if args.init_local:
+        active_modes.add("--init-local")
+    if args.init_config:
+        active_modes.add("--init-config")
+    if args.init_why:
+        active_modes.add("--init-why")
+    if args.init_skim:
+        active_modes.add("--init-skim")
+    if args.dump_config:
+        active_modes.add("--dump-config")
+    if args.migrate_v3:
+        active_modes.add("--migrate-v3")
+    if args.trust_plugins:
+        active_modes.add("--trust-plugins")
+    if args.untrust_plugins:
+        active_modes.add("--untrust-plugins")
+    if args.ack:
+        active_modes.add("--ack")
+    if args.override_budget is not None:
+        active_modes.add("--override-budget")
+    if args.sync:
+        active_modes.add("--sync")
+    if args.compact:
+        active_modes.add("--compact")
+    if args.check:
+        active_modes.add("--check")
+    if args.triage:
+        active_modes.add("--triage")
+
+    permitted_composite_modes = (
+        frozenset({"--sync", "--compact"}),
+        frozenset({"--triage", "--check"}),
+        frozenset({"--migrate-v3", "--compact"}),
+    )
+    if len(active_modes) >= 2 and frozenset(active_modes) not in permitted_composite_modes:
+        print(
+            f"[ERROR] Conflicting mode flags ({', '.join(sorted(active_modes))}); run one mode at a time.",
+            file=sys.stderr,
+        )
+        return 1
+
+    if args.force and not (
+        args.init
+        or args.init_local
+        or args.init_config
+        or bool(args.init_why)
+        or bool(args.init_skim)
+    ):
+        print(
+            "[ERROR] '--force' is valid only with '--init', '--init-local', '--init-config', '--init-why', or '--init-skim'.",
+            file=sys.stderr,
+        )
+        return 1
+
     if args.dump_config:
         print(DUMP_CONFIG_TEMPLATE)
         return 0
@@ -13514,6 +14633,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if not root_path.is_dir():
         print(f"[ERROR] Target directory does not exist: {root_path}", file=sys.stderr)
         return 1
+
+    if args.init_config:
+        return run_init_config(
+            root_path,
+            force=args.force,
+            dry_run=args.dry_run,
+            cli_cmd=cli_cmd,
+        )
 
     if args.untrust_plugins:
         return run_untrust_plugins(root_path)
@@ -13554,6 +14681,29 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             dry_run=args.dry_run,
             allow_plugins=args.allow_plugins,
             cfg=cfg,
+        )
+
+    if args.init_why:
+        return run_init_why(
+            root_path,
+            args.init_why,
+            force=args.force,
+            dry_run=args.dry_run,
+            cfg=cfg,
+            cli_cmd=cli_cmd,
+        )
+
+    if args.init_skim:
+        sidecar_leaf_len = args.leaf_len if args.leaf_len is not None else DEFAULT_LEAF_HASH_LEN
+        return run_init_skim(
+            root_path,
+            args.init_skim,
+            force=args.force,
+            dry_run=args.dry_run,
+            leaf_len=sidecar_leaf_len,
+            allow_plugins=args.allow_plugins,
+            cfg=cfg,
+            cli_cmd=cli_cmd,
         )
 
     effective_max_size_kb = (

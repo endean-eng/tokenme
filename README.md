@@ -37,9 +37,9 @@ flowchart TB
     end
     subgraph Engine["Zero-Dependency CLI & Verification Pipeline (tokenme / tokenme_sync.py v3.3.0)"]
         direction LR
-        Sync["--init / --init-local / --sync / --compact"]
+        Sync["--init / --init-local / --init-config / --init-why / --init-skim / --sync / --compact"]
         Triage["--triage / --ack / --trust-plugins"]
-        Check["--check / --check --staged / --public-only"]
+        Check["--check / --check --staged / --public-only / --version"]
     end
     Control ~~~ Engine
     Source --> Sync
@@ -128,6 +128,9 @@ Once populated, `--sync` self-consumes the bootstrap comments (`0` permanent pro
 | :--- | :--- | :--- |
 | `tokenme --init` | Cold-start scaffold (`TOKENME.txt` + default `AGENTS.md`) | Human (Day 1) |
 | `tokenme --init-local` | Scaffold untracked `.tokenme/config.local.json` (`config_version: 2`) & gitignored `TOKENME.local.txt` via `<git-common-dir>/info/exclude` (supports `--topology`, `--purpose`, `--gitignore`) | Human |
+| `tokenme --init-config` | Write canonical `config_version: 2` JSONC template directly to `.tokenme/config.json` (UTF-8 without BOM, LF endings) | Maintainer |
+| `tokenme --init-why <file>` | Scaffold co-located `<file>.why.txt` pre-mutation causal rationale sidecar stub(s) | Human / Agent |
+| `tokenme --init-skim <target>` | Scaffold `<asset>.skim.txt` or multi-stage `<asset>.<part>.skim.txt` opaque asset sidecar stub(s) | Human / Agent |
 | `tokenme --triage` | Zero-token maintenance work queue (`CLEAN` vs. `DIRTY` / `ADVISORIES`) | Agent / Pre-Commit |
 | `tokenme --sync` | Refresh `[L1-Ln]` spans, scrape `[ADRS]` blast-radius headers, flag `[SIG_DRIFT]`/`[ADR_DRIFT]`, & re-stamp `STATE_ROOT` | Agent / Git Hook |
 | `tokenme --ack <file>` | Acknowledge internal code, Tier-2 ADR, or `*.why.txt` anchor edits (`HUMAN_LOCKED` rows require interactive TTY CSPRNG confirmation) | Agent / Human |
@@ -136,6 +139,7 @@ Once populated, `--sync` self-consumes the bootstrap comments (`0` permanent pro
 | `tokenme --sync --compact` | Coalesce shrunk subdirectory shards ($\le 35\%$) and `TOKENME.decisions.txt` ($\le 65\%$ merge floor) into parent | Maintainer |
 | `tokenme --migrate-v3` | Atomically upgrade legacy v2.x manifests, `*.l3.txt` sidecars, `AGENTS.md`, and `.tokenme/config.json` (`v1 -> v2`) to `TOKENME` v3.0 | Maintainer |
 | `tokenme --dump-config` | Print canonical `config_version: 2` JSONC catalog for optional `.tokenme/config.json` overrides | Maintainer |
+| `tokenme --version` | Print CLI (`3.3.0`) and `TOKENME` specification (`v3.0`) version string (`-V` / `--version`) | Human / CI |
 | `tokenme --trust-plugins` | Inspect declared `.tokenme/plugins/*.py` SHA-256 digests and stamp untracked `git config --local` trust via TTY CSPRNG challenge | Human Only |
 | `tokenme --untrust-plugins` | Revoke local `git config --local` plugin execution trust keys | Human / Maintainer |
 | `tokenme ... --allow-plugins` | Per-invocation opt-in authorizing declared `.tokenme/plugins/*.py` execution in headless CI or non-Git archives | CI Pipeline |
@@ -143,7 +147,7 @@ Once populated, `--sync` self-consumes the bootstrap comments (`0` permanent pro
 
 ### Optional Per-Repository Configuration (`.tokenme/config.json`) & Scoped Plugins (`.tokenme/plugins/`)
 
-Repositories work out of the box with zero configuration. When you need custom sharding thresholds, cold-payload binary caps, additive ignore globs, domain-specific extension archetypes, or opt-in repository hooks (`ADR-024`), inspect the annotated `config_version: 2` JSONC reference catalog with `tokenme --dump-config` and commit a sparse `.tokenme/config.json` file:
+Repositories work out of the box with zero configuration. When you need custom sharding thresholds, cold-payload binary caps, additive ignore globs, domain-specific extension archetypes, or opt-in repository hooks (`ADR-024`), materialize a UTF-8 No-BOM `.tokenme/config.json` template via `tokenme --init-config` (or inspect the annotated `config_version: 2` JSONC reference catalog on stdout with `tokenme --dump-config`) and commit a sparse `.tokenme/config.json` file:
 
 ```jsonc
 {

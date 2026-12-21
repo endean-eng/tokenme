@@ -1,5 +1,5 @@
 # TOKENME_VERSION: 3.0
-# STATE_ROOT: eaf04eac
+# STATE_ROOT: a03dd9e2
 # ADR_COUNT: 25
 
 # === [PURPOSE] ===
@@ -8,19 +8,16 @@ BOUNDARY: Temporary fixtures and CLI invocations -> Verified exit codes, shards,
 RUNTIME: Python >= 3.9 unittest (Standard Library Only) [#sig:ff2074]
 
 # === [TOPOLOGY] ===
-# [SIG_DRIFT: Structural signature shifted (88391d -> 8010ae). Verify edge accuracy, then run `--ack` or delete [#sig:old] to re-lock.]
-# [SIG_DRIFT: Structural signature shifted (b1f317 -> dea74c). Verify edge accuracy, then run `--ack` or delete [#sig:old] to re-lock.]
-# [SIG_DRIFT: Structural signature shifted (393f98 -> 7a3fac). Verify edge accuracy, then run `--ack` or delete [#sig:old] to re-lock.]
-tests/harness.py::load_tokenme_sync_module -> tokenme_sync.py::main : Loads reference compiler module for in-process CLI suites [#sig:88391d]
-tests/harness.py::TokenmeTestCase -> tests/harness.py::hydrate_all_shards : Seeds temporary repositories and hydrates shards [#sig:b1f317]
-tests/harness.py::TokenmeTestCase -> tokenme_sync.py::main : Drives stdlib CLI verification suites [#sig:393f98]
+tests/harness.py::load_tokenme_sync_module -> tokenme_sync.py::main : Loads reference compiler module for in-process CLI suites [#sig:0a8b4a]
+tests/harness.py::TokenmeTestCase -> tests/harness.py::hydrate_all_shards : Seeds temporary repositories and hydrates shards [#sig:dea74c]
+tests/harness.py::TokenmeTestCase -> tokenme_sync.py::main : Drives stdlib CLI verification suites [#sig:66527c]
 tests/test_v2_4_1_adr021_packaging.py::TokenmeSyncV241ADR021PackagingTestSuite -> tokenme_sync.py::cli_entry : Verifies PEP 621 entrypoints [#sig:ceb172]
 
 # === [FILES] ===
 | Path & Span | Archetype & Budget | Hash (`content:struct`) | Deterministic AST / Structural Signature | Declarative Role & Invariants |
 | :--- | :--- | :--- | :--- | :--- |
 | `tests/__init__.py` `[L1-L1]` | `BARREL_INIT` (<=43 B) | `1d8f6b7d:eaefe1` | `module_script (no top-level class/def)` | Package marker for TOKENME test suites. |
-| `tests/harness.py` `[L1-L233]` | `TEST_SUITE` (<=123 B) | `6bbccb65:e23d08` | `classes=TokenmeTestCase(.setUp/0,.tearDown/0) ; defs=load_tokenme_sync_module/1:18-43, run_cli/...` | [SIG_DRIFT: 00db1d->e23d08] Shared CLI runner, module loader, and shard hydration helpers for test suites. |
+| `tests/harness.py` `[L1-L233]` | `TEST_SUITE` (<=123 B) | `6bbccb65:e23d08` | `classes=TokenmeTestCase(.setUp/0,.tearDown/0) ; defs=load_tokenme_sync_module/1:18-43, run_cli/...` | Shared CLI runner, module loader, and shard hydration helpers for test suites. |
 | `tests/test_v2_1_1_tokenme_sync.py` `[L1-L596]` | `TEST_SUITE` (<=162 B) | `90f5661c:1f2a90` | `classes=TokenmeSyncV211TestSuite[15m]` | Zero-dependency unittest suite verifying ADR-001 through ADR-016 invariants. |
 | `tests/test_v2_2_0_tokenme_sync.py` `[L1-L653]` | `TEST_SUITE` (<=175 B) | `3fa6c82f:324163` | `classes=TokenmeSyncV220TestSuite[9m]` | Zero-dependency unittest suite verifying ADR-018 v2.2 polyglot and drift-lock invariants. |
 | `tests/test_v2_2_1_adr017.py` `[L1-L500]` | `TEST_SUITE` (<=162 B) | `9ced841b:2e0e42` | `classes=TokenmeSyncV221ADR017TestSuite[7m]` | Zero-dependency unittest suite verifying ADR-017 non-blocking budget advisories, [#ovrd:xxxxxx] locks, TTY gating, and ADR-018 [SIG_DRIFT] composition. |
@@ -33,3 +30,4 @@ tests/test_v2_4_1_adr021_packaging.py::TokenmeSyncV241ADR021PackagingTestSuite -
 | `tests/test_v3_2_0_adr024_plugins.py` `[L1-L609]` | `TEST_SUITE` (<=173 B) | `2f6035ab:ffb0e4` | `classes=TokenmeSyncV320ADR024PluginsTestSuite[6m]` | Zero-dependency unittest suite verifying ADR-024 .tokenme/plugins/ path-jailing, TTY trust, Class A/B hooks, bare-CI check asymmetry, and timeouts. |
 | `tests/test_v3_2_0_hardening_regressions.py` `[L1-L689]` | `TEST_SUITE` (<=179 B) | `f4de694d:d691a2` | `classes=TokenmeSyncV320HardeningRegressionsTestSuite[6m]` | Unittest suite for Check: confinement, shard --check, glob ranges, --ack, and SVG hardening. |
 | `tests/test_v3_3_0_adr025_local_overlay.py` `[L1-L683]` | `TEST_SUITE` (<=179 B) | `62ee0b87:4d536c` | `classes=TokenmeSyncV330ADR025LocalOverlayTestSuite[7m]` | Zero-dependency unittest suite verifying ADR-025 TOKENME.local.txt overlay, config.local.json, --init-local, and LOCAL_STATE_ROOT invariants. |
+| `tests/test_v3_3_0_cli_help_and_scaffolders.py` `[L1-L601]` | `TEST_SUITE` (<=169 B) | `966480fd:0b36b2` | `classes=TokenmeSyncV330CLIHelpAndScaffoldersTestSuite[7m]` | Zero-dependency unittest suite verifying v3.3.0 grouped --help, -V/--version, --init-config, --init-why, --init-skim, and mode mutual exclusion. |
