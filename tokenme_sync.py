@@ -89,7 +89,6 @@ import argparse
 import ast
 import csv
 import datetime
-import fnmatch
 import hashlib
 import importlib.util
 import io
@@ -4585,32 +4584,77 @@ def load_ignore_patterns(root: Path, cfg: Optional[EffectiveConfig] = None) -> L
     )
 
 
-def _translate_fnmatch_safe(pat: str) -> str:
-    """Translate a glob pattern to a regex group, escaping malformed bracket ranges on re.error.
+def _translate_glob_body(pat: str, star_crosses_slash: bool) -> str:
+    """Translate glob wildcards and bracket classes into regex syntax without CPython 3.10+ range stripping.
 
-    # Why not wrap only the final re.compile('|'.join(...)) union in compile_ignore_spec:
-    # A single malformed range such as [2026-01] in .dockerignore/.rooignore would abort or
-    # drop all unioned DEFAULT_IGNORE_PATTERNS exclusions instead of isolating the bad pattern.
+    # Why not fnmatch.translate(pat): CPython >= 3.10 fnmatch.translate() silently deletes reversed
+    # sub-ranges inside non-empty [...] classes (turning 'archive_[2026-01]' into 'archive_[2021]'
+    # without raising re.error), causing literal bracketed directory names to evade ignore rules;
+    # collapsing consecutive '*' and scanning brackets via rfind/find avoids ReDoS backtracking.
     """
-    translated = fnmatch.translate(pat)
-    try:
-        re.compile(translated)
-        return f"(?:{translated})"
-    except re.error:
-        parts: List[str] = []
-        for ch in pat:
-            if ch == "*":
-                parts.append(".*")
-            elif ch == "?":
-                parts.append(".")
+    star_tok = ".*" if star_crosses_slash else "[^/]*"
+    qmark_tok = "." if star_crosses_slash else "[^/]"
+    out: List[str] = []
+    i = 0
+    n = len(pat)
+    last_close: Optional[int] = None
+    while i < n:
+        ch = pat[i]
+        i += 1
+        if ch == "*":
+            while i < n and pat[i] == "*":
+                i += 1
+            out.append(star_tok)
+        elif ch == "?":
+            out.append(qmark_tok)
+        elif ch == "[":
+            if last_close is None:
+                last_close = pat.rfind("]")
+            j = i
+            if j < n and pat[j] == "!":
+                j += 1
+            if j < n and pat[j] == "]":
+                j += 1
+            j = -1 if j > last_close else pat.find("]", j)
+            if j < 0:
+                out.append(r"\[")
             else:
-                parts.append(re.escape(ch))
-        fallback = f"(?s:{''.join(parts)})\\Z"
-        try:
-            re.compile(fallback)
-            return f"(?:{fallback})"
-        except re.error:
-            return f"(?:(?s:{re.escape(pat)})\\Z)"
+                raw_inner = pat[i:j]
+                if raw_inner.startswith("!"):
+                    prefix, rest = "^", raw_inner[1:]
+                elif raw_inner.startswith("^"):
+                    prefix, rest = r"\^", raw_inner[1:]
+                else:
+                    prefix, rest = "", raw_inner
+                escaped_rest = (
+                    rest.replace("\\", r"\\")
+                    .replace("[", r"\[")
+                    .replace("&", r"\&")
+                    .replace("~", r"\~")
+                    .replace("|", r"\|")
+                )
+                candidate_cls = f"[{prefix}{escaped_rest}]"
+                try:
+                    re.compile(candidate_cls)
+                except re.error:
+                    out.append(re.escape(f"[{raw_inner}]"))
+                else:
+                    out.append(candidate_cls)
+                i = j + 1
+        else:
+            out.append(re.escape(ch))
+    return "".join(out)
+
+
+def _translate_fnmatch_safe(pat: str) -> str:
+    """Translate a glob pattern into a compiled-validated regex group for compile_ignore_spec."""
+    body = _translate_glob_body(pat, star_crosses_slash=True)
+    candidate = f"(?s:{body})\\Z"
+    try:
+        re.compile(candidate)
+        return f"(?:{candidate})"
+    except re.error:
+        return f"(?:(?s:{re.escape(pat)})\\Z)"
 
 
 def compile_ignore_spec(
@@ -4792,43 +4836,8 @@ class _ScopedIgnoreRule:
 
 
 def _translate_gitignore_segment(seg: str) -> str:
-    out: List[str] = []
-    i = 0
-    n = len(seg)
-    while i < n:
-        ch = seg[i]
-        i += 1
-        if ch == "*":
-            out.append("[^/]*")
-        elif ch == "?":
-            out.append("[^/]")
-        elif ch == "[":
-            j = i
-            if j < n and seg[j] in ("!", "^"):
-                j += 1
-            if j < n and seg[j] == "]":
-                j += 1
-            while j < n and seg[j] != "]":
-                j += 1
-            if j >= n:
-                out.append(r"\[")
-            else:
-                stuff = seg[i:j].replace("\\", r"\\")
-                if stuff.startswith("!"):
-                    stuff = "^" + stuff[1:]
-                elif stuff.startswith("^"):
-                    stuff = r"\^" + stuff[1:]
-                candidate_cls = f"[{stuff}]"
-                try:
-                    re.compile(candidate_cls)
-                except re.error:
-                    out.append(re.escape(f"[{seg[i:j]}]"))
-                else:
-                    out.append(candidate_cls)
-                i = j + 1
-        else:
-            out.append(re.escape(ch))
-    return "".join(out)
+    """Translate a single .gitignore path segment without allowing '*' to cross '/'."""
+    return _translate_glob_body(seg, star_crosses_slash=False)
 
 
 def _parse_scoped_gitignore_lines(
@@ -4854,13 +4863,11 @@ def _parse_scoped_gitignore_lines(
         if not pat:
             continue
         if "/" not in pat:
+            seg_body = _translate_gitignore_segment(pat)
             try:
-                compiled_re = re.compile(fnmatch.translate(pat), flags)
+                compiled_re = re.compile(f"^{seg_body}\\Z", flags)
             except re.error:
-                try:
-                    compiled_re = re.compile(f"^{_translate_gitignore_segment(pat)}\\Z", flags)
-                except re.error:
-                    compiled_re = re.compile(f"^{re.escape(pat)}\\Z", flags)
+                compiled_re = re.compile(f"^{re.escape(pat)}\\Z", flags)
             rules.append(
                 _ScopedIgnoreRule(
                     scope_dir=scope_dir,
