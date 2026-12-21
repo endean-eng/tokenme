@@ -35,11 +35,11 @@ flowchart TB
         Config[".tokenme/config.json + .tokenme/plugins/ (Optional v2)"]
         Source["Source Tree, ADRs & Opaque Assets"]
     end
-    subgraph Engine["Zero-Dependency CLI & Verification Pipeline (tokenme / tokenme_sync.py v3.2.0)"]
+    subgraph Engine["Zero-Dependency CLI & Verification Pipeline (tokenme / tokenme_sync.py v3.3.0)"]
         direction LR
-        Sync["--init / --sync / --compact / --migrate-v3"]
+        Sync["--init / --init-local / --sync / --compact"]
         Triage["--triage / --ack / --trust-plugins"]
-        Check["--check / --check --staged"]
+        Check["--check / --check --staged / --public-only"]
     end
     Control ~~~ Engine
     Source --> Sync
@@ -78,7 +78,7 @@ AGENTS.md::* -> tokenme_sync.py::compute_merkle_state_root_from_text : Couples i
 | :--- | :--- | :--- | :--- | :--- |
 | `AGENTS.md` `[L1-L66]` | `GOVERNANCE` (<=78 B) | `003cf908:6b8110` | `secs=1. Context Triad, 2. Epistemic State...` | Imperative rules, [ADRS] routing, *.skim/*.why gates, read-only .tokenme/. |
 | `docs/assets/TOKENME_triad.png` `[INLINE_ASSET]` | `OPAQUE_ASSET` (<=88 B) | `5a6a4a1b:d92781` | `RASTER_IMAGE (2238x1157px) ; meta=NONE` | Architectural diagram contrasting README.md, AGENTS.md, and TOKENME.txt. |
-| `tokenme_sync.py` `[L1-L9900]` | `ORCHESTRATOR` (<=490 B) | `b29f501a:6ed4b6` | `classes=FileRecord... ; defs=main/1...` | Canonical v3.2.0 state compiler, scoped .tokenme/plugins/ Class A/B loader & TTY trust verifier, *.skim.txt/*.why.txt sidecar engine, config_version 2 validator, and Merkle verifier. |
+| `tokenme_sync.py` `[L1-L9900]` | `ORCHESTRATOR` (<=490 B) | `b29f501a:6ed4b6` | `classes=FileRecord... ; defs=main/1...` | Canonical v3.3.0 state compiler, local overlay (`TOKENME.local.txt` / `# LOCAL_STATE_ROOT`), scoped `.tokenme/plugins/` loader, `*.skim.txt`/`*.why.txt` sidecars, and Merkle verifier. |
 ```
 
 ---
@@ -127,10 +127,11 @@ Once populated, `--sync` self-consumes the bootstrap comments (`0` permanent pro
 | Command | Purpose | Typical Caller |
 | :--- | :--- | :--- |
 | `tokenme --init` | Cold-start scaffold (`TOKENME.txt` + default `AGENTS.md`) | Human (Day 1) |
+| `tokenme --init-local` | Scaffold untracked `.tokenme/config.local.json` (`config_version: 2`) & gitignored `TOKENME.local.txt` via `<git-common-dir>/info/exclude` (supports `--topology`, `--purpose`, `--gitignore`) | Human |
 | `tokenme --triage` | Zero-token maintenance work queue (`CLEAN` vs. `DIRTY` / `ADVISORIES`) | Agent / Pre-Commit |
 | `tokenme --sync` | Refresh `[L1-Ln]` spans, scrape `[ADRS]` blast-radius headers, flag `[SIG_DRIFT]`/`[ADR_DRIFT]`, & re-stamp `STATE_ROOT` | Agent / Git Hook |
 | `tokenme --ack <file>` | Acknowledge internal code, Tier-2 ADR, or `*.why.txt` anchor edits (`HUMAN_LOCKED` rows require interactive TTY CSPRNG confirmation) | Agent / Human |
-| `tokenme --check` | Read-only `< 2.0 ms` Merkle `STATE_ROOT`, `[ADRS]` coordinate gate, shard, & lock verification (`Exit 1`/`2`) | CI Pipeline |
+| `tokenme --check` | Read-only `< 2.0 ms` Merkle `STATE_ROOT`, `# LOCAL_STATE_ROOT` (when present), `[ADRS]` coordinate gate, shard, & lock verification (`Exit 1`/`2`; pass `--public-only` to skip local overlay) | CI Pipeline |
 | `tokenme --check --staged` | Pre-commit Git index vs. `TOKENME` manifest & working-tree parity gate (`Exit 1`/`2` on split/drift) | Pre-Commit Hook |
 | `tokenme --sync --compact` | Coalesce shrunk subdirectory shards ($\le 35\%$) and `TOKENME.decisions.txt` ($\le 65\%$ merge floor) into parent | Maintainer |
 | `tokenme --migrate-v3` | Atomically upgrade legacy v2.x manifests, `*.l3.txt` sidecars, `AGENTS.md`, and `.tokenme/config.json` (`v1 -> v2`) to `TOKENME` v3.0 | Maintainer |
@@ -201,6 +202,7 @@ Declared `.tokenme/plugins/*.py` scripts obey a zero-import stdlib contract (`PL
 * **Scoped `.tokenme/plugins/` Hooks, Untrusted-Clone Guards & Bare-CI Asymmetry (`ADR-024`):** Optional symlink-free `.tokenme/plugins/*.py` hooks (`PLUGIN_API_VERSION = 1`) support Class A `symbol_extractors` (in-process `importlib.util` lexers with `sys.dont_write_bytecode` isolation) and Class B `sidecar_hydrators` (timeout-bounded `PYTHONSAFEPATH=1` child subprocesses pre-hydrating `[COLD_PAYLOAD]` `*.skim.txt` sidecars with `UNHYDRATED_STUB` fallback). Canonical 64-hex LF SHA-256 plugin digests ($C_{\mathrm{plug}}$) fold into root `# STATE_ROOT`, while code execution requires untracked `git config --local` TTY CSPRNG approval (`--trust-plugins`) or `--allow-plugins`—with Class-B-only repositories passing bare `tokenme --check` at zero plugin execution cost.
 * **Hybrid `# === [ADRS] ===` Blast-Radius Indexing & `TOKENME.decisions.txt` Sharding (`ADR-020`):** Separates decision routing coordinates (`touchpoints`) and directed lineage (`Ext:`, `Pres:`, `Sup:`, `SupBy:`) from normative rule prose via Tier-1 multi-dialect stdlib header scraping (`* **Touchpoints:**`, YAML frontmatter, Nygard `## Status`) and Tier-2 hash-locked fallback, backed by touchpoint-stripped full-text hashing ($B_{\mathrm{strip}}$), `Exit 1` lexical anti-prose coordinate checks, inactive compaction, and hysteresis-gated `TOKENME.decisions.txt` ejection ($> 20$ ADRs).
 * **Dual-Surface PEP 621 Packaging & Invocation-Invariant `STATE_ROOT` (`ADR-021`):** Ships a zero-dependency `pyproject.toml` (`setuptools>=61.0`) exposing `tokenme`, `tokenme-sync`, `python -m tokenme`, and a `PYTHONSAFEPATH=1`-safe `tokenme-sync.py` wrapper around canonical root `tokenme_sync.py` (staying `INLINE_IN_ROOT`), pruning `*.egg-info`/`*.whl`/`*.egg` artifacts and adapting ephemeral terminal hints while keeping persisted disk templates 100% `sys.argv[0]`-invariant.
+* **Gitignored Local Overlay Manifest (`TOKENME.local.txt` & `# LOCAL_STATE_ROOT`, `ADR-025`):** Optional untracked `.tokenme/config.local.json` (`config_version: 2`) selects private/gitignored paths and `*IDR*.md` decision records into `TOKENME.local*.txt` shards verified by a decoupled `# LOCAL_STATE_ROOT` digest (excluding `AGENTS.md` and public `STATE_ROOT`). `tokenme --init-local` wires `/.tokenme/config.local.json` and `TOKENME.local*.txt` into `<git-common-dir>/info/exclude` by default (or existing `.gitignore` with `--gitignore`) without perturbing public `# STATE_ROOT`. Batched `git check-ignore` / `git ls-files` checks (`PRIVATE_PATH_NOT_GITIGNORED`) and `--check --staged` (`STAGED_LOCAL_OVERLAY_ARTIFACT`) fail closed (`Exit 2`) on any unignored, tracked, or force-staged local artifact or sidecar, while local `[TOPOLOGY]` edges validate one-way against $S_{\mathrm{pub}} \cup S_{\mathrm{loc}}$ (`--public-only` bypasses the local tree).
 
 ---
 
@@ -226,7 +228,7 @@ Deep-dive derivations, enterprise shared-drive schemas, and the complete Merkle-
 | **[`Complexity & Token Economics`](docs/papers/Complexity_and_Economics.md)** | Formal retrieval bounds, cumulative $\mathcal{O}(S^2)$ multi-turn billing analysis, and mipmap routing economics. |
 | **[`Enterprise Epistemics White Paper`](docs/papers/Enterprise_Epistemics_v2_0_Whitepaper.md)** | Extending `TOKENME` beyond Git into shared SMB/NTFS engineering drives via `/.tokenme/index.jsonl` and Levels 1–3 compliance. |
 | **[`Contributing Language Extractors`](docs/CONTRIBUTING_EXTRACTORS.md)** | Step-by-step stdlib lexer guide, `NativeExtractionResult` contract, and `unittest` template for adding non-Python `SYMBOL_EXTRACTORS` plugins. |
-| **[`Architecture Decision Records (ADR-001..024)`](docs/decisions/)** | Chronological, leaf-hashed engineering rationale and rejected-alternative postmortems governing every rule in `TOKENME` v2.0–v3.0 (`v3.2.0` CLI). |
+| **[`Architecture Decision Records (ADR-001..025)`](docs/decisions/)** | Chronological, leaf-hashed engineering rationale and rejected-alternative postmortems governing every rule in `TOKENME` v2.0–v3.0 (`v3.3.0` CLI). |
 
 ---
 

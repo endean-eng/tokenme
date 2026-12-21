@@ -1,6 +1,6 @@
 # TOKENME_VERSION: 3.0
-# STATE_ROOT: 001b050f
-# ADR_COUNT: 24
+# STATE_ROOT: a1c54be5
+# ADR_COUNT: 25
 
 # === [PURPOSE] ===
 SYSTEM: Normative TOKENME specifications, complexity white papers, extractor guides, and triad diagrams.
@@ -8,6 +8,8 @@ BOUNDARY: Specification prose and architecture visuals -> Human maintainers and 
 RUNTIME: Markdown (CC-BY 4.0) & PNG Assets [#sig:f1a451]
 
 # === [TOPOLOGY] ===
+# [SIG_DRIFT: Structural signature shifted (82e699 -> 9e744d). Verify edge accuracy, then run `--ack` or delete [#sig:old] to re-lock.]
+# [SIG_DRIFT: Structural signature shifted (ea403b -> b85b08). Verify edge accuracy, then run `--ack` or delete [#sig:old] to re-lock.]
 docs/CONTRIBUTING_EXTRACTORS.md::* -> tokenme_sync.py::NativeExtractionResult : Documents stdlib SYMBOL_EXTRACTORS contributor contract [#sig:45cead]
 docs/papers/TOKENME_v2_2_Specification.md::* -> tokenme_sync.py::build_documents : Formalizes sharding, archetype budgets, and Merkle rules [#sig:82e699]
 docs/assets/TOKENME_triad.png::* -> README.md::* : Illustrates Context Triad separation across README, AGENTS, and TOKENME [#sig:ea403b]

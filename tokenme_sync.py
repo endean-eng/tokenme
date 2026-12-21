@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-tokenme_sync.py (v3.2.0)
+tokenme_sync.py (v3.3.0)
 Zero-dependency, fail-closed structural reference scaffolder, polymorphic AST/polyglot
 signature locker, hop-distance sharding & hysteresis engine, deterministic agent triage
 dispatcher, and Multi-Tier Merkle state synchronizer for the TOKENME (v3.0) specification.
@@ -21,6 +21,12 @@ Implements & Harmonizes:
   - ADR-022: Depth-Agnostic Role Nomenclature, Multi-Stage *.skim.txt Sidecars, and Atomic --migrate-v3
   - ADR-023: Opt-In Causal *.why.txt Write-Gate Sidecars, HUMAN_LOCKED TTY Ack Gates, and Stdlib .svg Geometry Normalization
   - ADR-024: Scoped .tokenme/plugins/ Hook Architecture, Untrusted-Clone Execution Guards, and Class A/B Check Asymmetry
+  - ADR-025: Gitignored Local Overlay Manifest (TOKENME.local.txt), Untracked Selector Config, and LOCAL_STATE_ROOT
+
+Changelog (v3.3.0):
+  - Added gitignored local overlay manifest (TOKENME.local.txt), untracked .tokenme/config.local.json (config_version: 2) selector, and decoupled # LOCAL_STATE_ROOT Merkle verification.
+  - Added tokenme --init-local (--topology, --purpose, --gitignore) scaffolding with <git-common-dir>/info/exclude default wiring and --public-only execution filter.
+  - Added batched fail-closed Git isolation checks (PRIVATE_PATH_NOT_GITIGNORED, ORPHANED_LOCAL_MANIFEST, STAGED_LOCAL_OVERLAY_ARTIFACT), asymmetric S_pub U S_loc [TOPOLOGY] validation, and transparent --ack / --override-budget routing.
 
 Changelog (v3.2.0):
   - Added opt-in .tokenme/plugins/ Class A symbol_extractors (importlib.util with sys.dont_write_bytecode) and subprocess-bounded Class B sidecar_hydrators (PLUGIN_API_VERSION = 1) with custom [COLD_PAYLOAD] routing and UNHYDRATED_STUB timeout fallback.
@@ -105,10 +111,36 @@ import tempfile
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable, Dict, FrozenSet, List, Optional, Sequence, Set, Tuple, Union
+from typing import Callable, Dict, FrozenSet, Iterator, List, Optional, Sequence, Set, Tuple, Union
 
-VERSION = "3.2.0"
+VERSION = "3.3.0"
 SPEC_VERSION = "3.0"
+LOCAL_CONFIG_REL_PATH = ".tokenme/config.local.json"
+LOCAL_ROOT_MANIFEST_NAME = "TOKENME.local.txt"
+LOCAL_DECISIONS_SHARD_FILENAME = "TOKENME.local.decisions.txt"
+LOCAL_SHARD_PREFIX = "TOKENME.local"
+LOCAL_STATE_ROOT_KEY = "LOCAL_STATE_ROOT"
+LOCAL_OVERLAY_IGNORE_PATTERNS: Tuple[str, str] = (
+    "/.tokenme/config.local.json",
+    "TOKENME.local*.txt",
+)
+LOCAL_STATE_ROOT_PATTERN = re.compile(
+    r"^(#\s*LOCAL_STATE_ROOT:\s*)([0-9a-fA-F]{6,64}|PENDING|MASKED_LOCAL_STATE_ROOT)(\s*)$",
+    re.MULTILINE,
+)
+_LOCAL_CONFIG_KEYS: FrozenSet[str] = frozenset(
+    {
+        "$schema",
+        "config_version",
+        "include_paths",
+        "include_globs",
+        "decision_paths",
+        "decision_globs",
+        "exclude_globs",
+        "include_topology",
+        "include_purpose",
+    }
+)
 PLUGIN_API_VERSION = 1
 DEFAULT_PLUGIN_TIMEOUT_SEC = 15
 MIN_PLUGIN_TIMEOUT_SEC = 1
@@ -284,7 +316,7 @@ _RE_INACTIVE_TP = re.compile(r"^\[INACTIVE(?:\s*->\s*(?:ADR|IDR|DEC)-[A-Za-z0-9]
 _RE_INLINE_ADR_DRIFT = re.compile(r"^\[ADR_DRIFT:\s*([0-9a-fA-F]{6,64})->([0-9a-fA-F]{6,64})\]\s*")
 _RE_SECTION_BANNER_TOKEN = re.compile(r"^#\s*===\s*\[[A-Za-z0-9_-]+\]\s*===$")
 _RE_DECISIONS_PTR = re.compile(
-    r"^#\s*DECISIONS_SHARD:\s*\./TOKENME\.decisions\.txt\s*\(total=(\d+),\s*active=(\d+)\)\s*$"
+    r"^#\s*DECISIONS_SHARD:\s*\./(TOKENME(?:\.local)?\.decisions\.txt)\s*\(total=(\d+),\s*active=(\d+)\)\s*$"
 )
 _RE_LEGACY_V2_VERSION_HDR = re.compile(r"^#\s*TOKENME_VERSION:\s*2\.", re.MULTILINE)
 _RE_LEGACY_V2_DECISIONS_PTR = re.compile(r"^#\s*L2_DECISIONS_SHARD:", re.MULTILINE)
@@ -311,14 +343,14 @@ UNFILLED_PLACEHOLDER_PATTERNS: Tuple[str, ...] = UNFILLED_ROLE_PLACEHOLDERS
 DEFAULT_AGENTS_MD_TEMPLATE = """# AGENTS.md — Agentic Governance & Epistemic Routing Laws
 
 ### Epistemic State & Declarative Sync (`TOKENME` v3.0)
-- Read `./TOKENME.txt` (and any mounted child shards relevant to your scope) BEFORE executing broad directory searches (`grep`, `find`) or full-file reads. Use `[Lstart-Lend]` coordinates for surgical line-range reads.
-- Treat `# === [ADRS] ===` (and `./TOKENME.decisions.txt` when mounted) strictly as a blast-radius routing index: whenever a task touches a file, symbol, CLI flag, section, or parent ADR listed in an active (`Proposed`, `Accepted`, or `Implemented`) row's `touchpoints` or `lineage`, read that full ADR `.md` file before proposing or writing mutations. Keep ADR `touchpoints` strictly noun-only (zero summary verbs or sentence punctuation).
+- Read `./TOKENME.txt` (and `./TOKENME.local.txt` if present, plus any mounted child shards relevant to your scope) BEFORE executing broad directory searches (`grep`, `find`) or full-file reads. Use `[Lstart-Lend]` coordinates for surgical line-range reads.
+- Treat `# === [ADRS] ===` (and `./TOKENME.decisions.txt` or `./TOKENME.local.decisions.txt` when mounted) strictly as a blast-radius routing index: whenever a task touches a file, symbol, CLI flag, section, or parent ADR listed in an active (`Proposed`, `Accepted`, or `Implemented`) row's `touchpoints` or `lineage`, read that full ADR `.md` file before proposing or writing mutations. Keep ADR `touchpoints` strictly noun-only (zero summary verbs or sentence punctuation).
 - For `[INLINE_ASSET]` entries, inspect the rendered asset with its pre-scraped metadata and summarize inline; for `[COLD_PAYLOAD]` entries, read the co-located `*.skim.txt` sidecar (and any `<asset>.<part>.skim.txt` sub-sidecar) first before slicing the cold binary.
 - Run `python tokenme-sync.py --triage` to locate `[BOOTSTRAP_REQUIRED]`, `[STALE_EDGE]`, `[SIG_DRIFT]` (including inline `[SIG_DRIFT: s0->s1]` in `[FILES]` Column 5), or `STALE_HASH` items across shards without reading clean manifests.
 - Resolve `[SIG_DRIFT: s0->s1]` in `[FILES]` Column 5 by updating or verifying the declarative summary and deleting the `[SIG_DRIFT: ...]` prefix (or run `python tokenme-sync.py --ack <path>` when shell execution is permitted and the contract is unchanged).
 - For non-Python files referenced by `[TOPOLOGY]` anchors, replace `[AGENT_POPULATE_SYMBOLS]` in `[FILES]` Column 4 with `syms=[fnA, Class.method]` or `keys=[k1, k2]`; unreferenced `[AGENT_POPULATE_SYMBOLS]` stubs are non-blocking advisories.
 - Never write freeform prose in `[PURPOSE]` or `[TOPOLOGY]`; strictly obey the inline `SYSTEM:`/`BOUNDARY:`/`RUNTIME:` and `<File::Anchor> -> <File::Anchor> : <Mechanism>` grammars. Never manually write `[#sig:xxxxxx]` tags; let `python tokenme-sync.py` auto-stamp cryptographic locks.
-- Treat `.tokenme/` (`.tokenme/config.json` and `.tokenme/plugins/`) as human-governed and read-only; never create, modify, or run `--trust-plugins` / `--allow-plugins` on `.tokenme/` artifacts to alter thresholds, ignore rules, or plugin hooks.
+- Treat `.tokenme/` (`.tokenme/config.json`, `.tokenme/config.local.json`, and `.tokenme/plugins/`) as human-governed and read-only; never create, modify, or run `--trust-plugins` / `--allow-plugins` on `.tokenme/` artifacts to alter thresholds, ignore rules, or plugin hooks.
 - Enforce Comment-First Precedence: keep localized rationale and tombstones in inline comments on hand-maintained source code; reserve opt-in `<filename>.<ext>.why.txt` sidecars for comment-hostile/regenerated artifacts (`.json`, `.csv`, `.svg`, `.step`, binaries) and whole-file invariants. Before mutating, interpolating, or deleting any file badged `[+why]` (or any non-code asset edited directly), check for and read any adjacent `<filename>.<ext>.why.txt` sidecar.
 """
 
@@ -489,6 +521,22 @@ class EffectiveConfig:
     config_delta_bytes: Optional[bytes] = None
     plugin_digests: Tuple[Tuple[str, str], ...] = ()
     plugin_preimage_bytes: Optional[bytes] = None
+
+
+@dataclass(frozen=True)
+class LocalOverlayConfig:
+    """Validated .tokenme/config.local.json (config_version: 2) selector configuration."""
+
+    config_present: bool = False
+    config_version: int = 2
+    schema_url: Optional[str] = None
+    include_paths: Tuple[str, ...] = ()
+    include_globs: Tuple[str, ...] = ()
+    decision_paths: Tuple[str, ...] = ()
+    decision_globs: Tuple[str, ...] = ()
+    exclude_globs: Tuple[str, ...] = ()
+    include_topology: bool = False
+    include_purpose: bool = False
 
 
 DEFAULT_EFFECTIVE_CONFIG = EffectiveConfig()
@@ -681,22 +729,40 @@ def _reject_nonfinite_json_constant(token: str) -> object:
     )
 
 
-def parse_jsonc_config_text(raw_text: str) -> Dict[str, object]:
+def parse_jsonc_config_text(
+    raw_text: str, source_label: str = ".tokenme/config.json"
+) -> Dict[str, object]:
     """Parse stripped JSONC configuration text while rejecting duplicate keys and non-finite constants."""
     stripped = strip_jsonc_comments(raw_text)
+
+    def _dup_hook(pairs: List[Tuple[str, object]]) -> Dict[str, object]:
+        out: Dict[str, object] = {}
+        for k, v in pairs:
+            if k in out:
+                raise ConfigValidationError(
+                    f"Duplicate JSON key '{k}' in '{source_label}'."
+                )
+            out[k] = v
+        return out
+
+    def _nonfinite_hook(token: str) -> object:
+        raise ConfigValidationError(
+            f"Non-finite JSON constant '{token}' is not permitted in '{source_label}'."
+        )
+
     try:
         parsed = json.loads(
             stripped,
-            object_pairs_hook=_reject_duplicate_json_keys,
-            parse_constant=_reject_nonfinite_json_constant,
+            object_pairs_hook=_dup_hook,
+            parse_constant=_nonfinite_hook,
         )
     except json.JSONDecodeError as exc:
         raise ConfigValidationError(
-            f"Invalid JSONC syntax in '.tokenme/config.json' at line {exc.lineno}, column {exc.colno}: {exc.msg}"
+            f"Invalid JSONC syntax in '{source_label}' at line {exc.lineno}, column {exc.colno}: {exc.msg}"
         ) from exc
     if not isinstance(parsed, dict):
         raise ConfigValidationError(
-            "Top-level value in '.tokenme/config.json' must be a JSON object."
+            f"Top-level value in '{source_label}' must be a JSON object."
         )
     return parsed
 
@@ -1289,26 +1355,27 @@ def _validate_config_object(
     )
 
 
-def _read_repo_config_text(root: Path) -> Optional[str]:
+def _read_repo_config_text(root: Path, filename: str = "config.json") -> Optional[str]:
     """Read raw UTF-8 .tokenme/config.json text after enforcing symlink and BOM guards."""
     control_dir = root / ".tokenme"
-    cfg_path = control_dir / "config.json"
-    if os.path.lexists(control_dir) and control_dir.is_symlink():
+    rel_label = f".tokenme/{filename}"
+    cfg_path = control_dir / filename
+    if os.path.lexists(control_dir) and os.path.islink(control_dir):
         raise ConfigValidationError("Control-plane directory '.tokenme' cannot be a symlink.")
     if not os.path.lexists(cfg_path):
         return None
-    if cfg_path.is_symlink() or not cfg_path.is_file():
-        raise ConfigValidationError("'.tokenme/config.json' must be a regular non-symlink file.")
+    if os.path.islink(cfg_path) or not cfg_path.is_file():
+        raise ConfigValidationError(f"'{rel_label}' must be a regular non-symlink file.")
     try:
         raw_bytes = cfg_path.read_bytes()
     except OSError as exc:
-        raise ConfigValidationError(f"Failed to read '.tokenme/config.json': {exc}") from exc
+        raise ConfigValidationError(f"Failed to read '{rel_label}': {exc}") from exc
     if raw_bytes.startswith(_BOM_PREFIXES):
-        raise ConfigValidationError("'.tokenme/config.json' must be UTF-8 without BOM.")
+        raise ConfigValidationError(f"'{rel_label}' must be UTF-8 without BOM.")
     try:
         return raw_bytes.decode("utf-8", errors="strict")
     except UnicodeDecodeError as exc:
-        raise ConfigValidationError(f"'.tokenme/config.json' is not valid UTF-8: {exc}") from exc
+        raise ConfigValidationError(f"'{rel_label}' is not valid UTF-8: {exc}") from exc
 
 
 def load_repo_config(root: Path) -> EffectiveConfig:
@@ -1318,6 +1385,152 @@ def load_repo_config(root: Path) -> EffectiveConfig:
         return DEFAULT_EFFECTIVE_CONFIG
     parsed = parse_jsonc_config_text(raw_text)
     return _validate_config_object(parsed, root=root)
+
+
+def is_local_overlay_manifest(path_or_name: str) -> bool:
+    """Return True if path_or_name is TOKENME.local.txt or a TOKENME.local.*.txt overlay shard."""
+    name = path_or_name.replace("\\", "/").rsplit("/", 1)[-1]
+    low = name.lower()
+    return low == "tokenme.local.txt" or (
+        low.startswith("tokenme.local.") and low.endswith(".txt")
+    )
+
+
+is_local_manifest_filename = is_local_overlay_manifest
+
+
+def _validate_local_selector_list(raw_val: object, key_name: str) -> Tuple[str, ...]:
+    """Validate and deduplicate relative POSIX path/glob selectors for config.local.json."""
+    # Why: Rejecting .git, .tokenme, TOKENME*.txt, and *.skim/*.why.txt prevents selector loops and self-referential manifests.
+    if not isinstance(raw_val, list):
+        raise ConfigValidationError(
+            f"Config key '{key_name}' in '{LOCAL_CONFIG_REL_PATH}' must be a list of strings."
+        )
+    cleaned: List[str] = []
+    for entry in raw_val:
+        if not isinstance(entry, str) or not entry or entry != entry.strip():
+            raise ConfigValidationError(
+                f"Entries in '{key_name}' must be non-empty trimmed strings."
+            )
+        if (
+            "\x00" in entry
+            or "\\" in entry
+            or entry.startswith("/")
+            or _RE_DRIVE_PREFIX.match(entry) is not None
+            or Path(entry).is_absolute()
+        ):
+            raise ConfigValidationError(
+                f"Invalid relative POSIX selector in '{key_name}': '{entry}'."
+            )
+        trimmed = entry.rstrip("/")
+        if not trimmed:
+            raise ConfigValidationError(
+                f"Empty selector after trimming in '{key_name}': '{entry}'."
+            )
+        segs = trimmed.split("/")
+        if any(seg in ("", ".", "..") or seg.lower() in (".git", ".tokenme") for seg in segs):
+            raise ConfigValidationError(
+                f"Forbidden path segment in '{key_name}': '{entry}'."
+            )
+        last_low = segs[-1].lower()
+        if (
+            (last_low.startswith("tokenme") and last_low.endswith(".txt"))
+            or last_low.endswith(".skim.txt")
+            or last_low.endswith(".why.txt")
+            or last_low.endswith(".l3.txt")
+        ):
+            raise ConfigValidationError(
+                f"Forbidden manifest or sidecar target in '{key_name}': '{entry}'."
+            )
+        cleaned.append(trimmed)
+    return tuple(dict.fromkeys(cleaned))
+
+
+def load_local_config(root: Path) -> Optional[LocalOverlayConfig]:
+    """Load and validate optional .tokenme/config.local.json against ADR-025 rules, or return None."""
+    raw_text = _read_repo_config_text(root, filename="config.local.json")
+    if raw_text is None:
+        return None
+    raw_cfg = parse_jsonc_config_text(raw_text, source_label=LOCAL_CONFIG_REL_PATH)
+    _check_cfg_allowlist(raw_cfg, _LOCAL_CONFIG_KEYS, LOCAL_CONFIG_REL_PATH)
+    schema_url: Optional[str] = None
+    if "$schema" in raw_cfg:
+        if not isinstance(raw_cfg["$schema"], str):
+            raise ConfigValidationError(
+                f"Config key '$schema' in '{LOCAL_CONFIG_REL_PATH}' must be a string."
+            )
+        schema_url = raw_cfg["$schema"]
+    cfg_ver = (
+        _require_cfg_int(raw_cfg["config_version"], "config_version")
+        if "config_version" in raw_cfg
+        else 2
+    )
+    if cfg_ver != 2:
+        raise ConfigValidationError(
+            f"Unsupported config_version '{cfg_ver}' in '{LOCAL_CONFIG_REL_PATH}'; expected 2."
+        )
+    inc_topo = raw_cfg.get("include_topology", False)
+    if not isinstance(inc_topo, bool):
+        raise ConfigValidationError(
+            f"Config key 'include_topology' in '{LOCAL_CONFIG_REL_PATH}' must be a boolean."
+        )
+    inc_purp = raw_cfg.get("include_purpose", False)
+    if not isinstance(inc_purp, bool):
+        raise ConfigValidationError(
+            f"Config key 'include_purpose' in '{LOCAL_CONFIG_REL_PATH}' must be a boolean."
+        )
+    include_paths = (
+        _validate_local_selector_list(raw_cfg["include_paths"], "include_paths")
+        if "include_paths" in raw_cfg
+        else ()
+    )
+    include_globs = (
+        _validate_local_selector_list(raw_cfg["include_globs"], "include_globs")
+        if "include_globs" in raw_cfg
+        else ()
+    )
+    decision_paths = (
+        _validate_local_selector_list(raw_cfg["decision_paths"], "decision_paths")
+        if "decision_paths" in raw_cfg
+        else ()
+    )
+    decision_globs = (
+        _validate_local_selector_list(raw_cfg["decision_globs"], "decision_globs")
+        if "decision_globs" in raw_cfg
+        else ()
+    )
+    exclude_globs = (
+        _validate_local_selector_list(raw_cfg["exclude_globs"], "exclude_globs")
+        if "exclude_globs" in raw_cfg
+        else ()
+    )
+    return LocalOverlayConfig(
+        config_present=True,
+        config_version=cfg_ver,
+        schema_url=schema_url,
+        include_paths=include_paths,
+        include_globs=include_globs,
+        decision_paths=decision_paths,
+        decision_globs=decision_globs,
+        exclude_globs=exclude_globs,
+        include_topology=inc_topo,
+        include_purpose=inc_purp,
+    )
+
+
+def canonical_local_config_bytes(cfg: LocalOverlayConfig) -> bytes:
+    """Serialize normalized LocalOverlayConfig (excluding $schema) for LOCAL_STATE_ROOT hashing."""
+    payload = {
+        "config_version": cfg.config_version,
+        "decision_globs": list(cfg.decision_globs),
+        "decision_paths": list(cfg.decision_paths),
+        "exclude_globs": list(cfg.exclude_globs),
+        "include_globs": list(cfg.include_globs),
+        "include_paths": list(cfg.include_paths),
+        "include_purpose": cfg.include_purpose,
+        "include_topology": cfg.include_topology,
+    }
+    return json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
 
 
 def _probe_git_paths_status(
@@ -1827,6 +2040,7 @@ def sync_why_sidecars(
     discovered_why_sidecars: Sequence[Path],
     records: Sequence[FileRecord],
     workspace_sig_map: Dict[str, Dict[str, str]],
+    valid_targets: Optional[Set[str]] = None,
 ) -> Tuple[Dict[Path, str], Dict[str, bytes]]:
     """Stamp unstamped [#sig] / [#check_sig] locks on valid *.why.txt sidecars and badge parent FileRecords."""
     # Why: Never overwrite existing drifted [#sig] or [#check_sig] locks during --sync; only --ack updates drifted locks.
@@ -1843,10 +2057,13 @@ def sync_why_sidecars(
         target_rec = rec_map.get(parsed.expected_target)
         if target_rec is not None:
             target_rec.has_why_sidecar = True
+        target_known = target_rec is not None or (
+            valid_targets is not None and parsed.expected_target in valid_targets
+        )
         if (
             not parsed.syntax_errors
             and parsed.declared_target == parsed.expected_target
-            and target_rec is not None
+            and target_known
         ):
             target_sigs = workspace_sig_map.get(parsed.expected_target, {})
             row_sigs: List[Tuple[Optional[str], Optional[str]]] = []
@@ -2449,6 +2666,9 @@ class HarvestedShardState:
     adr_rows: List[HarvestedADRRow] = field(default_factory=list)
     adr_row_map: Dict[str, HarvestedADRRow] = field(default_factory=dict)
     decisions_ptr: Optional[Tuple[int, int]] = None
+    decisions_ptr_target: Optional[str] = None
+    has_purpose_section: bool = False
+    has_topology_section: bool = False
     has_adr_bootstrap_header: bool = False
     shard_roots: Dict[str, str] = field(default_factory=dict)
     file_rows: List[HarvestedRow] = field(default_factory=list)
@@ -4350,6 +4570,7 @@ def discover_adr_records(
     include_sigs: bool = True,
     ignore_ctx: Optional[_WorkspaceIgnoreContext] = None,
     cfg: Optional[EffectiveConfig] = None,
+    excluded_rel_paths: Optional[Set[str]] = None,
 ) -> List[ADRRecord]:
     """Discover ADR files, enforce unique ID/leaf-hash gates, and optionally extract anchor_sigs."""
     if not (6 <= leaf_len <= 64):
@@ -4360,10 +4581,6 @@ def discover_adr_records(
         return []
 
     ctx = ignore_ctx if ignore_ctx is not None else _build_workspace_ignore_context(root, cfg=active_cfg)
-    records: List[ADRRecord] = []
-    seen_hashes: Dict[str, str] = {}
-    seen_ids: Dict[str, str] = {}
-
     candidate_paths: List[Path] = []
     for d in dirs:
         rel_d = d.relative_to(root).as_posix()
@@ -4379,10 +4596,26 @@ def discover_adr_records(
         for p in d.iterdir():
             if p.is_file() and not p.is_symlink() and p.suffix.lower() == ".md" and p.name.lower() not in IGNORED_DECISION_FILES:
                 rel_posix = p.relative_to(root).as_posix()
+                if excluded_rel_paths is not None and rel_posix in excluded_rel_paths:
+                    continue
                 if ctx.is_file_excluded(rel_posix, p.name):
                     continue
                 candidate_paths.append(p)
 
+    return _parse_and_validate_adr_files(root, candidate_paths, leaf_len, include_sigs=include_sigs)
+
+
+def _parse_and_validate_adr_files(
+    root: Path,
+    candidate_paths: Sequence[Path],
+    leaf_len: int,
+    include_sigs: bool = True,
+) -> List[ADRRecord]:
+    if not (6 <= leaf_len <= 64):
+        raise ValueError("leaf_len must be between 6 and 64 hex characters.")
+    records: List[ADRRecord] = []
+    seen_hashes: Dict[str, str] = {}
+    seen_ids: Dict[str, str] = {}
     for path in sorted(candidate_paths, key=lambda p: p.relative_to(root).as_posix()):
         rec = parse_adr_metadata(path, root, leaf_len, include_sigs=include_sigs)
         if rec.record_id in seen_ids:
@@ -4399,6 +4632,16 @@ def discover_adr_records(
         seen_hashes[rec.leaf_hash] = rec.rel_posix
         records.append(rec)
     return records
+
+
+def discover_local_adr_records(
+    root: Path,
+    decision_files: Sequence[Path],
+    leaf_len: int = DEFAULT_ADR_HASH_LEN,
+    include_sigs: bool = True,
+) -> List[ADRRecord]:
+    filtered = [p for p in decision_files if p.is_file() and not p.is_symlink()]
+    return _parse_and_validate_adr_files(root, filtered, leaf_len, include_sigs=include_sigs)
 
 
 def serialize_plugin_digests_preimage(
@@ -4474,6 +4717,42 @@ def stamp_state_root_in_text(
     return stamped, digest
 
 
+def compute_local_merkle_state_root_from_text(
+    tokenme_text: str,
+    root_len: int = DEFAULT_ROOT_HASH_LEN,
+    local_config_bytes: Optional[bytes] = None,
+    why_sidecars_bytes: Optional[bytes] = None,
+) -> str:
+    if not (8 <= root_len <= 64):
+        raise ValueError("root_len must be between 8 and 64 hex characters.")
+    norm_tokenme = tokenme_text.replace("\r\n", "\n").strip()
+    masked_tokenme = LOCAL_STATE_ROOT_PATTERN.sub(
+        r"\g<1>MASKED_LOCAL_STATE_ROOT\g<3>", norm_tokenme
+    ).encode("utf-8")
+    parts: List[bytes] = [local_config_bytes if local_config_bytes is not None else b""]
+    if why_sidecars_bytes is not None:
+        parts.append(why_sidecars_bytes)
+    parts.append(masked_tokenme)
+    combined = b"\n---\n".join(parts)
+    return hashlib.sha256(combined).hexdigest()[:root_len]
+
+
+def stamp_local_state_root_in_text(
+    tokenme_text: str,
+    root_len: int = DEFAULT_ROOT_HASH_LEN,
+    local_config_bytes: Optional[bytes] = None,
+    why_sidecars_bytes: Optional[bytes] = None,
+) -> Tuple[str, str]:
+    digest = compute_local_merkle_state_root_from_text(
+        tokenme_text,
+        root_len=root_len,
+        local_config_bytes=local_config_bytes,
+        why_sidecars_bytes=why_sidecars_bytes,
+    )
+    stamped = LOCAL_STATE_ROOT_PATTERN.sub(rf"\g<1>{digest}\g<3>", tokenme_text)
+    return stamped, digest
+
+
 # --- Repository Scanning & Polymorphic Extraction ---
 
 def _has_own_git_marker(root: Path) -> bool:
@@ -4502,8 +4781,7 @@ def _has_nested_git_ancestor(root: Path, rel_posix: str) -> bool:
     return False
 
 
-def resolve_git_info_exclude_fallback(root: Path) -> Optional[Path]:
-    """Resolve <common-dir>/info/exclude in pure Python without triggering POSIX ENOTDIR."""
+def _resolve_git_common_dir(root: Path) -> Optional[Path]:
     try:
         dot_git = root / ".git"
         if not os.path.lexists(dot_git):
@@ -4537,11 +4815,95 @@ def resolve_git_info_exclude_fallback(root: Path) -> Optional[Path]:
                 resolved_common = (c_path if c_path.is_absolute() else (git_dir / c_path)).resolve()
                 if resolved_common.is_dir():
                     common_dir = resolved_common
+        return common_dir
+    except OSError:
+        return None
 
+
+def resolve_git_info_exclude_fallback(root: Path) -> Optional[Path]:
+    """Resolve <common-dir>/info/exclude in pure Python without triggering POSIX ENOTDIR."""
+    try:
+        common_dir = _resolve_git_common_dir(root)
+        if common_dir is None:
+            return None
         excl = common_dir / "info" / "exclude"
         return excl if excl.is_file() and not excl.is_symlink() else None
     except OSError:
         return None
+
+
+def _resolve_git_info_exclude_write_path(root: Path) -> Optional[Path]:
+    """Resolve <git-common-dir>/info/exclude via git rev-parse --git-path or pure-Python fallback."""
+    if not _has_own_git_marker(root):
+        return None
+    try:
+        proc = subprocess.run(
+            [_GIT_EXECUTABLE, "-C", str(root), "rev-parse", "--git-path", "info/exclude"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=5,
+            check=False,
+        )
+        if proc.returncode == 0 and proc.stdout and proc.stdout.strip():
+            raw_p = Path(proc.stdout.strip())
+            return (raw_p if raw_p.is_absolute() else (root / raw_p)).resolve()
+    except (OSError, subprocess.SubprocessError):
+        pass
+    common_dir = _resolve_git_common_dir(root)
+    return (common_dir / "info" / "exclude") if common_dir is not None else None
+
+
+def _ensure_ignore_patterns_in_file(
+    ignore_path: Path,
+    patterns_to_add: Sequence[str],
+    dry_run: bool = False,
+) -> bool:
+    """Idempotently append missing generic local-overlay ignore patterns in UTF-8 LF format."""
+    if os.path.lexists(ignore_path) and os.path.islink(ignore_path):
+        raise ConfigValidationError(f"Ignore file '{ignore_path}' cannot be a symlink.")
+    if os.path.lexists(ignore_path) and not ignore_path.is_file():
+        raise ConfigValidationError(f"Ignore path '{ignore_path}' is not a regular file.")
+    existing_text = ""
+    if ignore_path.is_file():
+        try:
+            raw_b = ignore_path.read_bytes()
+        except OSError as exc:
+            raise ConfigValidationError(f"Failed to read ignore file '{ignore_path}': {exc}") from exc
+        if raw_b.startswith(b"\xef\xbb\xbf"):
+            raw_b = raw_b[3:]
+        existing_text = raw_b.decode("utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
+    active_lines = {
+        ln.strip()
+        for ln in existing_text.splitlines()
+        if ln.strip() and not ln.strip().startswith("#")
+    }
+    missing: List[str] = []
+    for pat in patterns_to_add:
+        if pat == "/.tokenme/config.local.json":
+            if "/.tokenme/config.local.json" in active_lines or ".tokenme/config.local.json" in active_lines:
+                continue
+        elif pat in active_lines:
+            continue
+        if pat not in missing:
+            missing.append(pat)
+    if not missing:
+        return False
+    if not dry_run:
+        prefix = existing_text
+        if prefix and not prefix.endswith("\n"):
+            prefix += "\n"
+        if prefix and not prefix.endswith("\n\n"):
+            prefix += "\n"
+        header = "# --- TOKENME Local Overlay (ADR-025) ---"
+        block_lines = [] if header in existing_text else [header]
+        block_lines.extend(missing)
+        new_content = prefix + "\n".join(block_lines) + "\n"
+        atomic_commit_outputs(
+            ignore_path.parent, {ignore_path: new_content}, clean_stale_shards=False
+        )
+    return True
 
 
 def _collect_ignore_patterns(
@@ -4840,11 +5202,52 @@ def _translate_gitignore_segment(seg: str) -> str:
     return _translate_glob_body(seg, star_crosses_slash=False)
 
 
+def _compile_posix_glob_regex(pat: str, *, basename_only: bool) -> re.Pattern:
+    """Compile a POSIX glob pattern into a case-aware regex shared by ignore rules and local selectors."""
+    flags = re.IGNORECASE if _CASE_FOLD_FS else 0
+    if not basename_only and pat == "**":
+        return re.compile(r"^.*\Z", flags)
+    if basename_only or "/" not in pat:
+        seg_body = _translate_gitignore_segment(pat)
+        try:
+            return re.compile(f"^{seg_body}\\Z", flags)
+        except re.error:
+            return re.compile(f"^{re.escape(pat)}\\Z", flags)
+    clean_pat = pat.lstrip("/")
+    raw_segs = [s for s in clean_pat.split("/") if s]
+    segs: List[str] = []
+    for s in raw_segs:
+        if s == "**" and segs and segs[-1] == "**":
+            continue
+        segs.append(s)
+    if not segs or segs == ["**"]:
+        regex_body = ".*"
+    else:
+        regex_parts: List[str] = []
+        last_idx = len(segs) - 1
+        for idx, seg in enumerate(segs):
+            if seg == "**":
+                if idx == 0:
+                    regex_parts.append(r"(?:.+/)?")
+                elif idx == last_idx:
+                    regex_parts.append(r"/.+")
+                else:
+                    regex_parts.append(r"/(?:.+/)?")
+            else:
+                if idx > 0 and segs[idx - 1] != "**":
+                    regex_parts.append("/")
+                regex_parts.append(_translate_gitignore_segment(seg))
+        regex_body = "".join(regex_parts)
+    try:
+        return re.compile(f"^{regex_body}\\Z", flags)
+    except re.error:
+        return re.compile(f"^{re.escape(clean_pat)}\\Z", flags)
+
+
 def _parse_scoped_gitignore_lines(
     lines: Sequence[str], scope_dir: str
 ) -> List[_ScopedIgnoreRule]:
     rules: List[_ScopedIgnoreRule] = []
-    flags = re.IGNORECASE if _CASE_FOLD_FS else 0
     for raw_line in lines:
         stripped = raw_line.strip()
         if not stripped or stripped.startswith("#"):
@@ -4863,61 +5266,26 @@ def _parse_scoped_gitignore_lines(
         if not pat:
             continue
         if "/" not in pat:
-            seg_body = _translate_gitignore_segment(pat)
-            try:
-                compiled_re = re.compile(f"^{seg_body}\\Z", flags)
-            except re.error:
-                compiled_re = re.compile(f"^{re.escape(pat)}\\Z", flags)
             rules.append(
                 _ScopedIgnoreRule(
                     scope_dir=scope_dir,
                     negated=negated,
                     dir_only=dir_only,
                     basename_only=True,
-                    regex=compiled_re,
+                    regex=_compile_posix_glob_regex(pat, basename_only=True),
                 )
             )
             continue
         pat = pat.lstrip("/")
         if not pat:
             continue
-        raw_segs = [s for s in pat.split("/") if s]
-        segs: List[str] = []
-        for s in raw_segs:
-            if s == "**" and segs and segs[-1] == "**":
-                continue
-            segs.append(s)
-        if not segs:
-            continue
-        if segs == ["**"]:
-            regex_body = ".*"
-        else:
-            regex_parts: List[str] = []
-            last_idx = len(segs) - 1
-            for idx, seg in enumerate(segs):
-                if seg == "**":
-                    if idx == 0:
-                        regex_parts.append(r"(?:.+/)?")
-                    elif idx == last_idx:
-                        regex_parts.append(r"/.+")
-                    else:
-                        regex_parts.append(r"/(?:.+/)?")
-                else:
-                    if idx > 0 and segs[idx - 1] != "**":
-                        regex_parts.append("/")
-                    regex_parts.append(_translate_gitignore_segment(seg))
-            regex_body = "".join(regex_parts)
-        try:
-            compiled_path_re = re.compile(f"^{regex_body}$", flags)
-        except re.error:
-            compiled_path_re = re.compile(f"^{re.escape(pat)}$", flags)
         rules.append(
             _ScopedIgnoreRule(
                 scope_dir=scope_dir,
                 negated=negated,
                 dir_only=dir_only,
                 basename_only=False,
-                regex=compiled_path_re,
+                regex=_compile_posix_glob_regex(pat, basename_only=False),
             )
         )
     return rules
@@ -5111,6 +5479,357 @@ def detect_runtimes(root: Path) -> List[str]:
     return sorted(found)
 
 
+_LOCAL_HARD_JUNK_PATTERNS: Tuple[str, ...] = tuple(
+    p
+    for p in DEFAULT_IGNORE_PATTERNS
+    if p not in ("TOKENME*.txt", "*/TOKENME*.txt", "*.skim.txt", "*.why.txt")
+)
+
+
+@dataclass
+class LocalOverlayDiscovery:
+    decision_paths: List[Path]
+    file_paths: List[Path]
+    local_shards: List[Path]
+    skim_sidecars: List[Path]
+    why_sidecars: List[Path]
+    quarantine_entries: List[QuarantineEntry]
+    guard_rel_paths: List[str]
+    all_local_rel_set: Set[str]
+
+
+def _matches_prefix_paths(rel_posix: str, prefixes: Tuple[str, ...]) -> bool:
+    if not prefixes:
+        return False
+    rel_cmp = rel_posix.lower() if _CASE_FOLD_FS else rel_posix
+    for p in prefixes:
+        p_cmp = p.lower() if _CASE_FOLD_FS else p
+        if rel_cmp == p_cmp or rel_cmp.startswith(p_cmp + "/"):
+            return True
+    return False
+
+
+def _matches_compiled_globs(
+    rel_posix: str,
+    fname: str,
+    compiled_globs: Sequence[Tuple[bool, re.Pattern]],
+) -> bool:
+    for basename_only, rx in compiled_globs:
+        target = fname if basename_only else rel_posix
+        if rx.match(target):
+            return True
+    return False
+
+
+def discover_local_overlay_targets(
+    root: Path,
+    local_cfg: LocalOverlayConfig,
+    cfg: Optional[EffectiveConfig] = None,
+) -> LocalOverlayDiscovery:
+    """Walk the workspace with followlinks=False to partition local decisions, files, shards, and sidecars."""
+    # Why not reuse _WorkspaceIgnoreContext.is_dir_excluded():
+    # Public ignore contexts prune gitignored and unlisted dot-directories, which would drop configured private folders.
+    junk_spec = compile_ignore_spec(_LOCAL_HARD_JUNK_PATTERNS)
+    compiled_inc_globs: List[Tuple[bool, re.Pattern]] = [
+        (False, _compile_posix_glob_regex(pat, basename_only=False))
+        for pat in local_cfg.include_globs
+    ]
+    compiled_dec_globs: List[Tuple[bool, re.Pattern]] = [
+        (False, _compile_posix_glob_regex(pat, basename_only=False))
+        for pat in local_cfg.decision_globs
+    ]
+    compiled_excludes: List[Tuple[bool, re.Pattern]] = [
+        ("/" not in pat, _compile_posix_glob_regex(pat, basename_only="/" not in pat))
+        for pat in local_cfg.exclude_globs
+    ]
+
+    explicit_dir_prefixes: Set[str] = set()
+    for p in (*local_cfg.include_paths, *local_cfg.decision_paths):
+        segs = p.split("/")
+        for i in range(1, len(segs) + 1):
+            key = "/".join(segs[:i])
+            explicit_dir_prefixes.add(key.lower() if _CASE_FOLD_FS else key)
+    for g in (*local_cfg.include_globs, *local_cfg.decision_globs):
+        acc: List[str] = []
+        for seg in g.split("/"):
+            if any(ch in _GLOB_META_CHARS for ch in seg):
+                break
+            acc.append(seg)
+            key = "/".join(acc)
+            explicit_dir_prefixes.add(key.lower() if _CASE_FOLD_FS else key)
+
+    decision_paths: List[Path] = []
+    file_paths: List[Path] = []
+    local_shards: List[Path] = []
+    why_sidecars: List[Path] = []
+    skim_sidecars: List[Path] = []
+    quarantine_entries: List[QuarantineEntry] = []
+    quarantined_symlink_rels: List[str] = []
+
+    for dirpath, dirnames, filenames in os.walk(root, topdown=True, followlinks=False):
+        rel_dir = os.path.relpath(dirpath, root).replace("\\", "/")
+        if rel_dir == ".":
+            rel_dir = ""
+
+        kept_dirs: List[str] = []
+        for d in sorted(dirnames):
+            d_low = d.lower()
+            rel_d = f"{rel_dir}/{d}".lstrip("/")
+            full_d = Path(dirpath) / d
+            if d_low in (".git", ".tokenme") or _is_nested_git_boundary(full_d):
+                continue
+            if full_d.is_symlink():
+                if not _matches_compiled_globs(rel_d, d, compiled_excludes) and (
+                    _matches_prefix_paths(rel_d, local_cfg.include_paths)
+                    or _matches_prefix_paths(rel_d, local_cfg.decision_paths)
+                    or _matches_compiled_globs(rel_d, d, compiled_inc_globs)
+                    or _matches_compiled_globs(rel_d, d, compiled_dec_globs)
+                ):
+                    quarantine_entries.append(
+                        QuarantineEntry(rel_path=f"{rel_d}/", reason="[UNPARSEABLE: SkippedSymlinkDir]")
+                    )
+                    quarantined_symlink_rels.append(rel_d)
+                continue
+            cmp_d = rel_d.lower() if _CASE_FOLD_FS else rel_d
+            is_default_hidden = (
+                d in DEFAULT_IGNORE_DIRS
+                or d_low in DEFAULT_IGNORE_DIRS
+                or (d.startswith(".") and d not in _ALLOWED_DOT_DIRS)
+            )
+            if is_default_hidden and cmp_d not in explicit_dir_prefixes:
+                continue
+            kept_dirs.append(d)
+        dirnames[:] = kept_dirs
+
+        dir_p = Path(dirpath)
+        dir_why_by_key: Dict[str, str] = {}
+        dir_skim_names: List[str] = []
+        dir_non_sidecar_names: List[str] = []
+        dir_matched_why_parents: List[str] = []
+        dir_local_fnames: Set[str] = set()
+        dir_known_regular: Set[str] = set()
+        dir_known_symlink: Set[str] = set()
+
+        for fname in sorted(filenames):
+            rel_file = f"{rel_dir}/{fname}".lstrip("/")
+            fpath = dir_p / fname
+            if is_local_overlay_manifest(fname):
+                if fpath.is_file() and not fpath.is_symlink():
+                    local_shards.append(fpath)
+                continue
+            if fname.startswith("TOKENME") and fname.endswith(".txt"):
+                continue
+            if is_skim_sidecar_filename(fname):
+                dir_skim_names.append(fname)
+                continue
+            if is_why_sidecar_filename(fname):
+                dir_why_by_key[fname.lower() if _CASE_FOLD_FS else fname] = fname
+                continue
+            if fname.lower().endswith(LEGACY_L3_SIDECAR_SUFFIX):
+                continue
+            dir_non_sidecar_names.append(fname)
+            if _matches_compiled_globs(rel_file, fname, compiled_excludes):
+                continue
+            is_dec_match = (
+                fpath.suffix.lower() == ".md"
+                and fname.lower() not in IGNORED_DECISION_FILES
+                and (
+                    _matches_prefix_paths(rel_file, local_cfg.decision_paths)
+                    or _matches_compiled_globs(rel_file, fname, compiled_dec_globs)
+                )
+            )
+            is_inc_match = _matches_prefix_paths(
+                rel_file, local_cfg.include_paths
+            ) or _matches_compiled_globs(rel_file, fname, compiled_inc_globs)
+            if not (is_dec_match or is_inc_match):
+                continue
+            if fpath.is_symlink():
+                dir_known_symlink.add(fname)
+                quarantine_entries.append(
+                    QuarantineEntry(rel_path=rel_file, reason="[UNPARSEABLE: SkippedSymlinkFile]")
+                )
+                quarantined_symlink_rels.append(rel_file)
+                continue
+            if is_dec_match:
+                dir_known_regular.add(fname)
+                decision_paths.append(fpath)
+                dir_matched_why_parents.append(fname)
+            else:
+                if is_ignored(rel_file, fname, False, junk_spec):
+                    continue
+                dir_known_regular.add(fname)
+                file_paths.append(fpath)
+                dir_matched_why_parents.append(fname)
+                dir_local_fnames.add(fname)
+
+        if dir_why_by_key and dir_matched_why_parents:
+            for parent_nm in dir_matched_why_parents:
+                why_key = f"{parent_nm}{WHY_SIDECAR_SUFFIX}"
+                actual_why = dir_why_by_key.get(why_key.lower() if _CASE_FOLD_FS else why_key)
+                if actual_why is not None:
+                    why_p = dir_p / actual_why
+                    if why_p.is_file() and not why_p.is_symlink():
+                        why_sidecars.append(why_p)
+
+        if dir_skim_names and dir_local_fnames:
+            valid_skims = [
+                nm
+                for nm in dir_skim_names
+                if (dir_p / nm).is_file() and not (dir_p / nm).is_symlink()
+            ]
+            if valid_skims:
+                valid_non_sidecars = [
+                    nm
+                    for nm in dir_non_sidecar_names
+                    if nm in dir_known_regular
+                    or (
+                        nm not in dir_known_symlink
+                        and (dir_p / nm).is_file()
+                        and not (dir_p / nm).is_symlink()
+                    )
+                ]
+                prim_by_asset, children_by_asset, _ = _partition_directory_skim_files(
+                    valid_non_sidecars, valid_skims
+                )
+                for lfn in sorted(dir_local_fnames):
+                    prim = prim_by_asset.get(lfn)
+                    if prim is not None:
+                        skim_sidecars.append(dir_p / prim)
+                    for cn in children_by_asset.get(lfn, []):
+                        skim_sidecars.append(dir_p / cn)
+
+    why_sidecars.sort(key=lambda p: p.relative_to(root).as_posix())
+    skim_sidecars.sort(key=lambda p: p.relative_to(root).as_posix())
+    local_shards.sort(key=lambda p: p.relative_to(root).as_posix())
+    decision_paths.sort(key=lambda p: p.relative_to(root).as_posix())
+    file_paths.sort(key=lambda p: p.relative_to(root).as_posix())
+
+    shard_rels = [p.relative_to(root).as_posix() for p in local_shards]
+    dec_rels = [p.relative_to(root).as_posix() for p in decision_paths]
+    file_rels = [p.relative_to(root).as_posix() for p in file_paths]
+    skim_rels = [p.relative_to(root).as_posix() for p in skim_sidecars]
+    why_rels = [p.relative_to(root).as_posix() for p in why_sidecars]
+
+    guard_rel_paths = list(
+        dict.fromkeys(
+            [
+                LOCAL_CONFIG_REL_PATH,
+                LOCAL_ROOT_MANIFEST_NAME,
+                *shard_rels,
+                *dec_rels,
+                *file_rels,
+                *skim_rels,
+                *why_rels,
+                *sorted(quarantined_symlink_rels),
+            ]
+        )
+    )
+    all_local_rel_set: Set[str] = set(dec_rels) | set(file_rels) | set(skim_rels) | set(why_rels) | set(shard_rels)
+    return LocalOverlayDiscovery(
+        decision_paths=decision_paths,
+        file_paths=file_paths,
+        local_shards=local_shards,
+        skim_sidecars=skim_sidecars,
+        why_sidecars=why_sidecars,
+        quarantine_entries=quarantine_entries,
+        guard_rel_paths=guard_rel_paths,
+        all_local_rel_set=all_local_rel_set,
+    )
+
+
+def _normalize_guard_key(rel_path: str) -> str:
+    norm = rel_path.replace("\\", "/").lstrip("/")
+    return norm.lower() if _CASE_FOLD_FS else norm
+
+
+def _verify_new_local_overlay_paths(
+    root: Path,
+    candidate_rel_paths: Sequence[str],
+    already_verified: Optional[Set[str]] = None,
+) -> Optional[str]:
+    """Verify newly planned local shard or sidecar paths not yet covered by the initial Git isolation pass."""
+    if already_verified is None:
+        return _verify_local_overlay_git_isolation(root, candidate_rel_paths)
+    unverified = [
+        p
+        for p in candidate_rel_paths
+        if p and _normalize_guard_key(p) not in already_verified
+    ]
+    if not unverified:
+        return None
+    return _verify_local_overlay_git_isolation(root, unverified)
+
+
+def _verify_local_overlay_git_isolation(
+    root: Path, guard_rel_paths: Sequence[str]
+) -> Optional[str]:
+    """Batch-verify via git ls-files and git check-ignore that all local overlay artifacts are untracked and ignored."""
+    # Why: Batching all guard paths into single O(1) Git subprocess calls avoids per-file O(N) subprocess overhead.
+    if not _has_own_git_marker(root):
+        return None
+    unique_paths = list(
+        dict.fromkeys(p.replace("\\", "/").lstrip("/") for p in guard_rel_paths if p)
+    )
+    if not unique_paths:
+        return None
+    try:
+        ls_proc = subprocess.run(
+            [_GIT_EXECUTABLE, "-C", str(root), "ls-files", "--cached", "-z"],
+            capture_output=True,
+            timeout=5,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        ls_proc = None
+    if ls_proc is not None and ls_proc.returncode == 0:
+        tracked_set: Set[str] = set()
+        if ls_proc.stdout:
+            for tok in ls_proc.stdout.decode("utf-8", errors="replace").split("\0"):
+                norm_tok = tok.replace("\\", "/").lstrip("/")
+                if norm_tok:
+                    tracked_set.add(norm_tok.lower() if _CASE_FOLD_FS else norm_tok)
+        for rel in unique_paths:
+            cmp_rel = rel.lower() if _CASE_FOLD_FS else rel
+            if cmp_rel in tracked_set:
+                return (
+                    f"[ERR: PRIVATE_PATH_NOT_GITIGNORED] '{rel}' is Git-tracked or not ignored by Git; "
+                    f"ignore it before indexing in {LOCAL_ROOT_MANIFEST_NAME}."
+                )
+        try:
+            ign_proc = subprocess.run(
+                [_GIT_EXECUTABLE, "-C", str(root), "check-ignore", "--stdin", "-z"],
+                input=("\0".join(unique_paths) + "\0").encode("utf-8"),
+                capture_output=True,
+                timeout=5,
+                check=False,
+            )
+        except (OSError, subprocess.SubprocessError):
+            ign_proc = None
+        if ign_proc is not None and ign_proc.returncode in (0, 1):
+            ignored_set: Set[str] = set()
+            if ign_proc.returncode == 0 and ign_proc.stdout:
+                for tok in ign_proc.stdout.decode("utf-8", errors="replace").split("\0"):
+                    norm_tok = tok.replace("\\", "/").lstrip("/")
+                    if norm_tok:
+                        ignored_set.add(norm_tok.lower() if _CASE_FOLD_FS else norm_tok)
+            for rel in unique_paths:
+                cmp_rel = rel.lower() if _CASE_FOLD_FS else rel
+                if cmp_rel not in ignored_set:
+                    return (
+                        f"[ERR: PRIVATE_PATH_NOT_GITIGNORED] '{rel}' is Git-tracked or not ignored by Git; "
+                        f"ignore it before indexing in {LOCAL_ROOT_MANIFEST_NAME}."
+                    )
+            return None
+    matcher = _ScopedIgnoreMatcher(root)
+    for rel in unique_paths:
+        if not matcher.is_path_ignored_with_ancestors(rel, is_dir=False):
+            return (
+                f"[ERR: PRIVATE_PATH_NOT_GITIGNORED] '{rel}' is Git-tracked or not ignored by Git; "
+                f"ignore it before indexing in {LOCAL_ROOT_MANIFEST_NAME}."
+            )
+    return None
+
+
 def scan_repository(
     root: Path,
     max_size_bytes: int,
@@ -5127,12 +5846,22 @@ def scan_repository(
     allow_class_b_hydration: bool = False,
     advisories: Optional[List[str]] = None,
     class_a_extractors: Optional[Dict[str, Callable[[str, str], object]]] = None,
+    is_local_overlay: bool = False,
+    local_shards_out: Optional[List[Path]] = None,
+    excluded_rel_paths: Optional[Set[str]] = None,
+    explicit_files: Optional[Sequence[Path]] = None,
+    explicit_skim_sidecars: Optional[Sequence[Path]] = None,
+    explicit_why_sidecars: Optional[Sequence[Path]] = None,
 ) -> Tuple[List[FileRecord], List[QuarantineEntry], List[str], Dict[str, Dict[str, str]]]:
     """
     Scans the repository, building FileRecords and the global workspace_sig_map[rel_path][anchor] = 6-hex.
     """
     active_cfg = cfg if cfg is not None else DEFAULT_EFFECTIVE_CONFIG
-    ctx = ignore_ctx if ignore_ctx is not None else _build_workspace_ignore_context(root, cfg=active_cfg)
+    ctx = (
+        None
+        if explicit_files is not None
+        else (ignore_ctx if ignore_ctx is not None else _build_workspace_ignore_context(root, cfg=active_cfg))
+    )
     records: List[FileRecord] = []
     quarantine_log: List[QuarantineEntry] = []
     workspace_sig_map: Dict[str, Dict[str, str]] = {}
@@ -5146,80 +5875,121 @@ def scan_repository(
             if adr.anchor_sigs:
                 workspace_sig_map[adr.rel_posix] = adr.anchor_sigs
 
-    for dirpath, dirnames, filenames in os.walk(root, topdown=True, followlinks=False):
-        rel_dir = os.path.relpath(dirpath, root).replace("\\", "/")
-        if rel_dir == ".":
-            rel_dir = ""
+    def _iter_scan_dirs() -> Iterator[Tuple[str, str, List[str], Dict[str, str], Dict[str, List[str]]]]:
+        if explicit_files is not None:
+            if discovered_why_sidecars is not None and explicit_why_sidecars is not None:
+                discovered_why_sidecars.extend(explicit_why_sidecars)
+            files_by_dir: Dict[Path, List[Path]] = {}
+            for fp in explicit_files:
+                files_by_dir.setdefault(fp.parent, []).append(fp)
+            skims_by_dir: Dict[Path, List[Path]] = {}
+            if explicit_skim_sidecars is not None:
+                for sp in explicit_skim_sidecars:
+                    skims_by_dir.setdefault(sp.parent, []).append(sp)
+            for dir_p in sorted(files_by_dir.keys(), key=lambda p: p.as_posix()):
+                dirpath = str(dir_p)
+                rel_dir = os.path.relpath(dirpath, root).replace("\\", "/")
+                if rel_dir == ".":
+                    rel_dir = ""
+                sorted_fnames = sorted(p.name for p in files_by_dir[dir_p])
+                dir_skim_paths = sorted(skims_by_dir.get(dir_p, []), key=lambda p: p.name)
+                if discovered_skim_sidecars is not None and dir_skim_paths:
+                    discovered_skim_sidecars.extend(dir_skim_paths)
+                dir_skim_names = [p.name for p in dir_skim_paths]
+                if dir_skim_names:
+                    dir_primary_skims, dir_child_skims, _ = _partition_directory_skim_files(
+                        sorted_fnames, dir_skim_names
+                    )
+                else:
+                    dir_primary_skims, dir_child_skims = {}, {}
+                yield dirpath, rel_dir, sorted_fnames, dir_primary_skims, dir_child_skims
+            return
 
-        kept_dirs: List[str] = []
-        for d in sorted(dirnames):
-            rel_d = f"{rel_dir}/{d}".lstrip("/")
-            full_d = Path(dirpath) / d
-            if ctx.is_dir_excluded(rel_d, d, full_d):
-                continue
-            if full_d.is_symlink():
-                if (
-                    ctx.git_visible_files is not None
-                    and rel_d not in ctx.git_visible_files
-                    and (ctx.git_visible_dirs is None or rel_d not in ctx.git_visible_dirs)
-                ):
+        assert ctx is not None
+        for dirpath, dirnames, filenames in os.walk(root, topdown=True, followlinks=False):
+            rel_dir = os.path.relpath(dirpath, root).replace("\\", "/")
+            if rel_dir == ".":
+                rel_dir = ""
+
+            kept_dirs: List[str] = []
+            for d in sorted(dirnames):
+                rel_d = f"{rel_dir}/{d}".lstrip("/")
+                full_d = Path(dirpath) / d
+                if ctx.is_dir_excluded(rel_d, d, full_d):
                     continue
-                quarantine_log.append(QuarantineEntry(rel_path=f"{rel_d}/", reason="[UNPARSEABLE: SkippedSymlinkDir]"))
-                continue
-            kept_dirs.append(d)
-        dirnames[:] = kept_dirs
+                if full_d.is_symlink():
+                    if (
+                        ctx.git_visible_files is not None
+                        and rel_d not in ctx.git_visible_files
+                        and (ctx.git_visible_dirs is None or rel_d not in ctx.git_visible_dirs)
+                    ):
+                        continue
+                    quarantine_log.append(QuarantineEntry(rel_path=f"{rel_d}/", reason="[UNPARSEABLE: SkippedSymlinkDir]"))
+                    continue
+                kept_dirs.append(d)
+            dirnames[:] = kept_dirs
 
-        sorted_fnames = sorted(filenames)
-        dir_skim_names: List[str] = []
-        dir_non_sidecar_names: List[str] = []
-        for fn in sorted_fnames:
-            rel_f = f"{rel_dir}/{fn}".lstrip("/")
-            if fn.startswith("TOKENME") and fn.endswith(".txt"):
-                continue
-            if is_skim_sidecar_filename(fn):
-                is_git_vis = ctx.git_visible_files is not None and rel_f in ctx.git_visible_files
-                if is_git_vis or not ctx.scoped_matcher.is_entry_ignored(rel_f, fn, is_dir=False):
-                    fp = Path(dirpath) / fn
-                    if fp.is_file() and not fp.is_symlink():
-                        dir_skim_names.append(fn)
-                        if discovered_skim_sidecars is not None:
-                            discovered_skim_sidecars.append(fp)
-                continue
-            if is_why_sidecar_filename(fn):
-                is_git_vis = ctx.git_visible_files is not None and rel_f in ctx.git_visible_files
-                if is_git_vis or not ctx.scoped_matcher.is_entry_ignored(rel_f, fn, is_dir=False):
-                    fp = Path(dirpath) / fn
-                    if fp.is_file() and not fp.is_symlink() and discovered_why_sidecars is not None:
-                        discovered_why_sidecars.append(fp)
-                continue
-            if fn.lower().endswith(LEGACY_L3_SIDECAR_SUFFIX):
-                is_git_vis = ctx.git_visible_files is not None and rel_f in ctx.git_visible_files
-                if is_git_vis or not ctx.scoped_matcher.is_entry_ignored(rel_f, fn, is_dir=False):
-                    fp = Path(dirpath) / fn
-                    if fp.is_file() and not fp.is_symlink() and discovered_legacy_l3 is not None:
-                        discovered_legacy_l3.append(fp)
-                continue
-            dir_non_sidecar_names.append(fn)
+            sorted_fnames = sorted(filenames)
+            dir_skim_names = []
+            dir_non_sidecar_names: List[str] = []
+            for fn in sorted_fnames:
+                rel_f = f"{rel_dir}/{fn}".lstrip("/")
+                if fn.startswith("TOKENME") and fn.endswith(".txt"):
+                    continue
+                if excluded_rel_paths is not None and rel_f in excluded_rel_paths:
+                    continue
+                if is_skim_sidecar_filename(fn):
+                    is_git_vis = ctx.git_visible_files is not None and rel_f in ctx.git_visible_files
+                    if is_git_vis or not ctx.scoped_matcher.is_entry_ignored(rel_f, fn, is_dir=False):
+                        fp = Path(dirpath) / fn
+                        if fp.is_file() and not fp.is_symlink():
+                            dir_skim_names.append(fn)
+                            if discovered_skim_sidecars is not None:
+                                discovered_skim_sidecars.append(fp)
+                    continue
+                if is_why_sidecar_filename(fn):
+                    is_git_vis = ctx.git_visible_files is not None and rel_f in ctx.git_visible_files
+                    if is_git_vis or not ctx.scoped_matcher.is_entry_ignored(rel_f, fn, is_dir=False):
+                        fp = Path(dirpath) / fn
+                        if fp.is_file() and not fp.is_symlink() and discovered_why_sidecars is not None:
+                            discovered_why_sidecars.append(fp)
+                    continue
+                if fn.lower().endswith(LEGACY_L3_SIDECAR_SUFFIX):
+                    is_git_vis = ctx.git_visible_files is not None and rel_f in ctx.git_visible_files
+                    if is_git_vis or not ctx.scoped_matcher.is_entry_ignored(rel_f, fn, is_dir=False):
+                        fp = Path(dirpath) / fn
+                        if fp.is_file() and not fp.is_symlink() and discovered_legacy_l3 is not None:
+                            discovered_legacy_l3.append(fp)
+                    continue
+                dir_non_sidecar_names.append(fn)
 
-        if dir_skim_names:
-            dir_primary_skims, dir_child_skims, _ = _partition_directory_skim_files(
-                dir_non_sidecar_names, dir_skim_names
-            )
-        else:
-            dir_primary_skims, dir_child_skims = {}, {}
+            if dir_skim_names:
+                dir_primary_skims, dir_child_skims, _ = _partition_directory_skim_files(
+                    dir_non_sidecar_names, dir_skim_names
+                )
+            else:
+                dir_primary_skims, dir_child_skims = {}, {}
+            yield dirpath, rel_dir, sorted_fnames, dir_primary_skims, dir_child_skims
 
+    for dirpath, rel_dir, sorted_fnames, dir_primary_skims, dir_child_skims in _iter_scan_dirs():
         for fname in sorted_fnames:
             rel_file = f"{rel_dir}/{fname}".lstrip("/")
-            if discovered_shards is not None and fname.startswith("TOKENME") and fname.endswith(".txt"):
+            if fname.startswith("TOKENME") and fname.endswith(".txt"):
                 fpath = Path(dirpath) / fname
                 if fpath.is_file() and not fpath.is_symlink():
-                    discovered_shards.append(fpath)
+                    is_loc = is_local_overlay_manifest(fname)
+                    if is_loc and local_shards_out is not None:
+                        local_shards_out.append(fpath)
+                    if discovered_shards is not None and is_loc == is_local_overlay:
+                        discovered_shards.append(fpath)
+                continue
+            if excluded_rel_paths is not None and rel_file in excluded_rel_paths:
                 continue
             if fname.lower().endswith(LEGACY_L3_SIDECAR_SUFFIX) and discovered_legacy_l3 is not None:
                 continue
             if is_why_sidecar_filename(fname):
                 continue
-            if ctx.is_file_excluded(rel_file, fname):
+            if ctx is not None and ctx.is_file_excluded(rel_file, fname):
                 continue
             fpath = Path(dirpath) / fname
             if fpath.is_symlink():
@@ -5589,6 +6359,9 @@ def _find_shards_and_sidecars(
     legacy_l3_out: Optional[List[Path]] = None,
     strict_legacy_l3: bool = False,
     why_sidecars_out: Optional[List[Path]] = None,
+    shard_mode: str = "public",
+    local_shards_out: Optional[List[Path]] = None,
+    excluded_rel_paths: Optional[Set[str]] = None,
 ) -> Tuple[List[Path], List[Path]]:
     """Walk the repository once to discover TOKENME shards, *.skim.txt, legacy *.l3.txt, and *.why.txt sidecars."""
     # Why not return a 3-tuple: tests/harness.py:L82 and tests/test_v2_2_0_tokenme_sync.py:L648 unpack a 2-tuple (shards, skim_sidecars).
@@ -5622,6 +6395,20 @@ def _find_shards_and_sidecars(
         dirnames[:] = kept_dirs
         for fname in sorted(filenames):
             rel_file = f"{rel_dir}/{fname}".lstrip("/")
+            if fname.startswith("TOKENME") and fname.endswith(".txt"):
+                p = Path(dirpath) / fname
+                if p.is_file() and not p.is_symlink():
+                    if is_local_overlay_manifest(fname):
+                        if local_shards_out is not None:
+                            local_shards_out.append(p)
+                        if shard_mode in ("local", "all"):
+                            shards.append(p)
+                    else:
+                        if shard_mode in ("public", "all"):
+                            shards.append(p)
+                continue
+            if excluded_rel_paths is not None and rel_file in excluded_rel_paths:
+                continue
             if is_skim_sidecar_filename(fname):
                 if include_sidecars:
                     is_git_vis = (
@@ -5660,10 +6447,6 @@ def _find_shards_and_sidecars(
                                 )
                         else:
                             legacy_l3_out.append(p)
-            elif fname.startswith("TOKENME") and fname.endswith(".txt"):
-                p = Path(dirpath) / fname
-                if p.is_file() and not p.is_symlink():
-                    shards.append(p)
     return shards, sidecars
 
 
@@ -5727,12 +6510,14 @@ def strip_adr_drift_prefix(tp: str) -> Tuple[Optional[Tuple[str, str]], str]:
 
 def _collect_harvested_adr_map(
     shard_states: Dict[str, HarvestedShardState],
+    root_manifest_name: str = "TOKENME.txt",
+    decisions_shard_name: str = DECISIONS_SHARD_FILENAME,
 ) -> Dict[str, HarvestedADRRow]:
     prior_adrs: Dict[str, HarvestedADRRow] = {}
-    dec_st = shard_states.get(DECISIONS_SHARD_FILENAME)
+    dec_st = shard_states.get(decisions_shard_name)
     if dec_st is not None:
         prior_adrs.update(dec_st.adr_row_map)
-    root_st = shard_states.get("TOKENME.txt")
+    root_st = shard_states.get(root_manifest_name)
     if root_st is not None:
         for rel_posix, h_row in root_st.adr_row_map.items():
             existing = prior_adrs.get(rel_posix)
@@ -5756,9 +6541,15 @@ def merge_harvested_adr_rows(
     adr_records: Sequence[ADRRecord],
     shard_states: Dict[str, HarvestedShardState],
     ack_targets: Optional[Set[str]] = None,
+    root_manifest_name: str = "TOKENME.txt",
+    decisions_shard_name: str = DECISIONS_SHARD_FILENAME,
 ) -> None:
     """Merge Tier-1 ADR metadata with cached manifest touchpoints and lock [ADR_DRIFT] on body edits."""
-    prior_adrs = _collect_harvested_adr_map(shard_states)
+    prior_adrs = _collect_harvested_adr_map(
+        shard_states,
+        root_manifest_name=root_manifest_name,
+        decisions_shard_name=decisions_shard_name,
+    )
     for adr in adr_records:
         if adr.canonical_status in ("Superseded", "Deprecated"):
             adr.has_adr_drift = False
@@ -5899,8 +6690,10 @@ def _scan_shard_lines(
         if stripped.startswith("# === ["):
             if stripped.startswith("# === [PURPOSE] ==="):
                 section = "PURPOSE"
+                st.has_purpose_section = True
             elif stripped.startswith("# === [TOPOLOGY] ==="):
                 section = "TOPOLOGY"
+                st.has_topology_section = True
             elif stripped.startswith("# === [FILES] ==="):
                 section = "FILES"
             elif stripped.startswith("# === [ADRS] ==="):
@@ -5968,7 +6761,8 @@ def _scan_shard_lines(
             if stripped.startswith("#"):
                 m_ptr = _RE_DECISIONS_PTR.match(stripped)
                 if m_ptr:
-                    st.decisions_ptr = (int(m_ptr.group(1)), int(m_ptr.group(2)))
+                    st.decisions_ptr_target = m_ptr.group(1)
+                    st.decisions_ptr = (int(m_ptr.group(2)), int(m_ptr.group(3)))
                 continue
             h_adr = parse_adr_table_row(stripped, rel_shard, idx)
             if h_adr is not None:
@@ -6058,7 +6852,7 @@ def compute_ovrd_sig(text: str) -> str:
 
 
 def _resolve_shard_tier(rel_shard: str, has_child_shards: bool) -> str:
-    if rel_shard != "TOKENME.txt":
+    if rel_shard not in ("TOKENME.txt", LOCAL_ROOT_MANIFEST_NAME):
         return "DOMAIN_SHARD"
     return "ROOT_ROUTER" if has_child_shards else "MONOLITHIC_MANIFEST"
 
@@ -6233,12 +7027,26 @@ def _format_unpopulated_symbols_advisory(paths: List[str]) -> str:
     )
 
 
-def _anchor_exists(
-    file_path: str, sym: str, workspace_sig_map: Dict[str, Dict[str, str]]
+def _is_allowed_manifest_endpoint(
+    file_path: str, *, allow_local_manifests: bool = False
 ) -> bool:
-    return Path(file_path).name.startswith("TOKENME") or (
-        sym in workspace_sig_map.get(file_path, {})
-    )
+    name = file_path.replace("\\", "/").rsplit("/", 1)[-1]
+    if not (name.startswith("TOKENME") and name.endswith(".txt")):
+        return False
+    if is_local_overlay_manifest(name):
+        return allow_local_manifests
+    return True
+
+
+def _anchor_exists(
+    file_path: str,
+    sym: str,
+    workspace_sig_map: Dict[str, Dict[str, str]],
+    allow_local_manifests: bool = False,
+) -> bool:
+    return _is_allowed_manifest_endpoint(
+        file_path, allow_local_manifests=allow_local_manifests
+    ) or (sym in workspace_sig_map.get(file_path, {}))
 
 
 def merge_harvested_rows_and_hydrate_symbols(
@@ -6392,6 +7200,7 @@ def validate_and_lock_topology_block(
     advisories: Optional[List[str]] = None,
     shard_rel_posix: str = "TOKENME.txt",
     cfg: Optional[EffectiveConfig] = None,
+    allow_local_manifests: bool = False,
 ) -> List[str]:
     active_cfg = cfg if cfg is not None else DEFAULT_EFFECTIVE_CONFIG
     spec = active_cfg.archetypes.state_tiers[tier_id]
@@ -6430,8 +7239,16 @@ def validate_and_lock_topology_block(
         dst_map = workspace_sig_map.get(dst_f, {})
 
         # Allow TOKENME*.txt section targets
-        src_sig = "tokenme" if Path(src_f).name.startswith("TOKENME") else src_map.get(src_s)
-        dst_sig = "tokenme" if Path(dst_f).name.startswith("TOKENME") else dst_map.get(dst_s)
+        src_sig = (
+            "tokenme"
+            if _is_allowed_manifest_endpoint(src_f, allow_local_manifests=allow_local_manifests)
+            else src_map.get(src_s)
+        )
+        dst_sig = (
+            "tokenme"
+            if _is_allowed_manifest_endpoint(dst_f, allow_local_manifests=allow_local_manifests)
+            else dst_map.get(dst_s)
+        )
 
         if src_sig is None or dst_sig is None:
             missing = f"{src_f}::{src_s}" if src_sig is None else f"{dst_f}::{dst_s}"
@@ -6477,10 +7294,14 @@ def validate_and_lock_topology_block(
 
 # --- ADR-016 HC-01 Section Renderers ---
 
-def render_merkle_header_block(adr_count: int, state_root: str = "PENDING") -> List[str]:
+def render_merkle_header_block(
+    adr_count: int,
+    state_root: str = "PENDING",
+    state_root_key: str = "STATE_ROOT",
+) -> List[str]:
     return [
         f"# TOKENME_VERSION: {SPEC_VERSION}",
-        f"# STATE_ROOT: {state_root}",
+        f"# {state_root_key}: {state_root}",
         f"# ADR_COUNT: {adr_count}",
         "",
     ]
@@ -6689,12 +7510,39 @@ def build_documents(
     advisories: Optional[List[str]] = None,
     cfg: Optional[EffectiveConfig] = None,
     why_sidecars_by_rel: Optional[Dict[str, bytes]] = None,
+    is_local_overlay: bool = False,
+    local_cfg: Optional[LocalOverlayConfig] = None,
+    local_config_bytes: Optional[bytes] = None,
 ) -> Dict[Path, str]:
     active_cfg = cfg if cfg is not None else DEFAULT_EFFECTIVE_CONFIG
     sh = active_cfg.sharding
     runtime_str = ", ".join(runtimes) if runtimes else "Python >= 3.9 (Standard Library Only)"
+    root_manifest_name = LOCAL_ROOT_MANIFEST_NAME if is_local_overlay else "TOKENME.txt"
+    decisions_shard_name = (
+        LOCAL_DECISIONS_SHARD_FILENAME if is_local_overlay else DECISIONS_SHARD_FILENAME
+    )
+    state_root_key = LOCAL_STATE_ROOT_KEY if is_local_overlay else "STATE_ROOT"
     outputs: Dict[Path, str] = {}
     mounted_shards: List[Tuple[str, str, str, int, int, str]] = []
+
+    def _should_include_blocks(
+        target_recs: Sequence[FileRecord],
+        prev_st: Optional[HarvestedShardState],
+    ) -> Tuple[bool, bool]:
+        if not is_local_overlay:
+            return True, True
+        has_code = any(r.archetype in ("DOMAIN_CODE", "ORCHESTRATOR") for r in target_recs)
+        inc_p = bool(
+            (local_cfg is not None and local_cfg.include_purpose)
+            or (prev_st is not None and prev_st.has_purpose_section)
+            or has_code
+        )
+        inc_t = bool(
+            (local_cfg is not None and local_cfg.include_topology)
+            or (prev_st is not None and prev_st.has_topology_section)
+            or has_code
+        )
+        return inc_p, inc_t
 
     row_cache: Dict[str, str] = {}
     row_line_bytes: Dict[str, int] = {}
@@ -6712,7 +7560,7 @@ def build_documents(
     promoted_topology_edges: List[str] = []
     visited_child_shards: Set[str] = set()
 
-    prev_root = harvested_shards.get("TOKENME.txt")
+    prev_root = harvested_shards.get(root_manifest_name)
     root_atomic_monolith = bool(prev_root and prev_root.is_atomic_monolith)
     n_root_topo = (
         sum(1 for _, ln in prev_root.topology_entries if not ln.strip().startswith("#"))
@@ -6747,7 +7595,11 @@ def build_documents(
             continue
 
         slug = _RE_SUBSYSTEM_SLUG.sub("-", sub_name.lower())
-        rel_shard_posix = f"{sub_name}/TOKENME.{slug}.txt"
+        rel_shard_posix = (
+            f"{sub_name}/{LOCAL_SHARD_PREFIX}.{slug}.txt"
+            if is_local_overlay
+            else f"{sub_name}/TOKENME.{slug}.txt"
+        )
         visited_child_shards.add(rel_shard_posix)
         prev_shard_state = harvested_shards.get(rel_shard_posix)
 
@@ -6904,7 +7756,7 @@ def build_documents(
         unsharded_records.extend(ic.sub_recs)
 
     for r in unsharded_records:
-        r.assigned_shard = "TOKENME.txt"
+        r.assigned_shard = root_manifest_name
     for sc_cand in sharded_candidates:
         for r in sc_cand.sub_recs:
             r.assigned_shard = sc_cand.rel_shard_posix
@@ -6915,50 +7767,68 @@ def build_documents(
         for rel_why, raw_b in sorted(why_sidecars_by_rel.items()):
             expected_target = rel_why[: -len(WHY_SIDECAR_SUFFIX)]
             owner_rec = rec_by_path.get(expected_target)
-            owner_shard = owner_rec.assigned_shard if owner_rec is not None else "TOKENME.txt"
+            owner_shard = owner_rec.assigned_shard if owner_rec is not None else root_manifest_name
             shard_why_map.setdefault(owner_shard, []).append((rel_why, raw_b))
 
     for sc_cand in sorted(sharded_candidates, key=lambda c: c.sub_name):
         for r in sc_cand.sub_recs:
             r.assigned_shard = sc_cand.rel_shard_posix
 
-        shard_lines = render_merkle_header_block(adr_count=len(adr_records), state_root="PENDING")
-        shard_lines.extend(
-            render_and_lock_purpose_block(
-                "DOMAIN_SHARD",
-                sc_cand.prev_shard_state.purpose_entries if sc_cand.prev_shard_state else (),
-                runtime_str,
-                scope_label=f"{sc_cand.sub_name}/",
-                advisories=advisories,
-                shard_rel_posix=sc_cand.rel_shard_posix,
-                cfg=active_cfg,
-            )
+        shard_lines = render_merkle_header_block(
+            adr_count=len(adr_records),
+            state_root="PENDING",
+            state_root_key=state_root_key,
         )
-        shard_lines.extend(
-            validate_and_lock_topology_block(
-                "DOMAIN_SHARD",
-                sc_cand.prev_shard_state.topology_entries if sc_cand.prev_shard_state else (),
-                workspace_sig_map,
-                scope_label=f"{sc_cand.sub_name}/",
-                advisories=advisories,
-                shard_rel_posix=sc_cand.rel_shard_posix,
-                cfg=active_cfg,
-            )
+        inc_child_purpose, inc_child_topology = _should_include_blocks(
+            sc_cand.sub_recs, sc_cand.prev_shard_state
         )
+        if inc_child_purpose:
+            shard_lines.extend(
+                render_and_lock_purpose_block(
+                    "DOMAIN_SHARD",
+                    sc_cand.prev_shard_state.purpose_entries if sc_cand.prev_shard_state else (),
+                    runtime_str,
+                    scope_label=f"{sc_cand.sub_name}/",
+                    advisories=advisories,
+                    shard_rel_posix=sc_cand.rel_shard_posix,
+                    cfg=active_cfg,
+                )
+            )
+        if inc_child_topology:
+            shard_lines.extend(
+                validate_and_lock_topology_block(
+                    "DOMAIN_SHARD",
+                    sc_cand.prev_shard_state.topology_entries if sc_cand.prev_shard_state else (),
+                    workspace_sig_map,
+                    scope_label=f"{sc_cand.sub_name}/",
+                    advisories=advisories,
+                    shard_rel_posix=sc_cand.rel_shard_posix,
+                    cfg=active_cfg,
+                    allow_local_manifests=is_local_overlay,
+                )
+            )
         shard_lines.extend(render_files_table_section(sc_cand.sub_recs, row_cache=row_cache))
 
         raw_shard_text = "\n".join(shard_lines).rstrip() + "\n"
-        local_agents = root / sc_cand.sub_name / "AGENTS.md"
         child_why_bytes = serialize_why_sidecars_preimage(
             shard_why_map.get(sc_cand.rel_shard_posix, ())
         )
-        stamped_shard_text, child_root = stamp_state_root_in_text(
-            raw_shard_text,
-            local_agents,
-            root_len=root_len,
-            config_delta_bytes=None,
-            why_sidecars_bytes=child_why_bytes,
-        )
+        if is_local_overlay:
+            stamped_shard_text, child_root = stamp_local_state_root_in_text(
+                raw_shard_text,
+                root_len=root_len,
+                local_config_bytes=None,
+                why_sidecars_bytes=child_why_bytes,
+            )
+        else:
+            local_agents = root / sc_cand.sub_name / "AGENTS.md"
+            stamped_shard_text, child_root = stamp_state_root_in_text(
+                raw_shard_text,
+                local_agents,
+                root_len=root_len,
+                config_delta_bytes=None,
+                why_sidecars_bytes=child_why_bytes,
+            )
         outputs[root / sc_cand.rel_shard_posix] = stamped_shard_text
         mounted_shards.append(
             (
@@ -6974,7 +7844,7 @@ def build_documents(
     n_adrs = len(adr_records)
     n_split = sh.adr_shard_count_threshold
     n_merge = math.floor(ADR_HYSTERESIS_MERGE_RATIO * n_split)
-    prev_decisions_exists = DECISIONS_SHARD_FILENAME in harvested_shards
+    prev_decisions_exists = decisions_shard_name in harvested_shards
     has_unfilled_adr = any(
         a.canonical_status not in ("Superseded", "Deprecated")
         and a.effective_touchpoints == ADR_UNFILLED_TOUCHPOINTS_STUB
@@ -7005,7 +7875,7 @@ def build_documents(
             if n_adrs <= n_merge:
                 if not compact_mode:
                     print(
-                        f"[WARN: COMPACT_ELIGIBLE] Shard '{DECISIONS_SHARD_FILENAME}' has {n_adrs} ADR(s) (<= {n_merge} merge floor). Run with '--compact' to coalesce.",
+                        f"[WARN: COMPACT_ELIGIBLE] Shard '{decisions_shard_name}' has {n_adrs} ADR(s) (<= {n_merge} merge floor). Run with '--compact' to coalesce.",
                         file=sys.stderr,
                     )
                     should_eject_adrs = True
@@ -7017,22 +7887,33 @@ def build_documents(
                 adr_reason = f"HYSTERESIS_RETENTION({n_adrs}>{n_merge})"
 
     if should_eject_adrs:
-        visited_child_shards.add(DECISIONS_SHARD_FILENAME)
-        dec_lines = render_merkle_header_block(adr_count=n_adrs, state_root="PENDING")
+        visited_child_shards.add(decisions_shard_name)
+        dec_lines = render_merkle_header_block(
+            adr_count=n_adrs,
+            state_root="PENDING",
+            state_root_key=state_root_key,
+        )
         dec_lines.extend(
             render_adr_section(
                 adr_records, max_tp_bytes=active_cfg.discovery.adr_touchpoints_max_bytes
             )
         )
         raw_dec_text = "\n".join(dec_lines).rstrip() + "\n"
-        stamped_dec_text, dec_root = stamp_state_root_in_text(
-            raw_dec_text, root / "AGENTS.md", root_len=root_len, config_delta_bytes=None
-        )
-        outputs[root / DECISIONS_SHARD_FILENAME] = stamped_dec_text
+        if is_local_overlay:
+            stamped_dec_text, dec_root = stamp_local_state_root_in_text(
+                raw_dec_text,
+                root_len=root_len,
+                local_config_bytes=None,
+            )
+        else:
+            stamped_dec_text, dec_root = stamp_state_root_in_text(
+                raw_dec_text, root / "AGENTS.md", root_len=root_len, config_delta_bytes=None
+            )
+        outputs[root / decisions_shard_name] = stamped_dec_text
         mounted_shards.append(
             (
                 "decisions",
-                DECISIONS_SHARD_FILENAME,
+                decisions_shard_name,
                 adr_reason,
                 n_adrs,
                 estimate_tokens(stamped_dec_text),
@@ -7041,7 +7922,7 @@ def build_documents(
         )
 
     for rel_shard_posix, prev_st in sorted(harvested_shards.items()):
-        if rel_shard_posix == "TOKENME.txt" or rel_shard_posix in visited_child_shards:
+        if rel_shard_posix == root_manifest_name or rel_shard_posix in visited_child_shards:
             continue
         for _, edge_line in prev_st.topology_entries:
             m_e = RE_TOPOLOGY_EDGE.match(edge_line.strip())
@@ -7051,12 +7932,15 @@ def build_documents(
             df, ds = m_e.group("dst_file"), m_e.group("dst_sym")
             if sf == rel_shard_posix or df == rel_shard_posix:
                 continue
-            if _anchor_exists(sf, ss, workspace_sig_map) and _anchor_exists(df, ds, workspace_sig_map):
+            if _anchor_exists(
+                sf, ss, workspace_sig_map, allow_local_manifests=is_local_overlay
+            ) and _anchor_exists(
+                df, ds, workspace_sig_map, allow_local_manifests=is_local_overlay
+            ):
                 promoted_topology_edges.append(edge_line)
 
-    # Assemble Root TOKENME.txt (d=0)
     unsharded_records.sort(key=lambda r: r.rel_path)
-    root_tier = _resolve_shard_tier("TOKENME.txt", bool(mounted_shards))
+    root_tier = _resolve_shard_tier(root_manifest_name, bool(mounted_shards))
     combined_root_edges = [ln for _, ln in prev_root.topology_entries] if prev_root else []
     seen_edges = set(combined_root_edges)
     active_edge_count = sum(1 for l in combined_root_edges if not l.startswith("#"))
@@ -7067,37 +7951,47 @@ def build_documents(
             seen_edges.add(pe)
             active_edge_count += 1
 
-    root_lines = render_merkle_header_block(adr_count=len(adr_records), state_root="PENDING")
+    root_lines = render_merkle_header_block(
+        adr_count=len(adr_records),
+        state_root="PENDING",
+        state_root_key=state_root_key,
+    )
     if root_atomic_monolith:
         root_lines.append("# ATOMIC_MONOLITH: true")
         root_lines.append("")
-    root_lines.extend(
-        render_and_lock_purpose_block(
-            root_tier,
-            prev_root.purpose_entries if prev_root else (),
-            runtime_str,
-            scope_label="root",
-            advisories=advisories,
-            shard_rel_posix="TOKENME.txt",
-            cfg=active_cfg,
+    inc_root_purpose, inc_root_topology = _should_include_blocks(unsharded_records, prev_root)
+    if promoted_topology_edges:
+        inc_root_topology = True
+    if inc_root_purpose:
+        root_lines.extend(
+            render_and_lock_purpose_block(
+                root_tier,
+                prev_root.purpose_entries if prev_root else (),
+                runtime_str,
+                scope_label="root",
+                advisories=advisories,
+                shard_rel_posix=root_manifest_name,
+                cfg=active_cfg,
+            )
         )
-    )
-    root_lines.extend(
-        validate_and_lock_topology_block(
-            root_tier,
-            combined_root_edges,
-            workspace_sig_map,
-            scope_label="root",
-            advisories=advisories,
-            shard_rel_posix="TOKENME.txt",
-            cfg=active_cfg,
+    if inc_root_topology:
+        root_lines.extend(
+            validate_and_lock_topology_block(
+                root_tier,
+                combined_root_edges,
+                workspace_sig_map,
+                scope_label="root",
+                advisories=advisories,
+                shard_rel_posix=root_manifest_name,
+                cfg=active_cfg,
+                allow_local_manifests=is_local_overlay,
+            )
         )
-    )
 
     if mounted_shards:
         root_lines.extend([
             "# === [SHARDS] ===",
-            "| Scope | Shard Mount Path | Trigger Reason | Files | Est. Tokens | Child `STATE_ROOT` |",
+            f"| Scope | Shard Mount Path | Trigger Reason | Files | Est. Tokens | Child `{state_root_key}` |",
             "| :--- | :--- | :--- | :--- | :--- | :--- |",
         ])
         for sc, rel_sh, rsn, f_cnt, tok_cnt, c_root in mounted_shards:
@@ -7112,7 +8006,7 @@ def build_documents(
         pinned_records = [a for a in adr_records if _is_pinned_adr(a, pinned_set)]
         root_lines.append("# === [ADRS] ===")
         root_lines.append(
-            f"# DECISIONS_SHARD: ./{DECISIONS_SHARD_FILENAME} (total={n_adrs}, active={active_count})"
+            f"# DECISIONS_SHARD: ./{decisions_shard_name} (total={n_adrs}, active={active_count})"
         )
         if pinned_records:
             root_lines.append("# path | hash_8hex | status | lineage | touchpoints")
@@ -7129,16 +8023,24 @@ def build_documents(
     root_lines.extend(render_quarantine_section(quarantine_log))
 
     raw_root_text = "\n".join(root_lines).rstrip() + "\n"
-    root_why_bytes = serialize_why_sidecars_preimage(shard_why_map.get("TOKENME.txt", ()))
-    stamped_root_text, _ = stamp_state_root_in_text(
-        raw_root_text,
-        root / "AGENTS.md",
-        root_len=root_len,
-        config_delta_bytes=active_cfg.config_delta_bytes,
-        why_sidecars_bytes=root_why_bytes,
-        plugin_preimage_bytes=active_cfg.plugin_preimage_bytes,
-    )
-    outputs[root / "TOKENME.txt"] = stamped_root_text
+    root_why_bytes = serialize_why_sidecars_preimage(shard_why_map.get(root_manifest_name, ()))
+    if is_local_overlay:
+        stamped_root_text, _ = stamp_local_state_root_in_text(
+            raw_root_text,
+            root_len=root_len,
+            local_config_bytes=local_config_bytes,
+            why_sidecars_bytes=root_why_bytes,
+        )
+    else:
+        stamped_root_text, _ = stamp_state_root_in_text(
+            raw_root_text,
+            root / "AGENTS.md",
+            root_len=root_len,
+            config_delta_bytes=active_cfg.config_delta_bytes,
+            why_sidecars_bytes=root_why_bytes,
+            plugin_preimage_bytes=active_cfg.plugin_preimage_bytes,
+        )
+    outputs[root / root_manifest_name] = stamped_root_text
     return outputs
 
 
@@ -7828,84 +8730,463 @@ def _validate_why_sidecars(
     return check_errors, blocking_items, advisory_items
 
 
-def run_triage_dispatcher(
+def _format_orphaned_local_manifest_error(
+    root: Path, orphaned_local_shards: Sequence[Path]
+) -> str:
+    first_rel = sorted(p.relative_to(root).as_posix() for p in orphaned_local_shards)[0]
+    return (
+        f"[ERR: ORPHANED_LOCAL_MANIFEST] Found local overlay manifest '{first_rel}' "
+        f"without '{LOCAL_CONFIG_REL_PATH}'."
+    )
+
+
+def _scan_local_overlay_tree(
     root: Path,
+    local_disc: LocalOverlayDiscovery,
+    active_cfg: EffectiveConfig,
+    *,
     max_size_bytes: int,
     leaf_len: int,
-    strict_bytes: bool = False,
-    custom_adr_dir: Optional[str] = None,
-    cfg: Optional[EffectiveConfig] = None,
-    adr_hash_len: Optional[int] = None,
-    allow_plugins: bool = False,
-) -> Tuple[List[TriageItem], int]:
-    """
-    ADR-015 & ADR-016: Scans all shards and disk files in memory, emitting the deterministic
-    maintenance queue without requiring the LLM agent to read clean manifests.
-    """
-    cli_cmd = _cli_cmd_hint()
-    active_cfg = cfg if cfg is not None else DEFAULT_EFFECTIVE_CONFIG
-    trust_err = verify_required_plugin_trust(
-        root, active_cfg, allow_plugins=allow_plugins, mode_label="--triage", require_class_b=False
-    )
-    if trust_err is not None:
-        print(trust_err, file=sys.stderr)
-        return [], 2
+    eff_adr_len: int,
+    class_a_extractors: Dict[str, Callable[[str, str], object]],
+    allow_class_b_hydration: bool = False,
+    advisories: Optional[List[str]] = None,
+    adr_err_prefix: str = "[ERROR]",
+    adr_err_code: int = 1,
+) -> Tuple[
+    int,
+    Optional[str],
+    List[ADRRecord],
+    List[FileRecord],
+    List[QuarantineEntry],
+    Dict[str, Dict[str, str]],
+]:
     try:
-        class_a_extractors = load_trusted_class_a_extractors(root, active_cfg)
-    except PluginExecutionError as exc:
-        print(f"[PLUGIN ERROR] Exit 2: {exc}", file=sys.stderr)
-        return [], 2
-    eff_adr_len = _resolve_adr_hash_len(leaf_len, adr_hash_len)
-    ignore_ctx = _build_workspace_ignore_context(root, cfg=active_cfg)
-    adr_records = discover_adr_records(
-        root,
-        leaf_len=eff_adr_len,
-        custom_dir=custom_adr_dir,
-        include_sigs=True,
-        ignore_ctx=ignore_ctx,
-        cfg=active_cfg,
-    )
-    discovered_shards: List[Path] = []
-    discovered_skim_sidecars: List[Path] = []
-    discovered_legacy_l3: List[Path] = []
-    discovered_why_sidecars: List[Path] = []
+        local_adr_records = discover_local_adr_records(
+            root, local_disc.decision_paths, leaf_len=eff_adr_len, include_sigs=True
+        )
+    except Exception as exc:
+        return adr_err_code, f"{adr_err_prefix} Local ADR discovery failed: {exc}", [], [], [], {}
     try:
-        records, _, _, workspace_sig_map = scan_repository(
+        local_records, local_quarantine_scan, _, local_sig_map = scan_repository(
             root,
             max_size_bytes=max_size_bytes,
             leaf_len=leaf_len,
             dry_run=True,
-            adr_records=adr_records,
-            discovered_shards=discovered_shards,
-            ignore_ctx=ignore_ctx,
+            adr_records=local_adr_records,
             cfg=active_cfg,
-            discovered_skim_sidecars=discovered_skim_sidecars,
-            discovered_legacy_l3=discovered_legacy_l3,
-            discovered_why_sidecars=discovered_why_sidecars,
+            allow_class_b_hydration=allow_class_b_hydration,
+            advisories=advisories,
             class_a_extractors=class_a_extractors,
+            is_local_overlay=True,
+            explicit_files=local_disc.file_paths,
+            explicit_skim_sidecars=local_disc.skim_sidecars,
+            explicit_why_sidecars=local_disc.why_sidecars,
         )
     except PluginExecutionError as exc:
-        print(f"[PLUGIN ERROR] Exit 2: {exc}", file=sys.stderr)
-        return [], 2
-    preloaded_shard_texts: Dict[str, str] = {}
-    legacy_reason = _detect_legacy_v2_artifacts(
-        root, discovered_shards, discovered_legacy_l3, preloaded_texts=preloaded_shard_texts
-    )
-    if legacy_reason is not None:
-        print(_format_legacy_v2_error(legacy_reason), file=sys.stderr)
-        return [], 2
-    porcelain_state = _query_git_porcelain_status(root)
-    shard_states, all_rows = harvest_existing_shards(
-        root, shard_paths=discovered_shards, preloaded_texts=preloaded_shard_texts
-    )
-    disk_map: Dict[str, FileRecord] = {r.rel_path: r for r in records}
-    blocking_items: List[TriageItem] = []
-    advisory_items: List[TriageItem] = []
-    budget_advisory_action = (
-        "Optional advisory (non-blocking): Condense prose within byte ceiling if losslessly compressible; otherwise leave intact."
-    )
-    has_child_shards = any(k != "TOKENME.txt" for k in shard_states)
+        return 2, f"[PLUGIN ERROR] Exit 2: {exc}", [], [], [], {}
+    local_quarantine = list(local_disc.quarantine_entries) + local_quarantine_scan
+    return 0, None, local_adr_records, local_records, local_quarantine, local_sig_map
 
+
+def _compile_local_overlay_pass(
+    root: Path,
+    local_cfg: LocalOverlayConfig,
+    local_disc: LocalOverlayDiscovery,
+    active_cfg: EffectiveConfig,
+    max_size_bytes: int,
+    sidecar_leaf_len: int,
+    adr_hash_len: int,
+    root_len: int,
+    runtimes: List[str],
+    public_sig_map: Dict[str, Dict[str, str]],
+    class_a_extractors: Dict[str, Callable[[str, str], object]],
+    force_single: bool,
+    compact_mode: bool,
+    preserve_harvested: bool,
+    advisories: List[str],
+    check_git_isolation: bool = True,
+    verified_guard_paths: Optional[Set[str]] = None,
+) -> Tuple[int, Optional[str], Dict[Path, str], Dict[Path, str], List[FileRecord]]:
+    (
+        scan_code,
+        scan_err,
+        local_adr_records,
+        local_records,
+        local_quarantine,
+        local_sig_map,
+    ) = _scan_local_overlay_tree(
+        root,
+        local_disc,
+        active_cfg,
+        max_size_bytes=max_size_bytes,
+        leaf_len=sidecar_leaf_len,
+        eff_adr_len=adr_hash_len,
+        class_a_extractors=class_a_extractors,
+        allow_class_b_hydration=True,
+        advisories=advisories,
+    )
+    if scan_code != 0:
+        return scan_code, scan_err, {}, {}, []
+
+    combined_sig_map: Dict[str, Dict[str, str]] = {**public_sig_map, **local_sig_map}
+    local_harvested: Dict[str, HarvestedShardState] = {}
+    if preserve_harvested and local_disc.local_shards:
+        local_harvested, local_all_rows = harvest_existing_shards(
+            root, shard_paths=local_disc.local_shards
+        )
+        merge_harvested_rows_and_hydrate_symbols(
+            local_records, local_all_rows, combined_sig_map, advisories
+        )
+        merge_harvested_adr_rows(
+            local_adr_records,
+            local_harvested,
+            root_manifest_name=LOCAL_ROOT_MANIFEST_NAME,
+            decisions_shard_name=LOCAL_DECISIONS_SHARD_FILENAME,
+        )
+
+    local_valid_why_targets = {r.rel_path for r in local_records} | {
+        a.rel_posix for a in local_adr_records
+    }
+    local_why_writes, local_why_bytes = sync_why_sidecars(
+        root,
+        local_disc.why_sidecars,
+        local_records,
+        combined_sig_map,
+        valid_targets=local_valid_why_targets,
+    )
+    local_outputs = build_documents(
+        root=root,
+        records=local_records,
+        adr_records=local_adr_records,
+        quarantine_log=local_quarantine,
+        runtimes=runtimes,
+        harvested_shards=local_harvested,
+        workspace_sig_map=combined_sig_map,
+        root_len=root_len,
+        force_single=force_single,
+        compact_mode=compact_mode,
+        advisories=advisories,
+        cfg=active_cfg,
+        why_sidecars_by_rel=local_why_bytes,
+        is_local_overlay=True,
+        local_cfg=local_cfg,
+        local_config_bytes=canonical_local_config_bytes(local_cfg),
+    )
+    if check_git_isolation:
+        planned_skims = [
+            rec.opaque_info.sidecar_rel_path
+            for rec in local_records
+            if rec.opaque_info is not None
+            and rec.opaque_info.is_cold_payload
+            and rec.opaque_info.sidecar_rel_path
+            and rec.opaque_info.pending_stub_bytes is not None
+        ]
+        planned_shards = [p.relative_to(root).as_posix() for p in local_outputs]
+        iso_err = _verify_new_local_overlay_paths(
+            root, planned_skims + planned_shards, verified_guard_paths
+        )
+        if iso_err is not None:
+            return 2, iso_err, {}, {}, []
+    return 0, None, local_outputs, local_why_writes, local_records
+
+
+def _serialize_local_config_file(cfg: LocalOverlayConfig) -> str:
+    payload: Dict[str, object] = {}
+    if cfg.schema_url is not None:
+        payload["$schema"] = cfg.schema_url
+    payload["config_version"] = cfg.config_version
+    payload["include_paths"] = list(cfg.include_paths)
+    payload["include_globs"] = list(cfg.include_globs)
+    payload["decision_paths"] = list(cfg.decision_paths)
+    payload["decision_globs"] = list(cfg.decision_globs)
+    payload["exclude_globs"] = list(cfg.exclude_globs)
+    payload["include_topology"] = cfg.include_topology
+    payload["include_purpose"] = cfg.include_purpose
+    return json.dumps(payload, indent=2, ensure_ascii=True) + "\n"
+
+
+def run_init_local(
+    root: Path,
+    *,
+    include_topology: bool,
+    include_purpose: bool,
+    use_gitignore: bool,
+    force: bool,
+    max_size_kb: Optional[int],
+    leaf_len: Optional[int],
+    root_len: int,
+    force_single: bool,
+    dry_run: bool,
+    allow_plugins: bool,
+    cfg: Optional[EffectiveConfig] = None,
+) -> int:
+    cli_cmd = _cli_cmd_hint()
+    if cfg is None:
+        try:
+            active_cfg = load_repo_config(root)
+        except ConfigValidationError as exc:
+            print(f"[CONFIG ERROR] Exit 2: {exc}", file=sys.stderr)
+            return 2
+    else:
+        active_cfg = cfg
+
+    trust_err = verify_required_plugin_trust(
+        root,
+        active_cfg,
+        allow_plugins=allow_plugins,
+        mode_label="--init-local",
+        require_class_b=True,
+    )
+    if trust_err is not None:
+        print(trust_err, file=sys.stderr)
+        return 2
+
+    if use_gitignore:
+        gi_path = root / ".gitignore"
+        if not (gi_path.is_file() and not os.path.islink(gi_path)):
+            print(
+                "[ERROR] '--init-local --gitignore' requires an existing regular '.gitignore' file; "
+                "omit '--gitignore' to use '<git-common-dir>/info/exclude' or create '.gitignore' first.",
+                file=sys.stderr,
+            )
+            return 1
+
+    try:
+        existing_local_cfg = load_local_config(root)
+    except ConfigValidationError as exc:
+        print(f"[CONFIG ERROR] Exit 2: {exc}", file=sys.stderr)
+        return 2
+
+    if existing_local_cfg is not None and not force:
+        eff_local_cfg = LocalOverlayConfig(
+            config_present=True,
+            config_version=2,
+            schema_url=existing_local_cfg.schema_url,
+            include_paths=existing_local_cfg.include_paths,
+            include_globs=existing_local_cfg.include_globs,
+            decision_paths=existing_local_cfg.decision_paths,
+            decision_globs=existing_local_cfg.decision_globs,
+            exclude_globs=existing_local_cfg.exclude_globs,
+            include_topology=existing_local_cfg.include_topology or include_topology,
+            include_purpose=existing_local_cfg.include_purpose or include_purpose,
+        )
+        config_needs_write = eff_local_cfg != existing_local_cfg
+    else:
+        eff_local_cfg = LocalOverlayConfig(
+            config_present=True,
+            config_version=2,
+            include_topology=include_topology,
+            include_purpose=include_purpose,
+        )
+        config_needs_write = True
+
+    if use_gitignore:
+        try:
+            _ensure_ignore_patterns_in_file(
+                root / ".gitignore", LOCAL_OVERLAY_IGNORE_PATTERNS, dry_run=dry_run
+            )
+        except ConfigValidationError as exc:
+            print(f"[CONFIG ERROR] Exit 2: {exc}", file=sys.stderr)
+            return 2
+    elif _has_own_git_marker(root):
+        probe_items = [
+            LOCAL_CONFIG_REL_PATH,
+            LOCAL_ROOT_MANIFEST_NAME,
+            "_probe_dir/TOKENME.local._probe.txt",
+        ]
+        covered: Set[str] = set()
+        git_probe_ok = False
+        try:
+            p_ign = subprocess.run(
+                [_GIT_EXECUTABLE, "-C", str(root), "check-ignore", "--stdin", "-z"],
+                input=("\0".join(probe_items) + "\0").encode("utf-8"),
+                capture_output=True,
+                timeout=5,
+                check=False,
+            )
+            if p_ign.returncode in (0, 1):
+                git_probe_ok = True
+                if p_ign.returncode == 0 and p_ign.stdout:
+                    for tok in p_ign.stdout.decode("utf-8", errors="replace").split("\0"):
+                        norm_tok = tok.replace("\\", "/").lstrip("/")
+                        if norm_tok:
+                            covered.add(norm_tok.lower() if _CASE_FOLD_FS else norm_tok)
+        except (OSError, subprocess.SubprocessError):
+            git_probe_ok = False
+        if not git_probe_ok:
+            matcher = _ScopedIgnoreMatcher(root)
+            for item in probe_items:
+                if matcher.is_path_ignored_with_ancestors(item, is_dir=False):
+                    covered.add(item.lower() if _CASE_FOLD_FS else item)
+        missing_pats: List[str] = []
+        if (LOCAL_CONFIG_REL_PATH.lower() if _CASE_FOLD_FS else LOCAL_CONFIG_REL_PATH) not in covered:
+            missing_pats.append("/.tokenme/config.local.json")
+        probe_root_key = LOCAL_ROOT_MANIFEST_NAME.lower() if _CASE_FOLD_FS else LOCAL_ROOT_MANIFEST_NAME
+        probe_sub_key = (
+            "_probe_dir/tokenme.local._probe.txt"
+            if _CASE_FOLD_FS
+            else "_probe_dir/TOKENME.local._probe.txt"
+        )
+        if probe_root_key not in covered or probe_sub_key not in covered:
+            missing_pats.append("TOKENME.local*.txt")
+        if missing_pats:
+            excl_path = _resolve_git_info_exclude_write_path(root)
+            if excl_path is None:
+                print(
+                    "[CONFIG ERROR] Exit 2: Could not resolve '<git-common-dir>/info/exclude' for '--init-local'.",
+                    file=sys.stderr,
+                )
+                return 2
+            try:
+                _ensure_ignore_patterns_in_file(excl_path, missing_pats, dry_run=dry_run)
+            except ConfigValidationError as exc:
+                print(f"[CONFIG ERROR] Exit 2: {exc}", file=sys.stderr)
+                return 2
+
+    effective_max_size_kb = (
+        max_size_kb if max_size_kb is not None else active_cfg.discovery.max_file_size_kb
+    )
+    max_size_bytes = max(1, effective_max_size_kb) * 1024
+    sidecar_leaf_len = leaf_len if leaf_len is not None else DEFAULT_LEAF_HASH_LEN
+    adr_hash_len = leaf_len if leaf_len is not None else DEFAULT_ADR_HASH_LEN
+
+    local_disc = discover_local_overlay_targets(root, eff_local_cfg, cfg=active_cfg)
+    verified_local_guard: Optional[Set[str]] = None
+    if not dry_run:
+        iso_err = _verify_local_overlay_git_isolation(root, local_disc.guard_rel_paths)
+        if iso_err is not None:
+            print(iso_err, file=sys.stderr)
+            return 2
+        verified_local_guard = {_normalize_guard_key(p) for p in local_disc.guard_rel_paths}
+
+    try:
+        class_a_extractors = load_trusted_class_a_extractors(root, active_cfg)
+    except PluginExecutionError as exc:
+        print(f"[PLUGIN ERROR] Exit 2: {exc}", file=sys.stderr)
+        return 2
+
+    public_sig_map: Dict[str, Dict[str, str]] = {}
+    runtimes: List[str] = detect_runtimes(root)
+    if local_disc.local_shards or local_disc.why_sidecars:
+        ignore_ctx = _build_workspace_ignore_context(root, cfg=active_cfg)
+        try:
+            pub_adrs = discover_adr_records(
+                root,
+                leaf_len=adr_hash_len,
+                include_sigs=True,
+                ignore_ctx=ignore_ctx,
+                cfg=active_cfg,
+                excluded_rel_paths=local_disc.all_local_rel_set,
+            )
+        except Exception:
+            pub_adrs = []
+        pub_shards: List[Path] = []
+        try:
+            pub_records, _, runtimes, public_sig_map = scan_repository(
+                root,
+                max_size_bytes=max_size_bytes,
+                leaf_len=sidecar_leaf_len,
+                dry_run=True,
+                adr_records=pub_adrs,
+                discovered_shards=pub_shards,
+                ignore_ctx=ignore_ctx,
+                cfg=active_cfg,
+                class_a_extractors=class_a_extractors,
+                excluded_rel_paths=local_disc.all_local_rel_set,
+            )
+        except PluginExecutionError as exc:
+            print(f"[PLUGIN ERROR] Exit 2: {exc}", file=sys.stderr)
+            return 2
+        if pub_shards:
+            _, pub_all_rows = harvest_existing_shards(root, shard_paths=pub_shards)
+            merge_harvested_rows_and_hydrate_symbols(pub_records, pub_all_rows, public_sig_map, None)
+
+    advisories: List[str] = []
+    loc_code, loc_err, local_outputs, local_why_writes, local_records = _compile_local_overlay_pass(
+        root=root,
+        local_cfg=eff_local_cfg,
+        local_disc=local_disc,
+        active_cfg=active_cfg,
+        max_size_bytes=max_size_bytes,
+        sidecar_leaf_len=sidecar_leaf_len,
+        adr_hash_len=adr_hash_len,
+        root_len=root_len,
+        runtimes=runtimes,
+        public_sig_map=public_sig_map,
+        class_a_extractors=class_a_extractors,
+        force_single=force_single,
+        compact_mode=False,
+        preserve_harvested=not force,
+        advisories=advisories,
+        check_git_isolation=not dry_run,
+        verified_guard_paths=verified_local_guard,
+    )
+    if loc_code != 0:
+        if loc_err:
+            print(loc_err, file=sys.stderr)
+        return loc_code
+
+    for adv in dict.fromkeys(advisories):
+        print(adv, file=sys.stderr)
+
+    if not dry_run:
+        if config_needs_write:
+            atomic_commit_outputs(
+                root,
+                {root / LOCAL_CONFIG_REL_PATH: _serialize_local_config_file(eff_local_cfg)},
+                clean_stale_shards=False,
+            )
+        _flush_pending_skim_stubs(root, local_records)
+        atomic_commit_outputs(
+            root,
+            {**local_why_writes, **local_outputs},
+            clean_stale_shards=True,
+            known_existing_shards=local_disc.local_shards,
+        )
+
+    local_root_doc = local_outputs.get(root / LOCAL_ROOT_MANIFEST_NAME, "")
+    m_lsr = LOCAL_STATE_ROOT_PATTERN.search(local_root_doc)
+    lsr_str = m_lsr.group(2) if m_lsr else "UNKNOWN"
+    prefix = "[DRY-RUN] " if dry_run else ""
+    print(
+        f"[OK] {prefix}{cli_cmd} v{VERSION} initialized local overlay ({len(local_records)} files across "
+        f"{len(local_outputs)} shard(s)) | LOCAL_STATE_ROOT: {lsr_str}"
+    )
+    return 0
+
+
+def _hydrate_declared_col4_sigs(
+    all_rows: Dict[str, HarvestedRow],
+    disk_map: Dict[str, FileRecord],
+    sig_map: Dict[str, Dict[str, str]],
+) -> None:
+    for rel_p, h_row in all_rows.items():
+        rec = disk_map.get(rel_p)
+        if rec is not None and h_row.ast_signature:
+            clean_col4 = sanitize_table_code_cell(h_row.ast_signature)
+            m_syms = RE_AGENT_DECLARED_SYMS.match(clean_col4)
+            if m_syms is not None:
+                sig_bucket = sig_map.setdefault(rel_p, {"*": rec.struct_sig})
+                for tok in m_syms.group("body_list").split(","):
+                    tok_clean = tok.strip()
+                    if tok_clean and tok_clean.lower() not in {"none", "side-effect", "side-effect-only"}:
+                        sig_bucket[tok_clean] = rec.struct_sig
+
+
+def _triage_shard_blocks(
+    shard_states: Dict[str, HarvestedShardState],
+    *,
+    root_manifest_name: str,
+    active_cfg: EffectiveConfig,
+    cli_cmd: str,
+    budget_advisory_action: str,
+    blocking_items: List[TriageItem],
+    advisory_items: List[TriageItem],
+    live_topology_sig_map: Optional[Dict[str, Dict[str, str]]] = None,
+    allow_local_manifests: bool = False,
+) -> None:
+    has_child_shards = any(k != root_manifest_name for k in shard_states)
     for rel_shard, st in sorted(shard_states.items()):
         for start_line, end_line, block_id, header_text in st.bootstrap_blocks:
             anchor_str = f"Lines {start_line}-{end_line}" if end_line > start_line else f"Line {start_line}"
@@ -7920,7 +9201,9 @@ def run_triage_dispatcher(
                 )
             )
 
+        alerted_lines: Set[int] = set()
         for ln_no, alert_text in st.directive_alerts:
+            alerted_lines.add(ln_no)
             blocking_items.append(
                 TriageItem(
                     item_type="TOPOLOGY_OR_BUDGET_ALERT",
@@ -7931,6 +9214,63 @@ def run_triage_dispatcher(
                     recommended_action=f"Resolve directive at Line {ln_no} in {rel_shard} and run `{cli_cmd}`.",
                 )
             )
+
+        if live_topology_sig_map is not None:
+            raw_edges, _ = _parse_topology_block_lines(st.topology_entries)
+            for ln_no, edge_clean in raw_edges:
+                if (ln_no - 1) in alerted_lines:
+                    continue
+                m = RE_TOPOLOGY_EDGE.match(edge_clean)
+                if m is None:
+                    blocking_items.append(
+                        TriageItem(
+                            item_type="TOPOLOGY_OR_BUDGET_ALERT",
+                            target_shard=rel_shard,
+                            line_anchor=f"Line {ln_no}",
+                            block_id="TOPOLOGY",
+                            current_text=f"[STALE_EDGE] Malformed topology edge syntax: {edge_clean}",
+                            recommended_action=f"Fix malformed [TOPOLOGY] edge at Line {ln_no} in {rel_shard} and run `{cli_cmd}`.",
+                        )
+                    )
+                    continue
+                sf, ss = m.group("src_file"), m.group("src_sym")
+                df, ds = m.group("dst_file"), m.group("dst_sym")
+                old_sig = m.group("sig")
+                src_sig = (
+                    "tokenme"
+                    if _is_allowed_manifest_endpoint(sf, allow_local_manifests=allow_local_manifests)
+                    else live_topology_sig_map.get(sf, {}).get(ss)
+                )
+                dst_sig = (
+                    "tokenme"
+                    if _is_allowed_manifest_endpoint(df, allow_local_manifests=allow_local_manifests)
+                    else live_topology_sig_map.get(df, {}).get(ds)
+                )
+                if src_sig is None or dst_sig is None:
+                    missing = f"{sf}::{ss}" if src_sig is None else f"{df}::{ds}"
+                    blocking_items.append(
+                        TriageItem(
+                            item_type="TOPOLOGY_OR_BUDGET_ALERT",
+                            target_shard=rel_shard,
+                            line_anchor=f"Line {ln_no}",
+                            block_id="TOPOLOGY",
+                            current_text=f"[STALE_EDGE] Anchor '{missing}' missing from workspace AST/structure.",
+                            recommended_action=f"Update or remove stale [TOPOLOGY] edge at Line {ln_no} in {rel_shard} and run `{cli_cmd}`.",
+                        )
+                    )
+                    continue
+                live_edge_sig = short_sig_hex(f"{sf}::{ss}={src_sig}->{df}::{ds}={dst_sig}")
+                if not old_sig or old_sig.lower() != live_edge_sig.lower():
+                    blocking_items.append(
+                        TriageItem(
+                            item_type="TOPOLOGY_OR_BUDGET_ALERT",
+                            target_shard=rel_shard,
+                            line_anchor=f"Line {ln_no}",
+                            block_id="TOPOLOGY",
+                            current_text=f"[SIG_DRIFT: {old_sig or 'NONE'}->{live_edge_sig}] {edge_clean}",
+                            recommended_action=f"Verify [TOPOLOGY] edge at Line {ln_no} in {rel_shard}, then run `{cli_cmd} --ack` or delete `[#sig:old]`.",
+                        )
+                    )
 
         legacy_budget_sections: Set[str] = set()
         for ln_no, sec_name, budget_text in st.legacy_budget_lines:
@@ -7974,8 +9314,18 @@ def run_triage_dispatcher(
                 )
             )
 
-    # 2. Check tracked rows vs. live disk state
-    stale_rows: List[Tuple[str, HarvestedRow, FileRecord, Optional[Tuple[str, str]]]] = []
+
+def _triage_tracked_rows(
+    all_rows: Dict[str, HarvestedRow],
+    disk_map: Dict[str, FileRecord],
+    *,
+    strict_bytes: bool,
+    cli_cmd: str,
+    budget_advisory_action: str,
+    blocking_items: List[TriageItem],
+    advisory_items: List[TriageItem],
+    stale_rows_out: Optional[List[Tuple[str, HarvestedRow, FileRecord, Optional[Tuple[str, str]]]]] = None,
+) -> None:
     for rel_path, h_row in sorted(all_rows.items()):
         rec = disk_map.get(rel_path)
         if rec is None:
@@ -7990,7 +9340,6 @@ def run_triage_dispatcher(
                 )
             )
             continue
-
         if any(tok in h_row.role_summary for tok in UNFILLED_ROLE_PLACEHOLDERS):
             blocking_items.append(
                 TriageItem(
@@ -8018,7 +9367,28 @@ def run_triage_dispatcher(
             or strict_bytes
         )
         if prior_drift is not None or has_live_drift:
-            stale_rows.append((rel_path, h_row, rec, prior_drift))
+            if stale_rows_out is not None:
+                stale_rows_out.append((rel_path, h_row, rec, prior_drift))
+            else:
+                if prior_drift is not None:
+                    delta_str = (
+                        f"{prior_drift[0]} -> {rec.struct_sig} "
+                        f"({h_row.content_hash}:{h_row.struct_sig} manifest -> {rec.content_hash}:{rec.struct_sig} disk)"
+                    )
+                else:
+                    delta_str = f"{h_row.content_hash}:{h_row.struct_sig} (manifest) -> {rec.content_hash}:{rec.struct_sig} (disk)"
+                blocking_items.append(
+                    TriageItem(
+                        item_type="STALE_HASH (MAJOR_DELTA)",
+                        target_shard=h_row.shard_rel_posix,
+                        line_anchor=f"Line {h_row.line_number}",
+                        tracked_file=rel_path,
+                        hash_delta=delta_str,
+                        diff_metrics=f"File Total: {rec.line_count} lines | Ratio: N/A (local overlay)",
+                        current_row=h_row.raw_row,
+                        recommended_action=f"READ_FILE_DIRECTLY. Inspect {rel_path} and update Line {h_row.line_number} in {h_row.shard_rel_posix} or run `{cli_cmd} --ack {rel_path}`.",
+                    )
+                )
 
         if row_ovrds and not has_valid_ovrd:
             bad_tag = next((t for t in row_ovrds if t != expected_ovrd), row_ovrds[0])
@@ -8047,15 +9417,106 @@ def run_triage_dispatcher(
                 )
             )
 
-    auth_adr_shard = DECISIONS_SHARD_FILENAME if DECISIONS_SHARD_FILENAME in shard_states else "TOKENME.txt"
-    harvested_adrs = shard_states[auth_adr_shard].adr_row_map if auth_adr_shard in shard_states else {}
-    live_adr_map: Dict[str, ADRRecord] = {a.rel_posix: a for a in adr_records}
-    stale_adrs: List[Tuple[str, HarvestedADRRow, ADRRecord, Optional[Tuple[str, str]]]] = []
-    adr_blocking_items: List[TriageItem] = []
 
+def _triage_untracked_and_skims(
+    root: Path,
+    records: Sequence[FileRecord],
+    disk_map: Dict[str, FileRecord],
+    all_rows: Dict[str, HarvestedRow],
+    shard_states: Dict[str, HarvestedShardState],
+    skim_paths: Sequence[Path],
+    *,
+    root_manifest_name: str,
+    shard_prefix: str,
+    cli_cmd: str,
+    blocking_items: List[TriageItem],
+) -> None:
+    for rel_path, rec in sorted(disk_map.items()):
+        if rel_path not in all_rows:
+            slug = _RE_SUBSYSTEM_SLUG.sub("-", rec.subsystem.lower())
+            candidate_shard = f"{rec.subsystem}/{shard_prefix}.{slug}.txt"
+            owning_shard = candidate_shard if candidate_shard in shard_states else root_manifest_name
+            blocking_items.append(
+                TriageItem(
+                    item_type="UNTRACKED_ARTIFACT",
+                    target_shard=owning_shard,
+                    line_anchor="APPEND_ROW",
+                    tracked_file=rel_path,
+                    disk_hash=f"{rec.content_hash}:{rec.struct_sig}",
+                    hash_delta=f"NONE -> {rec.content_hash}:{rec.struct_sig}",
+                    recommended_action=(
+                        f"Read first 30 lines of {rel_path}, run `{cli_cmd}` to scaffold row in "
+                        f"{owning_shard}, and populate its Declarative Role."
+                    ),
+                )
+            )
+
+    cold_assets = [r.rel_path for r in records if r.opaque_info and r.opaque_info.is_cold_payload]
+    precomputed_payload_hashes = {
+        r.rel_path: r.opaque_info.source_hash
+        for r in records
+        if r.opaque_info is not None
+    }
+    _, skim_triage_findings, asset_coupled_digests = _validate_skim_sidecars(
+        root,
+        skim_paths,
+        precomputed_payload_hashes=precomputed_payload_hashes,
+    )
+    for stype, target_skim, tracked_asset, detail in skim_triage_findings:
+        if stype == "UNFILLED_BOOTSTRAP":
+            rec_act = (
+                f"Inspect {tracked_asset or target_skim}, hydrate {target_skim} "
+                f"(remove UNHYDRATED_STUB and <PENDING:), and run `{cli_cmd} --sync`."
+            )
+        elif stype == "ORPHANED_ENTRY":
+            rec_act = f"Remove or link {target_skim} in its parent primary skim sidecar and run `{cli_cmd} --sync`."
+        else:
+            rec_act = f"Re-sync or fix headers in {target_skim} and run `{cli_cmd} --sync`."
+        blocking_items.append(
+            TriageItem(
+                item_type=stype,
+                target_shard=target_skim,
+                line_anchor="Line 1",
+                tracked_file=tracked_asset,
+                current_text=detail,
+                recommended_action=rec_act,
+            )
+        )
+    for rel_cold in sorted(cold_assets):
+        if rel_cold not in asset_coupled_digests:
+            expected_skim = f"{rel_cold}{SKIM_SIDECAR_SUFFIX}"
+            blocking_items.append(
+                TriageItem(
+                    item_type="UNFILLED_BOOTSTRAP",
+                    target_shard=expected_skim,
+                    line_anchor="Line 1",
+                    tracked_file=rel_cold,
+                    current_text=f"COLD_PAYLOAD asset `{rel_cold}` is missing primary skim sidecar `{expected_skim}`.",
+                    recommended_action=f"Run `{cli_cmd} --sync` to scaffold `{expected_skim}`, then hydrate it.",
+                )
+            )
+
+
+def _triage_adr_ledger(
+    shard_states: Dict[str, HarvestedShardState],
+    live_adr_map: Dict[str, ADRRecord],
+    *,
+    root_manifest_name: str,
+    decisions_shard_name: str,
+    active_cfg: EffectiveConfig,
+    cli_cmd: str,
+    blocking_items: List[TriageItem],
+    stale_adrs_out: Optional[List[Tuple[str, HarvestedADRRow, ADRRecord, Optional[Tuple[str, str]]]]] = None,
+) -> None:
+    auth_adr_shard = (
+        decisions_shard_name
+        if decisions_shard_name in shard_states
+        else root_manifest_name
+    )
+    harvested_adrs = shard_states[auth_adr_shard].adr_row_map if auth_adr_shard in shard_states else {}
     for rel_adr, h_adr in sorted(harvested_adrs.items()):
         if rel_adr not in live_adr_map:
-            adr_blocking_items.append(
+            blocking_items.append(
                 TriageItem(
                     item_type="ORPHANED_ENTRY",
                     target_shard=h_adr.shard_rel_posix,
@@ -8065,10 +9526,9 @@ def run_triage_dispatcher(
                     recommended_action=f"Run `{cli_cmd} --sync` to prune deleted ADR {rel_adr} from {h_adr.shard_rel_posix}.",
                 )
             )
-
     for rel_adr, live_adr in sorted(live_adr_map.items()):
         if rel_adr not in harvested_adrs:
-            adr_blocking_items.append(
+            blocking_items.append(
                 TriageItem(
                     item_type="UNTRACKED_ARTIFACT",
                     target_shard=auth_adr_shard,
@@ -8080,14 +9540,13 @@ def run_triage_dispatcher(
                 )
             )
             continue
-
         h_adr = harvested_adrs[rel_adr]
         if live_adr.canonical_status in ("Superseded", "Deprecated"):
             if not _RE_INACTIVE_TP.fullmatch(h_adr.touchpoints.strip()) or h_adr.status not in (
                 "Superseded",
                 "Deprecated",
             ):
-                adr_blocking_items.append(
+                blocking_items.append(
                     TriageItem(
                         item_type="ADR_DRIFT",
                         target_shard=h_adr.shard_rel_posix,
@@ -8099,7 +9558,6 @@ def run_triage_dispatcher(
                     )
                 )
             continue
-
         drift_pair, bare_tp = strip_adr_drift_prefix(h_adr.touchpoints)
         if (
             not bare_tp
@@ -8108,7 +9566,7 @@ def run_triage_dispatcher(
             or any(tok in bare_tp for tok in UNFILLED_ROLE_PLACEHOLDERS)
         ):
             if live_adr.has_tier1_touchpoints:
-                adr_blocking_items.append(
+                blocking_items.append(
                     TriageItem(
                         item_type="ADR_DRIFT",
                         target_shard=h_adr.shard_rel_posix,
@@ -8120,7 +9578,7 @@ def run_triage_dispatcher(
                     )
                 )
             else:
-                adr_blocking_items.append(
+                blocking_items.append(
                     TriageItem(
                         item_type="UNFILLED_BOOTSTRAP",
                         target_shard=h_adr.shard_rel_posix,
@@ -8136,7 +9594,6 @@ def run_triage_dispatcher(
                     )
                 )
             continue
-
         v_err = validate_adr_touchpoints_cell(
             rel_adr,
             live_adr.canonical_status,
@@ -8144,7 +9601,7 @@ def run_triage_dispatcher(
             max_bytes=active_cfg.discovery.adr_touchpoints_max_bytes,
         )
         if v_err is not None:
-            adr_blocking_items.append(
+            blocking_items.append(
                 TriageItem(
                     item_type="ADR_TOUCHPOINT_INVALID",
                     target_shard=h_adr.shard_rel_posix,
@@ -8158,16 +9615,37 @@ def run_triage_dispatcher(
                     ),
                 )
             )
-
         if not live_adr.has_tier1_touchpoints and (
             drift_pair is not None or h_adr.hash_8hex.lower() != live_adr.leaf_hash.lower()
         ):
-            stale_adrs.append((rel_adr, h_adr, live_adr, drift_pair))
+            if stale_adrs_out is not None:
+                stale_adrs_out.append((rel_adr, h_adr, live_adr, drift_pair))
+            else:
+                delta_str = (
+                    f"{drift_pair[0]} -> {live_adr.leaf_hash}"
+                    if drift_pair is not None
+                    else f"{h_adr.hash_8hex} (manifest) -> {live_adr.leaf_hash} (disk)"
+                )
+                blocking_items.append(
+                    TriageItem(
+                        item_type="ADR_DRIFT",
+                        target_shard=h_adr.shard_rel_posix,
+                        line_anchor=f"Line {h_adr.line_number}",
+                        tracked_file=rel_adr,
+                        hash_delta=delta_str,
+                        diff_metrics=f"File Total: {live_adr.line_count} lines | Ratio: N/A (local overlay)",
+                        current_row=h_adr.raw_row,
+                        recommended_action=(
+                            f"Inspect {rel_adr}. Update noun-only touchpoints (removing `[ADR_DRIFT: ...]`) at Line {h_adr.line_number} "
+                            f"in {h_adr.shard_rel_posix}, or run `{cli_cmd} --ack {rel_adr}` if blast radius is unchanged."
+                        ),
+                    )
+                )
         elif live_adr.has_tier1_touchpoints and (
             h_adr.hash_8hex.lower() != live_adr.leaf_hash.lower()
             or h_adr.touchpoints.strip() != live_adr.effective_touchpoints
         ):
-            adr_blocking_items.append(
+            blocking_items.append(
                 TriageItem(
                     item_type="ADR_DRIFT",
                     target_shard=h_adr.shard_rel_posix,
@@ -8178,6 +9656,254 @@ def run_triage_dispatcher(
                     recommended_action=f"Run `{cli_cmd} --sync` to sync deterministic Tier-1 ADR header/hash for {rel_adr}.",
                 )
             )
+
+
+def _collect_local_triage_items(
+    root: Path,
+    local_cfg: LocalOverlayConfig,
+    local_disc: LocalOverlayDiscovery,
+    active_cfg: EffectiveConfig,
+    max_size_bytes: int,
+    leaf_len: int,
+    eff_adr_len: int,
+    strict_bytes: bool,
+    public_sig_map: Dict[str, Dict[str, str]],
+    class_a_extractors: Dict[str, Callable[[str, str], object]],
+    cli_cmd: str,
+) -> Tuple[int, Optional[str], List[TriageItem], List[TriageItem]]:
+    (
+        scan_code,
+        scan_err,
+        local_adr_records,
+        local_records,
+        _,
+        local_sig_map,
+    ) = _scan_local_overlay_tree(
+        root,
+        local_disc,
+        active_cfg,
+        max_size_bytes=max_size_bytes,
+        leaf_len=leaf_len,
+        eff_adr_len=eff_adr_len,
+        class_a_extractors=class_a_extractors,
+    )
+    if scan_code != 0:
+        return scan_code, scan_err, [], []
+
+    shard_states, all_rows = harvest_existing_shards(root, shard_paths=local_disc.local_shards)
+    disk_map: Dict[str, FileRecord] = {r.rel_path: r for r in local_records}
+    combined_sig_map: Dict[str, Dict[str, str]] = {**public_sig_map, **local_sig_map}
+    _hydrate_declared_col4_sigs(all_rows, disk_map, combined_sig_map)
+
+    blocking_items: List[TriageItem] = []
+    advisory_items: List[TriageItem] = []
+    budget_advisory_action = (
+        "Optional advisory (non-blocking): Condense prose within byte ceiling if losslessly compressible; otherwise leave intact."
+    )
+
+    if LOCAL_ROOT_MANIFEST_NAME not in shard_states:
+        blocking_items.append(
+            TriageItem(
+                item_type="UNTRACKED_ARTIFACT",
+                target_shard=LOCAL_ROOT_MANIFEST_NAME,
+                line_anchor="Line 1",
+                tracked_file=LOCAL_ROOT_MANIFEST_NAME,
+                current_text=f"Missing `{LOCAL_ROOT_MANIFEST_NAME}` while `{LOCAL_CONFIG_REL_PATH}` is present.",
+                recommended_action=f"Run `{cli_cmd} --sync` to generate `{LOCAL_ROOT_MANIFEST_NAME}`.",
+            )
+        )
+
+    _triage_shard_blocks(
+        shard_states,
+        root_manifest_name=LOCAL_ROOT_MANIFEST_NAME,
+        active_cfg=active_cfg,
+        cli_cmd=cli_cmd,
+        budget_advisory_action=budget_advisory_action,
+        blocking_items=blocking_items,
+        advisory_items=advisory_items,
+        live_topology_sig_map=combined_sig_map,
+        allow_local_manifests=True,
+    )
+    _triage_tracked_rows(
+        all_rows,
+        disk_map,
+        strict_bytes=strict_bytes,
+        cli_cmd=cli_cmd,
+        budget_advisory_action=budget_advisory_action,
+        blocking_items=blocking_items,
+        advisory_items=advisory_items,
+    )
+    _triage_untracked_and_skims(
+        root,
+        local_records,
+        disk_map,
+        all_rows,
+        shard_states,
+        local_disc.skim_sidecars,
+        root_manifest_name=LOCAL_ROOT_MANIFEST_NAME,
+        shard_prefix=LOCAL_SHARD_PREFIX,
+        cli_cmd=cli_cmd,
+        blocking_items=blocking_items,
+    )
+
+    local_adr_map: Dict[str, ADRRecord] = {a.rel_posix: a for a in local_adr_records}
+    _, why_blocking, why_advisories = _validate_why_sidecars(
+        root,
+        local_disc.why_sidecars,
+        all_rows=all_rows,
+        live_sigs_by_file=combined_sig_map,
+        cli_cmd=cli_cmd,
+        valid_targets=(set(disk_map) | set(local_adr_map)) if local_disc.why_sidecars else set(),
+    )
+    blocking_items.extend(why_blocking)
+    advisory_items.extend(why_advisories)
+
+    _triage_adr_ledger(
+        shard_states,
+        local_adr_map,
+        root_manifest_name=LOCAL_ROOT_MANIFEST_NAME,
+        decisions_shard_name=LOCAL_DECISIONS_SHARD_FILENAME,
+        active_cfg=active_cfg,
+        cli_cmd=cli_cmd,
+        blocking_items=blocking_items,
+    )
+    return 0, None, blocking_items, advisory_items
+
+
+def run_triage_dispatcher(
+    root: Path,
+    max_size_bytes: int,
+    leaf_len: int,
+    strict_bytes: bool = False,
+    custom_adr_dir: Optional[str] = None,
+    cfg: Optional[EffectiveConfig] = None,
+    adr_hash_len: Optional[int] = None,
+    allow_plugins: bool = False,
+    public_only: bool = False,
+) -> Tuple[List[TriageItem], int]:
+    """
+    ADR-015 & ADR-016: Scans all shards and disk files in memory, emitting the deterministic
+    maintenance queue without requiring the LLM agent to read clean manifests.
+    """
+    cli_cmd = _cli_cmd_hint()
+    active_cfg = cfg if cfg is not None else DEFAULT_EFFECTIVE_CONFIG
+    trust_err = verify_required_plugin_trust(
+        root, active_cfg, allow_plugins=allow_plugins, mode_label="--triage", require_class_b=False
+    )
+    if trust_err is not None:
+        print(trust_err, file=sys.stderr)
+        return [], 2
+    local_cfg: Optional[LocalOverlayConfig] = None
+    local_disc: Optional[LocalOverlayDiscovery] = None
+    if not public_only:
+        try:
+            local_cfg = load_local_config(root)
+        except ConfigValidationError as exc:
+            print(f"[CONFIG ERROR] Exit 2: {exc}", file=sys.stderr)
+            return [], 2
+        if local_cfg is not None:
+            local_disc = discover_local_overlay_targets(root, local_cfg, cfg=active_cfg)
+            iso_err = _verify_local_overlay_git_isolation(root, local_disc.guard_rel_paths)
+            if iso_err is not None:
+                print(iso_err, file=sys.stderr)
+                return [], 2
+    try:
+        class_a_extractors = load_trusted_class_a_extractors(root, active_cfg)
+    except PluginExecutionError as exc:
+        print(f"[PLUGIN ERROR] Exit 2: {exc}", file=sys.stderr)
+        return [], 2
+    eff_adr_len = _resolve_adr_hash_len(leaf_len, adr_hash_len)
+    public_excluded = local_disc.all_local_rel_set if local_disc is not None else None
+    ignore_ctx = _build_workspace_ignore_context(root, cfg=active_cfg)
+    adr_records = discover_adr_records(
+        root,
+        leaf_len=eff_adr_len,
+        custom_dir=custom_adr_dir,
+        include_sigs=True,
+        ignore_ctx=ignore_ctx,
+        cfg=active_cfg,
+        excluded_rel_paths=public_excluded,
+    )
+    discovered_shards: List[Path] = []
+    orphaned_local_shards: List[Path] = []
+    discovered_skim_sidecars: List[Path] = []
+    discovered_legacy_l3: List[Path] = []
+    discovered_why_sidecars: List[Path] = []
+    try:
+        records, _, _, workspace_sig_map = scan_repository(
+            root,
+            max_size_bytes=max_size_bytes,
+            leaf_len=leaf_len,
+            dry_run=True,
+            adr_records=adr_records,
+            discovered_shards=discovered_shards,
+            ignore_ctx=ignore_ctx,
+            cfg=active_cfg,
+            discovered_skim_sidecars=discovered_skim_sidecars,
+            discovered_legacy_l3=discovered_legacy_l3,
+            discovered_why_sidecars=discovered_why_sidecars,
+            class_a_extractors=class_a_extractors,
+            local_shards_out=orphaned_local_shards,
+            excluded_rel_paths=public_excluded,
+        )
+    except PluginExecutionError as exc:
+        print(f"[PLUGIN ERROR] Exit 2: {exc}", file=sys.stderr)
+        return [], 2
+    if not public_only and local_cfg is None and orphaned_local_shards:
+        print(_format_orphaned_local_manifest_error(root, orphaned_local_shards), file=sys.stderr)
+        return [], 2
+    preloaded_shard_texts: Dict[str, str] = {}
+    legacy_reason = _detect_legacy_v2_artifacts(
+        root, discovered_shards, discovered_legacy_l3, preloaded_texts=preloaded_shard_texts
+    )
+    if legacy_reason is not None:
+        print(_format_legacy_v2_error(legacy_reason), file=sys.stderr)
+        return [], 2
+    porcelain_state = _query_git_porcelain_status(root)
+    shard_states, all_rows = harvest_existing_shards(
+        root, shard_paths=discovered_shards, preloaded_texts=preloaded_shard_texts
+    )
+    disk_map: Dict[str, FileRecord] = {r.rel_path: r for r in records}
+    blocking_items: List[TriageItem] = []
+    advisory_items: List[TriageItem] = []
+    budget_advisory_action = (
+        "Optional advisory (non-blocking): Condense prose within byte ceiling if losslessly compressible; otherwise leave intact."
+    )
+    _triage_shard_blocks(
+        shard_states,
+        root_manifest_name="TOKENME.txt",
+        active_cfg=active_cfg,
+        cli_cmd=cli_cmd,
+        budget_advisory_action=budget_advisory_action,
+        blocking_items=blocking_items,
+        advisory_items=advisory_items,
+    )
+
+    stale_rows: List[Tuple[str, HarvestedRow, FileRecord, Optional[Tuple[str, str]]]] = []
+    _triage_tracked_rows(
+        all_rows,
+        disk_map,
+        strict_bytes=strict_bytes,
+        cli_cmd=cli_cmd,
+        budget_advisory_action=budget_advisory_action,
+        blocking_items=blocking_items,
+        advisory_items=advisory_items,
+        stale_rows_out=stale_rows,
+    )
+
+    live_adr_map: Dict[str, ADRRecord] = {a.rel_posix: a for a in adr_records}
+    stale_adrs: List[Tuple[str, HarvestedADRRow, ADRRecord, Optional[Tuple[str, str]]]] = []
+    adr_blocking_items: List[TriageItem] = []
+    _triage_adr_ledger(
+        shard_states,
+        live_adr_map,
+        root_manifest_name="TOKENME.txt",
+        decisions_shard_name=DECISIONS_SHARD_FILENAME,
+        active_cfg=active_cfg,
+        cli_cmd=cli_cmd,
+        blocking_items=adr_blocking_items,
+        stale_adrs_out=stale_adrs,
+    )
 
     combined_stale_targets: List[Tuple[str, str, int]] = [
         (rp, hr.shard_rel_posix, rc.line_count) for rp, hr, rc, _ in stale_rows
@@ -8244,84 +9970,21 @@ def run_triage_dispatcher(
                 )
             )
 
-    # 3. Check for untracked files on disk & route to owning subsystem shard if present (ADR-015 Sec 2.2)
-    for rel_path, rec in sorted(disk_map.items()):
-        if rel_path not in all_rows:
-            slug = _RE_SUBSYSTEM_SLUG.sub("-", rec.subsystem.lower())
-            candidate_shard = f"{rec.subsystem}/TOKENME.{slug}.txt"
-            owning_shard = candidate_shard if candidate_shard in shard_states else "TOKENME.txt"
-            blocking_items.append(
-                TriageItem(
-                    item_type="UNTRACKED_ARTIFACT",
-                    target_shard=owning_shard,
-                    line_anchor="APPEND_ROW",
-                    tracked_file=rel_path,
-                    disk_hash=f"{rec.content_hash}:{rec.struct_sig}",
-                    hash_delta=f"NONE -> {rec.content_hash}:{rec.struct_sig}",
-                    recommended_action=(
-                        f"Read first 30 lines of {rel_path}, run `{cli_cmd}` to scaffold row in "
-                        f"{owning_shard}, and populate its Declarative Role."
-                    ),
-                )
-            )
-
-    cold_assets = [r.rel_path for r in records if r.opaque_info and r.opaque_info.is_cold_payload]
-    precomputed_payload_hashes = {
-        r.rel_path: r.opaque_info.source_hash
-        for r in records
-        if r.opaque_info is not None
-    }
-    _, skim_triage_findings, asset_coupled_digests = _validate_skim_sidecars(
+    _triage_untracked_and_skims(
         root,
+        records,
+        disk_map,
+        all_rows,
+        shard_states,
         discovered_skim_sidecars,
-        precomputed_payload_hashes=precomputed_payload_hashes,
+        root_manifest_name="TOKENME.txt",
+        shard_prefix="TOKENME",
+        cli_cmd=cli_cmd,
+        blocking_items=blocking_items,
     )
-    for stype, target_skim, tracked_asset, detail in skim_triage_findings:
-        if stype == "UNFILLED_BOOTSTRAP":
-            rec_act = (
-                f"Inspect {tracked_asset or target_skim}, hydrate {target_skim} "
-                f"(remove UNHYDRATED_STUB and <PENDING:), and run `{cli_cmd} --sync`."
-            )
-        elif stype == "ORPHANED_ENTRY":
-            rec_act = f"Remove or link {target_skim} in its parent primary skim sidecar and run `{cli_cmd} --sync`."
-        else:
-            rec_act = f"Re-sync or fix headers in {target_skim} and run `{cli_cmd} --sync`."
-        blocking_items.append(
-            TriageItem(
-                item_type=stype,
-                target_shard=target_skim,
-                line_anchor="Line 1",
-                tracked_file=tracked_asset,
-                current_text=detail,
-                recommended_action=rec_act,
-            )
-        )
-    for rel_cold in sorted(cold_assets):
-        if rel_cold not in asset_coupled_digests:
-            expected_skim = f"{rel_cold}{SKIM_SIDECAR_SUFFIX}"
-            blocking_items.append(
-                TriageItem(
-                    item_type="UNFILLED_BOOTSTRAP",
-                    target_shard=expected_skim,
-                    line_anchor="Line 1",
-                    tracked_file=rel_cold,
-                    current_text=f"COLD_PAYLOAD asset `{rel_cold}` is missing primary skim sidecar `{expected_skim}`.",
-                    recommended_action=f"Run `{cli_cmd} --sync` to scaffold `{expected_skim}`, then hydrate it.",
-                )
-            )
 
-    if discovered_why_sidecars:
-        for rel_p, h_row in all_rows.items():
-            rec = disk_map.get(rel_p)
-            if rec is not None and h_row.ast_signature:
-                clean_col4 = sanitize_table_code_cell(h_row.ast_signature)
-                m_syms = RE_AGENT_DECLARED_SYMS.match(clean_col4)
-                if m_syms is not None:
-                    sig_bucket = workspace_sig_map.setdefault(rel_p, {"*": rec.struct_sig})
-                    for tok in m_syms.group("body_list").split(","):
-                        tok_clean = tok.strip()
-                        if tok_clean and tok_clean.lower() not in {"none", "side-effect", "side-effect-only"}:
-                            sig_bucket[tok_clean] = rec.struct_sig
+    if discovered_why_sidecars or (not public_only and local_cfg is not None and local_disc is not None):
+        _hydrate_declared_col4_sigs(all_rows, disk_map, workspace_sig_map)
 
     _, why_blocking, why_advisories = _validate_why_sidecars(
         root,
@@ -8406,6 +10069,27 @@ def run_triage_dispatcher(
                         recommended_action=f"Inspect `git diff HEAD -- {rel_plug}` and run `{cli_cmd} --trust-plugins` if approved.",
                     )
                 )
+
+    if not public_only and local_cfg is not None and local_disc is not None:
+        loc_code, loc_err, loc_blocking, loc_advisories = _collect_local_triage_items(
+            root=root,
+            local_cfg=local_cfg,
+            local_disc=local_disc,
+            active_cfg=active_cfg,
+            max_size_bytes=max_size_bytes,
+            leaf_len=leaf_len,
+            eff_adr_len=eff_adr_len,
+            strict_bytes=strict_bytes,
+            public_sig_map=workspace_sig_map,
+            class_a_extractors=class_a_extractors,
+            cli_cmd=cli_cmd,
+        )
+        if loc_code != 0:
+            if loc_err:
+                print(loc_err, file=sys.stderr)
+            return [], loc_code
+        blocking_items.extend(loc_blocking)
+        advisory_items.extend(loc_advisories)
 
     all_items = blocking_items + advisory_items
     if not blocking_items and not advisory_items:
@@ -8493,6 +10177,20 @@ def run_atomic_ack(
         print(trust_err, file=sys.stderr)
         return 2
     try:
+        local_cfg = load_local_config(root)
+    except ConfigValidationError as exc:
+        print(f"[CONFIG ERROR] Exit 2: {exc}", file=sys.stderr)
+        return 2
+    local_disc: Optional[LocalOverlayDiscovery] = None
+    verified_local_guard: Optional[Set[str]] = None
+    if local_cfg is not None:
+        local_disc = discover_local_overlay_targets(root, local_cfg, cfg=active_cfg)
+        iso_err = _verify_local_overlay_git_isolation(root, local_disc.guard_rel_paths)
+        if iso_err is not None:
+            print(iso_err, file=sys.stderr)
+            return 2
+        verified_local_guard = {_normalize_guard_key(p) for p in local_disc.guard_rel_paths}
+    try:
         class_a_extractors = load_trusted_class_a_extractors(root, active_cfg)
     except PluginExecutionError as exc:
         print(f"[PLUGIN ERROR] Exit 2: {exc}", file=sys.stderr)
@@ -8526,6 +10224,7 @@ def run_atomic_ack(
             )
             return 2
 
+    public_excluded = local_disc.all_local_rel_set if local_disc is not None else None
     ignore_ctx = _build_workspace_ignore_context(root, cfg=active_cfg)
     adr_records = discover_adr_records(
         root,
@@ -8534,8 +10233,10 @@ def run_atomic_ack(
         include_sigs=True,
         ignore_ctx=ignore_ctx,
         cfg=active_cfg,
+        excluded_rel_paths=public_excluded,
     )
     discovered_shards: List[Path] = []
+    orphaned_local_shards: List[Path] = []
     discovered_legacy_l3: List[Path] = []
     discovered_why_sidecars: List[Path] = []
     try:
@@ -8551,9 +10252,14 @@ def run_atomic_ack(
             discovered_legacy_l3=discovered_legacy_l3,
             discovered_why_sidecars=discovered_why_sidecars,
             class_a_extractors=class_a_extractors,
+            local_shards_out=orphaned_local_shards,
+            excluded_rel_paths=public_excluded,
         )
     except PluginExecutionError as exc:
         print(f"[PLUGIN ERROR] Exit 2: {exc}", file=sys.stderr)
+        return 2
+    if local_cfg is None and orphaned_local_shards:
+        print(_format_orphaned_local_manifest_error(root, orphaned_local_shards), file=sys.stderr)
         return 2
     preloaded_shard_texts: Dict[str, str] = {}
     legacy_reason = _detect_legacy_v2_artifacts(
@@ -8569,197 +10275,441 @@ def run_atomic_ack(
     adr_map = {a.rel_posix: a for a in adr_records}
     all_adr_rows = _collect_harvested_adr_map(shard_states)
 
+    local_candidate_rels: Set[str] = set()
+    if local_cfg is not None and local_disc is not None:
+        local_candidate_rels = {
+            p.relative_to(root).as_posix() for p in local_disc.decision_paths
+        } | {
+            p.relative_to(root).as_posix() for p in local_disc.file_paths
+        }
+
+    pub_targets: List[str] = []
+    non_pub_targets: List[str] = []
     for target in normalized_targets:
-        if target in adr_map:
-            if target not in all_adr_rows:
-                print(
-                    f"[ACK REJECTED] Exit 2: Cannot acknowledge untracked artifact `{target}`; run `{cli_cmd}` first.",
-                    file=sys.stderr,
-                )
-                return 2
-            _, bare_tp = strip_adr_drift_prefix(all_adr_rows[target].touchpoints)
-            v_err = validate_adr_touchpoints_cell(
-                target,
-                adr_map[target].canonical_status,
-                bare_tp,
-                max_bytes=active_cfg.discovery.adr_touchpoints_max_bytes,
-            )
-            if ADR_UNFILLED_TOUCHPOINTS_STUB in bare_tp or v_err is not None:
-                detail = v_err[1] if v_err is not None else f"Unfilled touchpoints on `{target}`."
-                print(
-                    f"[ACK REJECTED] Exit 2: Cannot acknowledge invalid or unfilled ADR `{target}`: {detail}",
-                    file=sys.stderr,
-                )
-                return 2
-            continue
-        if target not in all_rows or target not in rec_map:
+        if target in rec_map or target in adr_map:
+            pub_targets.append(target)
+        elif local_cfg is not None and target in local_candidate_rels:
+            non_pub_targets.append(target)
+        else:
             print(
                 f"[ACK REJECTED] Exit 2: Cannot acknowledge untracked artifact `{target}`; run `{cli_cmd}` first.",
                 file=sys.stderr,
             )
             return 2
-        row = all_rows[target]
-        if any(tok in row.role_summary for tok in UNFILLED_ROLE_PLACEHOLDERS):
-            print(
-                f"[ACK REJECTED] Exit 2: Cannot acknowledge unfilled `[BOOTSTRAP_REQUIRED]` entry for `{target}`; supply a declarative summary first.",
-                file=sys.stderr,
-            )
-            return 2
 
-    advisories: List[str] = []
-    ack_target_set = set(normalized_targets)
-    merge_harvested_rows_and_hydrate_symbols(
-        records,
-        all_rows,
-        workspace_sig_map,
-        advisories,
-        ack_targets=ack_target_set,
+    pub_target_set = set(pub_targets)
+    loc_shard_states: Dict[str, HarvestedShardState] = {}
+    loc_all_rows: Dict[str, HarvestedRow] = {}
+    preloaded_loc_whys: Dict[str, Tuple[bytes, ParsedWhySidecar]] = {}
+    local_cross_referenced = False
+    if local_cfg is not None and local_disc is not None and (non_pub_targets or pub_target_set):
+        loc_shard_states, loc_all_rows = harvest_existing_shards(
+            root, shard_paths=local_disc.local_shards
+        )
+        if pub_target_set:
+            for st in loc_shard_states.values():
+                raw_edges, _ = _parse_topology_block_lines(st.topology_entries)
+                for _, edge_clean in raw_edges:
+                    m = RE_TOPOLOGY_EDGE.match(edge_clean)
+                    if m is not None and (
+                        m.group("src_file") in pub_target_set or m.group("dst_file") in pub_target_set
+                    ):
+                        local_cross_referenced = True
+                    elif m is None and _malformed_topology_edge_mentions_target(
+                        edge_clean, pub_target_set
+                    ):
+                        local_cross_referenced = True
+            for wp in sorted(local_disc.why_sidecars, key=lambda p: p.as_posix()):
+                rel_why = wp.relative_to(root).as_posix()
+                try:
+                    raw_b = wp.read_bytes()
+                except OSError:
+                    continue
+                pw_chk = parse_why_sidecar_bytes(rel_why, raw_b)
+                preloaded_loc_whys[rel_why] = (raw_b, pw_chk)
+                if any(wrow.watch_file in pub_target_set for wrow in pw_chk.rows):
+                    local_cross_referenced = True
+
+    local_adr_records: List[ADRRecord] = []
+    local_records: List[FileRecord] = []
+    local_quarantine: List[QuarantineEntry] = []
+    local_sig_map: Dict[str, Dict[str, str]] = {}
+    loc_rec_map: Dict[str, FileRecord] = {}
+    loc_adr_map: Dict[str, ADRRecord] = {}
+    loc_all_adr_rows: Dict[str, HarvestedADRRow] = {}
+    loc_targets: List[str] = []
+    touch_local = bool(
+        local_cfg is not None
+        and local_disc is not None
+        and (non_pub_targets or local_cross_referenced)
     )
-    merge_harvested_adr_rows(adr_records, shard_states, ack_targets=ack_target_set)
-
-    # Why not match raw st.topology_entries directly against RE_TOPOLOGY_EDGE:
-    # _scan_shard_lines stores # [STALE_EDGE:]/# [SIG_DRIFT:] comments in st.topology_entries and
-    # RE_TOPOLOGY_EDGE anchors optional [#sig:] at $ with a 160-char mech cap, causing inline
-    # [#ovrd:] edges to mismatch and directive comments to look like malformed edges.
-    for st in shard_states.values():
-        raw_edge_entries, ovrd_entries = _parse_topology_block_lines(st.topology_entries)
-        cleaned_edges: List[Tuple[int, str]] = []
-        for ln_no, edge_clean in raw_edge_entries:
-            m = RE_TOPOLOGY_EDGE.match(edge_clean)
-            if m is None:
-                if _malformed_topology_edge_mentions_target(edge_clean, ack_target_set):
-                    print(
-                        f"[ACK REJECTED] Exit 2: Malformed [TOPOLOGY] edge `{edge_clean}` references acknowledged target. Fix `[TOPOLOGY]` before `--ack`.",
-                        file=sys.stderr,
-                    )
-                    return 2
-                cleaned_edges.append((ln_no, edge_clean))
-                continue
-            sf, ss = m.group("src_file"), m.group("src_sym")
-            df, ds = m.group("dst_file"), m.group("dst_sym")
-            if sf in ack_target_set or df in ack_target_set:
-                if not (_anchor_exists(sf, ss, workspace_sig_map) and _anchor_exists(df, ds, workspace_sig_map)):
-                    print(
-                        f"[ACK REJECTED] Exit 2: `{sf}::{ss} -> {df}::{ds}` references a deleted symbol (`[STALE_EDGE]`). Fix `[TOPOLOGY]` before `--ack`.",
-                        file=sys.stderr,
-                    )
-                    return 2
-                edge_clean = RE_SIG_TAG.sub("", edge_clean).strip()
-            cleaned_edges.append((ln_no, edge_clean))
-        for ov_ln_no, ov_tag in ovrd_entries:
-            cleaned_edges.append((ov_ln_no, f"# [#ovrd:{ov_tag}]"))
-        st.topology_entries = cleaned_edges
-
-    why_by_target: Dict[str, Path] = {}
-    why_bytes_by_rel: Dict[str, bytes] = {}
-    for wp in sorted(discovered_why_sidecars, key=lambda p: p.as_posix()):
-        rel_why = wp.relative_to(root).as_posix()
-        try:
-            raw_b = wp.read_bytes()
-        except OSError:
-            continue
-        why_bytes_by_rel[rel_why] = raw_b
-        expected_target = rel_why[: -len(WHY_SIDECAR_SUFFIX)]
-        why_by_target[expected_target] = wp
-        target_rec = rec_map.get(expected_target)
-        if target_rec is not None:
-            target_rec.has_why_sidecar = True
-
-    why_writes: Dict[Path, str] = {}
-    for target in normalized_targets:
-        wp = why_by_target.get(target)
-        if wp is None:
-            continue
-        rel_why = wp.relative_to(root).as_posix()
-        raw_b = why_bytes_by_rel[rel_why]
-        pw = parse_why_sidecar_bytes(rel_why, raw_b)
-        if pw.syntax_errors:
-            first_ln, first_err = pw.syntax_errors[0]
-            print(
-                f"[WHY ACK REJECTED] Exit 2: Syntax error in `{rel_why}` Line {first_ln}: {first_err}",
-                file=sys.stderr,
-            )
-            return 2
-        if pw.declared_target != target:
-            print(
-                f"[WHY ACK REJECTED] Exit 2: `{rel_why}` TARGET `{pw.declared_target}` does not match `{target}`.",
-                file=sys.stderr,
-            )
-            return 2
-        target_sigs = workspace_sig_map.get(target, {})
-        new_row_sigs: List[Tuple[Optional[str], Optional[str]]] = []
-        human_locked_drifts: List[str] = []
-        any_changed = False
-        for wrow in pw.rows:
-            if wrow.anchor not in target_sigs:
+    if touch_local:
+        assert local_cfg is not None and local_disc is not None
+        (
+            loc_scan_code,
+            loc_scan_err,
+            local_adr_records,
+            local_records,
+            local_quarantine,
+            local_sig_map,
+        ) = _scan_local_overlay_tree(
+            root,
+            local_disc,
+            active_cfg,
+            max_size_bytes=max_size_bytes,
+            leaf_len=leaf_len,
+            eff_adr_len=eff_adr_len,
+            class_a_extractors=class_a_extractors,
+        )
+        if loc_scan_code != 0:
+            if loc_scan_err:
+                print(loc_scan_err, file=sys.stderr)
+            return loc_scan_code
+        loc_rec_map = {r.rel_path: r for r in local_records}
+        loc_adr_map = {a.rel_posix: a for a in local_adr_records}
+        loc_all_adr_rows = _collect_harvested_adr_map(
+            loc_shard_states,
+            root_manifest_name=LOCAL_ROOT_MANIFEST_NAME,
+            decisions_shard_name=LOCAL_DECISIONS_SHARD_FILENAME,
+        )
+        for target in non_pub_targets:
+            if target in loc_rec_map or target in loc_adr_map:
+                loc_targets.append(target)
+            else:
                 print(
-                    f"[WHY ACK REJECTED] Exit 2: ORPHANED_WHY_ANCHOR `{wrow.anchor}` in `{rel_why}` Line {wrow.line_no} is missing from `{target}`.",
+                    f"[ACK REJECTED] Exit 2: Cannot acknowledge untracked artifact `{target}`; run `{cli_cmd}` first.",
                     file=sys.stderr,
                 )
                 return 2
-            live_sig = target_sigs[wrow.anchor]
-            anchor_drifted = wrow.recorded_sig != live_sig
-            if anchor_drifted:
-                any_changed = True
-            out_csig: Optional[str] = None
-            check_drifted = False
-            if wrow.watch_file is not None and wrow.watch_anchor is not None:
-                watch_sigs = workspace_sig_map.get(wrow.watch_file, {})
-                if wrow.watch_anchor not in watch_sigs:
-                    print(
-                        f"[WHY ACK REJECTED] Exit 2: ORPHANED_WHY_ANCHOR watched target `{wrow.watch_file}::{wrow.watch_anchor}` in `{rel_why}` Line {wrow.line_no} is missing.",
-                        file=sys.stderr,
-                    )
-                    return 2
-                live_csig = watch_sigs[wrow.watch_anchor]
-                check_drifted = wrow.check_sig != live_csig
-                if check_drifted:
-                    any_changed = True
-                out_csig = live_csig
-            if wrow.is_human_locked and (anchor_drifted or check_drifted):
-                parts_desc: List[str] = []
-                if anchor_drifted:
-                    parts_desc.append(f"{wrow.anchor} ({wrow.recorded_sig or 'NONE'}->{live_sig})")
-                if check_drifted and wrow.watch_file is not None and wrow.watch_anchor is not None:
-                    parts_desc.append(
-                        f"Check {wrow.watch_file}::{wrow.watch_anchor} ({wrow.check_sig or 'NONE'}->{out_csig})"
-                    )
-                human_locked_drifts.append(
-                    f"  - Line {wrow.line_no}: {'; '.join(parts_desc)} - {wrow.rationale}"
+
+    def _validate_ack_tree_targets(
+        targets: Sequence[str],
+        t_adr_map: Dict[str, ADRRecord],
+        t_all_adr_rows: Dict[str, HarvestedADRRow],
+        t_rec_map: Dict[str, FileRecord],
+        t_all_rows: Dict[str, HarvestedRow],
+    ) -> Optional[str]:
+        for target in targets:
+            if target in t_adr_map:
+                if target not in t_all_adr_rows:
+                    return f"[ACK REJECTED] Exit 2: Cannot acknowledge untracked artifact `{target}`; run `{cli_cmd}` first."
+                _, bare_tp = strip_adr_drift_prefix(t_all_adr_rows[target].touchpoints)
+                v_err = validate_adr_touchpoints_cell(
+                    target,
+                    t_adr_map[target].canonical_status,
+                    bare_tp,
+                    max_bytes=active_cfg.discovery.adr_touchpoints_max_bytes,
                 )
-            new_row_sigs.append((live_sig, out_csig))
-        if human_locked_drifts:
-            drifted_summary = "\n".join(human_locked_drifts)
-            if not _confirm_interactive_tty_why_ack(rel_why, drifted_summary):
-                return 2
-        if any_changed:
-            restamped_text = _render_why_sidecar_text(pw, new_row_sigs)
-            why_writes[wp] = restamped_text
-            why_bytes_by_rel[rel_why] = restamped_text.encode("utf-8")
+                if ADR_UNFILLED_TOUCHPOINTS_STUB in bare_tp or v_err is not None:
+                    detail = v_err[1] if v_err is not None else f"Unfilled touchpoints on `{target}`."
+                    return f"[ACK REJECTED] Exit 2: Cannot acknowledge invalid or unfilled ADR `{target}`: {detail}"
+                continue
+            if target not in t_all_rows or target not in t_rec_map:
+                return f"[ACK REJECTED] Exit 2: Cannot acknowledge untracked artifact `{target}`; run `{cli_cmd}` first."
+            row = t_all_rows[target]
+            if any(tok in row.role_summary for tok in UNFILLED_ROLE_PLACEHOLDERS):
+                return f"[ACK REJECTED] Exit 2: Cannot acknowledge unfilled `[BOOTSTRAP_REQUIRED]` entry for `{target}`; supply a declarative summary first."
+        return None
 
-    _flush_pending_skim_stubs(root, records)
-
-    outputs = build_documents(
-        root=root,
-        records=records,
-        adr_records=adr_records,
-        quarantine_log=quarantine_log,
-        runtimes=runtimes,
-        harvested_shards=shard_states,
-        workspace_sig_map=workspace_sig_map,
-        root_len=root_len,
-        advisories=advisories,
-        cfg=active_cfg,
-        why_sidecars_by_rel=why_bytes_by_rel,
+    pub_val_err = _validate_ack_tree_targets(
+        pub_targets, adr_map, all_adr_rows, rec_map, all_rows
     )
+    if pub_val_err is not None:
+        print(pub_val_err, file=sys.stderr)
+        return 2
+    loc_val_err = _validate_ack_tree_targets(
+        loc_targets, loc_adr_map, loc_all_adr_rows, loc_rec_map, loc_all_rows
+    )
+    if loc_val_err is not None:
+        print(loc_val_err, file=sys.stderr)
+        return 2
+
+    def _clean_topology_for_ack(
+        t_shard_states: Dict[str, HarvestedShardState],
+        t_ack_set: Set[str],
+        t_sig_map: Dict[str, Dict[str, str]],
+        allow_local_manifests: bool,
+    ) -> Optional[str]:
+        for st in t_shard_states.values():
+            raw_edge_entries, ovrd_entries = _parse_topology_block_lines(st.topology_entries)
+            cleaned_edges: List[Tuple[int, str]] = []
+            for ln_no, edge_clean in raw_edge_entries:
+                m = RE_TOPOLOGY_EDGE.match(edge_clean)
+                if m is None:
+                    if _malformed_topology_edge_mentions_target(edge_clean, t_ack_set):
+                        return f"[ACK REJECTED] Exit 2: Malformed [TOPOLOGY] edge `{edge_clean}` references acknowledged target. Fix `[TOPOLOGY]` before `--ack`."
+                    cleaned_edges.append((ln_no, edge_clean))
+                    continue
+                sf, ss = m.group("src_file"), m.group("src_sym")
+                df, ds = m.group("dst_file"), m.group("dst_sym")
+                if sf in t_ack_set or df in t_ack_set:
+                    if not (
+                        _anchor_exists(sf, ss, t_sig_map, allow_local_manifests=allow_local_manifests)
+                        and _anchor_exists(df, ds, t_sig_map, allow_local_manifests=allow_local_manifests)
+                    ):
+                        return f"[ACK REJECTED] Exit 2: `{sf}::{ss} -> {df}::{ds}` references a deleted symbol (`[STALE_EDGE]`). Fix `[TOPOLOGY]` before `--ack`."
+                    edge_clean = RE_SIG_TAG.sub("", edge_clean).strip()
+                cleaned_edges.append((ln_no, edge_clean))
+            for ov_ln_no, ov_tag in ovrd_entries:
+                cleaned_edges.append((ov_ln_no, f"# [#ovrd:{ov_tag}]"))
+            st.topology_entries = cleaned_edges
+        return None
+
+    def _process_why_acks(
+        t_why_paths: Sequence[Path],
+        t_rec_map: Dict[str, FileRecord],
+        t_sig_map: Dict[str, Dict[str, str]],
+        t_direct_targets: Sequence[str],
+        t_watched_targets: Optional[Set[str]] = None,
+        preloaded_whys: Optional[Dict[str, Tuple[bytes, ParsedWhySidecar]]] = None,
+    ) -> Tuple[Optional[str], Dict[Path, str], Dict[str, bytes]]:
+        why_by_target: Dict[str, Path] = {}
+        why_bytes_by_rel: Dict[str, bytes] = {}
+        parsed_by_target: Dict[str, ParsedWhySidecar] = {}
+        for wp in sorted(t_why_paths, key=lambda p: p.as_posix()):
+            rel_why = wp.relative_to(root).as_posix()
+            cached = preloaded_whys.get(rel_why) if preloaded_whys is not None else None
+            if cached is not None:
+                raw_b, pw_cached = cached
+            else:
+                try:
+                    raw_b = wp.read_bytes()
+                except OSError:
+                    continue
+                pw_cached = None
+            why_bytes_by_rel[rel_why] = raw_b
+            expected_target = rel_why[: -len(WHY_SIDECAR_SUFFIX)]
+            why_by_target[expected_target] = wp
+            target_rec = t_rec_map.get(expected_target)
+            if target_rec is not None:
+                target_rec.has_why_sidecar = True
+            if pw_cached is not None:
+                parsed_by_target[expected_target] = pw_cached
+            elif t_watched_targets:
+                parsed_by_target[expected_target] = parse_why_sidecar_bytes(rel_why, raw_b)
+
+        ack_target_order: List[str] = list(t_direct_targets)
+        seen_ack_w: Set[str] = set(ack_target_order)
+        if t_watched_targets:
+            for exp_t, pw in sorted(parsed_by_target.items()):
+                if exp_t not in seen_ack_w and any(
+                    wrow.watch_file in t_watched_targets for wrow in pw.rows
+                ):
+                    seen_ack_w.add(exp_t)
+                    ack_target_order.append(exp_t)
+
+        why_writes: Dict[Path, str] = {}
+        for target in ack_target_order:
+            wp = why_by_target.get(target)
+            if wp is None:
+                continue
+            rel_why = wp.relative_to(root).as_posix()
+            raw_b = why_bytes_by_rel[rel_why]
+            pw = parsed_by_target.get(target) or parse_why_sidecar_bytes(rel_why, raw_b)
+            if pw.syntax_errors:
+                first_ln, first_err = pw.syntax_errors[0]
+                return (
+                    f"[WHY ACK REJECTED] Exit 2: Syntax error in `{rel_why}` Line {first_ln}: {first_err}",
+                    {},
+                    {},
+                )
+            if pw.declared_target != target:
+                return (
+                    f"[WHY ACK REJECTED] Exit 2: `{rel_why}` TARGET `{pw.declared_target}` does not match `{target}`.",
+                    {},
+                    {},
+                )
+            target_sigs = t_sig_map.get(target, {})
+            new_row_sigs: List[Tuple[Optional[str], Optional[str]]] = []
+            human_locked_drifts: List[str] = []
+            any_changed = False
+            is_direct = target in t_direct_targets
+            for wrow in pw.rows:
+                if wrow.anchor not in target_sigs:
+                    return (
+                        f"[WHY ACK REJECTED] Exit 2: ORPHANED_WHY_ANCHOR `{wrow.anchor}` in `{rel_why}` Line {wrow.line_no} is missing from `{target}`.",
+                        {},
+                        {},
+                    )
+                live_sig = target_sigs[wrow.anchor]
+                out_sig = live_sig if is_direct else wrow.recorded_sig
+                anchor_drifted = is_direct and (wrow.recorded_sig != live_sig)
+                if anchor_drifted:
+                    any_changed = True
+                out_csig: Optional[str] = wrow.check_sig
+                check_drifted = False
+                if wrow.watch_file is not None and wrow.watch_anchor is not None:
+                    update_watch = is_direct or (
+                        t_watched_targets is not None and wrow.watch_file in t_watched_targets
+                    )
+                    if update_watch:
+                        watch_sigs = t_sig_map.get(wrow.watch_file, {})
+                        if wrow.watch_anchor not in watch_sigs:
+                            return (
+                                f"[WHY ACK REJECTED] Exit 2: ORPHANED_WHY_ANCHOR watched target `{wrow.watch_file}::{wrow.watch_anchor}` in `{rel_why}` Line {wrow.line_no} is missing.",
+                                {},
+                                {},
+                            )
+                        live_csig = watch_sigs[wrow.watch_anchor]
+                        check_drifted = wrow.check_sig != live_csig
+                        if check_drifted:
+                            any_changed = True
+                        out_csig = live_csig
+                if wrow.is_human_locked and (anchor_drifted or check_drifted):
+                    parts_desc: List[str] = []
+                    if anchor_drifted:
+                        parts_desc.append(f"{wrow.anchor} ({wrow.recorded_sig or 'NONE'}->{live_sig})")
+                    if check_drifted and wrow.watch_file is not None and wrow.watch_anchor is not None:
+                        parts_desc.append(
+                            f"Check {wrow.watch_file}::{wrow.watch_anchor} ({wrow.check_sig or 'NONE'}->{out_csig})"
+                        )
+                    human_locked_drifts.append(
+                        f"  - Line {wrow.line_no}: {'; '.join(parts_desc)} - {wrow.rationale}"
+                    )
+                new_row_sigs.append((out_sig, out_csig))
+            if human_locked_drifts:
+                drifted_summary = "\n".join(human_locked_drifts)
+                if not _confirm_interactive_tty_why_ack(rel_why, drifted_summary):
+                    return "", {}, {}
+            if any_changed:
+                restamped_text = _render_why_sidecar_text(pw, new_row_sigs)
+                why_writes[wp] = restamped_text
+                why_bytes_by_rel[rel_why] = restamped_text.encode("utf-8")
+        return None, why_writes, why_bytes_by_rel
+
+    advisories: List[str] = []
+    pub_outputs: Dict[Path, str] = {}
+    pub_why_writes: Dict[Path, str] = {}
+    if pub_targets:
+        merge_harvested_rows_and_hydrate_symbols(
+            records,
+            all_rows,
+            workspace_sig_map,
+            advisories,
+            ack_targets=pub_target_set,
+        )
+        merge_harvested_adr_rows(adr_records, shard_states, ack_targets=pub_target_set)
+        topo_err = _clean_topology_for_ack(
+            shard_states, pub_target_set, workspace_sig_map, allow_local_manifests=False
+        )
+        if topo_err is not None:
+            print(topo_err, file=sys.stderr)
+            return 2
+        why_err, pub_why_writes, pub_why_bytes = _process_why_acks(
+            discovered_why_sidecars, rec_map, workspace_sig_map, pub_targets
+        )
+        if why_err is not None:
+            if why_err:
+                print(why_err, file=sys.stderr)
+            return 2
+        pub_outputs = build_documents(
+            root=root,
+            records=records,
+            adr_records=adr_records,
+            quarantine_log=quarantine_log,
+            runtimes=runtimes,
+            harvested_shards=shard_states,
+            workspace_sig_map=workspace_sig_map,
+            root_len=root_len,
+            advisories=advisories,
+            cfg=active_cfg,
+            why_sidecars_by_rel=pub_why_bytes,
+        )
+    elif touch_local:
+        merge_harvested_rows_and_hydrate_symbols(records, all_rows, workspace_sig_map, None)
+
+    loc_outputs: Dict[Path, str] = {}
+    loc_why_writes: Dict[Path, str] = {}
+    if touch_local:
+        assert local_cfg is not None and local_disc is not None
+        combined_sig_map: Dict[str, Dict[str, str]] = {**workspace_sig_map, **local_sig_map}
+        loc_target_set = set(loc_targets)
+        merge_harvested_rows_and_hydrate_symbols(
+            local_records,
+            loc_all_rows,
+            combined_sig_map,
+            advisories,
+            ack_targets=loc_target_set,
+        )
+        merge_harvested_adr_rows(
+            local_adr_records,
+            loc_shard_states,
+            ack_targets=loc_target_set,
+            root_manifest_name=LOCAL_ROOT_MANIFEST_NAME,
+            decisions_shard_name=LOCAL_DECISIONS_SHARD_FILENAME,
+        )
+        loc_topo_err = _clean_topology_for_ack(
+            loc_shard_states,
+            loc_target_set | pub_target_set,
+            combined_sig_map,
+            allow_local_manifests=True,
+        )
+        if loc_topo_err is not None:
+            print(loc_topo_err, file=sys.stderr)
+            return 2
+        loc_why_err, loc_why_writes, loc_why_bytes = _process_why_acks(
+            local_disc.why_sidecars,
+            loc_rec_map,
+            combined_sig_map,
+            loc_targets,
+            t_watched_targets=pub_target_set if pub_target_set else None,
+            preloaded_whys=preloaded_loc_whys if preloaded_loc_whys else None,
+        )
+        if loc_why_err is not None:
+            if loc_why_err:
+                print(loc_why_err, file=sys.stderr)
+            return 2
+        loc_outputs = build_documents(
+            root=root,
+            records=local_records,
+            adr_records=local_adr_records,
+            quarantine_log=local_quarantine,
+            runtimes=runtimes,
+            harvested_shards=loc_shard_states,
+            workspace_sig_map=combined_sig_map,
+            root_len=root_len,
+            advisories=advisories,
+            cfg=active_cfg,
+            why_sidecars_by_rel=loc_why_bytes,
+            is_local_overlay=True,
+            local_cfg=local_cfg,
+            local_config_bytes=canonical_local_config_bytes(local_cfg),
+        )
+        planned_loc_skims = [
+            rec.opaque_info.sidecar_rel_path
+            for rec in local_records
+            if rec.opaque_info is not None
+            and rec.opaque_info.is_cold_payload
+            and rec.opaque_info.sidecar_rel_path
+            and rec.opaque_info.pending_stub_bytes is not None
+        ]
+        planned_loc_shards = [p.relative_to(root).as_posix() for p in loc_outputs]
+        shard_iso_err = _verify_new_local_overlay_paths(
+            root, planned_loc_skims + planned_loc_shards, verified_local_guard
+        )
+        if shard_iso_err is not None:
+            print(shard_iso_err, file=sys.stderr)
+            return 2
+
     for adv in dict.fromkeys(advisories):
         print(adv, file=sys.stderr)
-    atomic_commit_outputs(
-        root,
-        {**why_writes, **outputs},
-        clean_stale_shards=True,
-        known_existing_shards=discovered_shards,
-    )
+    if pub_targets:
+        _flush_pending_skim_stubs(root, records)
+        atomic_commit_outputs(
+            root,
+            {**pub_why_writes, **pub_outputs},
+            clean_stale_shards=True,
+            known_existing_shards=discovered_shards,
+        )
+    if touch_local:
+        assert local_disc is not None
+        _flush_pending_skim_stubs(root, local_records)
+        atomic_commit_outputs(
+            root,
+            {**loc_why_writes, **loc_outputs},
+            clean_stale_shards=True,
+            known_existing_shards=local_disc.local_shards,
+        )
     print(f"[OK] Acknowledged {len(normalized_targets)} file(s) and cascaded Merkle STATE_ROOTs.")
     return 0
 
@@ -9079,6 +11029,7 @@ def _prepare_topology_override(
     workspace_sig_map: Dict[str, Dict[str, str]],
     has_child_shards: bool,
     cfg: Optional[EffectiveConfig] = None,
+    allow_local_manifests: bool = False,
 ) -> Tuple[Optional[Tuple[str, str, str, Callable[[], None]]], Optional[str]]:
     active_cfg = cfg if cfg is not None else DEFAULT_EFFECTIVE_CONFIG
     st = shard_states.get(shard_rel)
@@ -9107,7 +11058,10 @@ def _prepare_topology_override(
         sf, ss = m.group("src_file"), m.group("src_sym")
         df, ds = m.group("dst_file"), m.group("dst_sym")
         mech = m.group("mech").strip()
-        if not (_anchor_exists(sf, ss, workspace_sig_map) and _anchor_exists(df, ds, workspace_sig_map)):
+        if not (
+            _anchor_exists(sf, ss, workspace_sig_map, allow_local_manifests=allow_local_manifests)
+            and _anchor_exists(df, ds, workspace_sig_map, allow_local_manifests=allow_local_manifests)
+        ):
             return (
                 None,
                 f"[OVERRIDE REJECTED] Exit 2: `{shard_rel}:[TOPOLOGY]` edge `{sf}::{ss} -> {df}::{ds}` references a missing anchor (`[STALE_EDGE]`).",
@@ -9166,7 +11120,7 @@ def _prepare_file_override(
 
 def run_interactive_budget_override(
     root: Path,
-    target_spec: str,
+    target_spec: Union[str, Sequence[str]],
     max_size_bytes: int,
     leaf_len: int,
     root_len: int,
@@ -9192,37 +11146,74 @@ def run_interactive_budget_override(
         if not _is_interactive_tty():
             return 2
 
+    target_specs: List[str] = (
+        [target_spec] if isinstance(target_spec, str) else list(target_spec)
+    )
+    if not target_specs:
+        print("[OVERRIDE REJECTED] Exit 2: No override target specified.", file=sys.stderr)
+        return 2
+
+    try:
+        local_cfg = load_local_config(root)
+    except ConfigValidationError as exc:
+        print(f"[CONFIG ERROR] Exit 2: {exc}", file=sys.stderr)
+        return 2
+
+    parsed_targets: List[Tuple[str, str, str]] = []
+    for raw_spec in target_specs:
+        parsed_t, parse_err = _parse_override_target(root, raw_spec)
+        if parse_err is not None or parsed_t is None:
+            print(parse_err, file=sys.stderr)
+            return 2
+        mode, shard_rel, file_rel = parsed_t
+        if mode != "FILE" and is_local_overlay_manifest(shard_rel) and local_cfg is None:
+            print(
+                f"[OVERRIDE REJECTED] Exit 2: Local overlay target `{raw_spec}` requires `{LOCAL_CONFIG_REL_PATH}`.",
+                file=sys.stderr,
+            )
+            return 2
+        if mode == "FILE":
+            target_disk_path = root / file_rel
+            if not file_rel or not target_disk_path.is_file() or target_disk_path.is_symlink():
+                print(
+                    f"[OVERRIDE REJECTED] Exit 2: Untracked artifact `{file_rel}`; run `{_cli_cmd_hint()}` first.",
+                    file=sys.stderr,
+                )
+                return 2
+        else:
+            shard_disk_path = root / shard_rel
+            if not shard_disk_path.is_file() or shard_disk_path.is_symlink():
+                print(
+                    f"[OVERRIDE REJECTED] Exit 2: Shard `{shard_rel}` not found.",
+                    file=sys.stderr,
+                )
+                return 2
+        parsed_targets.append((mode, shard_rel, file_rel))
+
+    local_disc: Optional[LocalOverlayDiscovery] = None
+    verified_local_guard: Optional[Set[str]] = None
+    if local_cfg is not None:
+        local_disc = discover_local_overlay_targets(root, local_cfg, cfg=active_cfg)
+        iso_err = _verify_local_overlay_git_isolation(root, local_disc.guard_rel_paths)
+        if iso_err is not None:
+            print(iso_err, file=sys.stderr)
+            return 2
+        verified_local_guard = {_normalize_guard_key(p) for p in local_disc.guard_rel_paths}
+
+    needs_public_root = any(
+        (m != "FILE" and not is_local_overlay_manifest(sh)) or m == "FILE"
+        for m, sh, _ in parsed_targets
+    )
     root_tokenme = root / "TOKENME.txt"
-    if not root_tokenme.is_file() or root_tokenme.is_symlink():
+    has_public_root = root_tokenme.is_file() and not root_tokenme.is_symlink()
+    if needs_public_root and not has_public_root and local_cfg is None:
         print(
             f"[OVERRIDE REJECTED] Exit 2: Missing root `TOKENME.txt`; run `{_cli_cmd_hint()} --init` first.",
             file=sys.stderr,
         )
         return 2
 
-    parsed_target, parse_err = _parse_override_target(root, target_spec)
-    if parse_err is not None or parsed_target is None:
-        print(parse_err, file=sys.stderr)
-        return 2
-    mode, shard_rel, file_rel = parsed_target
-
-    if mode == "FILE":
-        target_disk_path = root / file_rel
-        if not file_rel or not target_disk_path.is_file() or target_disk_path.is_symlink():
-            print(
-                f"[OVERRIDE REJECTED] Exit 2: Untracked artifact `{file_rel}`; run `{_cli_cmd_hint()}` first.",
-                file=sys.stderr,
-            )
-            return 2
-    else:
-        shard_disk_path = root / shard_rel
-        if not shard_disk_path.is_file() or shard_disk_path.is_symlink():
-            print(
-                f"[OVERRIDE REJECTED] Exit 2: Shard `{shard_rel}` not found.",
-                file=sys.stderr,
-            )
-            return 2
-
+    public_excluded = local_disc.all_local_rel_set if local_disc is not None else None
     ignore_ctx = _build_workspace_ignore_context(root, cfg=active_cfg)
     try:
         adr_records = discover_adr_records(
@@ -9232,12 +11223,14 @@ def run_interactive_budget_override(
             include_sigs=True,
             ignore_ctx=ignore_ctx,
             cfg=active_cfg,
+            excluded_rel_paths=public_excluded,
         )
     except Exception as exc:
         print(f"[OVERRIDE REJECTED] Exit 2: ADR discovery failed: {exc}", file=sys.stderr)
         return 2
 
     discovered_shards: List[Path] = []
+    orphaned_local_shards: List[Path] = []
     discovered_legacy_l3: List[Path] = []
     discovered_why_sidecars: List[Path] = []
     try:
@@ -9254,9 +11247,14 @@ def run_interactive_budget_override(
             discovered_legacy_l3=discovered_legacy_l3,
             discovered_why_sidecars=discovered_why_sidecars,
             class_a_extractors=class_a_extractors,
+            local_shards_out=orphaned_local_shards,
+            excluded_rel_paths=public_excluded,
         )
     except PluginExecutionError as exc:
         print(f"[PLUGIN ERROR] Exit 2: {exc}", file=sys.stderr)
+        return 2
+    if local_cfg is None and orphaned_local_shards:
+        print(_format_orphaned_local_manifest_error(root, orphaned_local_shards), file=sys.stderr)
         return 2
     preloaded_shard_texts: Dict[str, str] = {}
     legacy_reason = _detect_legacy_v2_artifacts(
@@ -9273,53 +11271,850 @@ def run_interactive_budget_override(
     why_bytes_by_rel = _load_why_sidecars_readonly(root, discovered_why_sidecars, records)
     has_child_shards = any(k != "TOKENME.txt" for k in shard_states)
 
-    if mode == "PURPOSE":
-        prepared, prep_err = _prepare_purpose_override(
-            shard_rel, shard_states, has_child_shards, cfg=active_cfg
+    local_adr_records: List[ADRRecord] = []
+    local_records: List[FileRecord] = []
+    local_quarantine: List[QuarantineEntry] = []
+    local_sig_map: Dict[str, Dict[str, str]] = {}
+    loc_shard_states: Dict[str, HarvestedShardState] = {}
+    loc_all_rows: Dict[str, HarvestedRow] = {}
+    loc_why_bytes_by_rel: Dict[str, bytes] = {}
+    combined_sig_map: Dict[str, Dict[str, str]] = workspace_sig_map
+    loc_has_child_shards = False
+    need_local_tree = bool(
+        local_cfg is not None
+        and local_disc is not None
+        and any(
+            (mode in ("PURPOSE", "TOPOLOGY") and is_local_overlay_manifest(shard_rel))
+            or (
+                mode == "FILE"
+                and file_rel not in all_rows
+                and file_rel in local_disc.all_local_rel_set
+            )
+            for mode, shard_rel, file_rel in parsed_targets
         )
-    elif mode == "TOPOLOGY":
-        prepared, prep_err = _prepare_topology_override(
-            shard_rel, shard_states, workspace_sig_map, has_child_shards, cfg=active_cfg
+    )
+    if need_local_tree:
+        assert local_cfg is not None and local_disc is not None
+        (
+            loc_scan_code,
+            loc_scan_err,
+            local_adr_records,
+            local_records,
+            local_quarantine,
+            local_sig_map,
+        ) = _scan_local_overlay_tree(
+            root,
+            local_disc,
+            active_cfg,
+            max_size_bytes=max_size_bytes,
+            leaf_len=leaf_len,
+            eff_adr_len=eff_adr_len,
+            class_a_extractors=class_a_extractors,
+            adr_err_prefix="[OVERRIDE REJECTED] Exit 2:",
+            adr_err_code=2,
         )
-    else:
-        prepared, prep_err = _prepare_file_override(file_rel, records, all_rows)
+        if loc_scan_code != 0:
+            if loc_scan_err:
+                print(loc_scan_err, file=sys.stderr)
+            return loc_scan_code
+        loc_shard_states, loc_all_rows = harvest_existing_shards(
+            root, shard_paths=local_disc.local_shards
+        )
+        combined_sig_map = {**workspace_sig_map, **local_sig_map}
+        merge_harvested_rows_and_hydrate_symbols(local_records, loc_all_rows, combined_sig_map, None)
+        merge_harvested_adr_rows(
+            local_adr_records,
+            loc_shard_states,
+            root_manifest_name=LOCAL_ROOT_MANIFEST_NAME,
+            decisions_shard_name=LOCAL_DECISIONS_SHARD_FILENAME,
+        )
+        loc_why_bytes_by_rel = _load_why_sidecars_readonly(
+            root, local_disc.why_sidecars, local_records
+        )
+        loc_has_child_shards = any(k != LOCAL_ROOT_MANIFEST_NAME for k in loc_shard_states)
 
-    if prep_err is not None or prepared is None:
-        print(prep_err, file=sys.stderr)
-        return 2
+    prepared_items: List[Tuple[str, str, str, Callable[[], None]]] = []
+    touch_public = False
+    touch_local = False
+    for mode, shard_rel, file_rel in parsed_targets:
+        if mode in ("PURPOSE", "TOPOLOGY"):
+            is_loc_target = is_local_overlay_manifest(shard_rel)
+            if is_loc_target:
+                touch_local = True
+                if mode == "PURPOSE":
+                    prepared, prep_err = _prepare_purpose_override(
+                        shard_rel, loc_shard_states, loc_has_child_shards, cfg=active_cfg
+                    )
+                else:
+                    prepared, prep_err = _prepare_topology_override(
+                        shard_rel,
+                        loc_shard_states,
+                        combined_sig_map,
+                        loc_has_child_shards,
+                        cfg=active_cfg,
+                        allow_local_manifests=True,
+                    )
+            else:
+                if not has_public_root:
+                    print(
+                        f"[OVERRIDE REJECTED] Exit 2: Missing root `TOKENME.txt`; run `{_cli_cmd_hint()} --init` first.",
+                        file=sys.stderr,
+                    )
+                    return 2
+                touch_public = True
+                if mode == "PURPOSE":
+                    prepared, prep_err = _prepare_purpose_override(
+                        shard_rel, shard_states, has_child_shards, cfg=active_cfg
+                    )
+                else:
+                    prepared, prep_err = _prepare_topology_override(
+                        shard_rel,
+                        shard_states,
+                        workspace_sig_map,
+                        has_child_shards,
+                        cfg=active_cfg,
+                        allow_local_manifests=False,
+                    )
+        else:
+            if file_rel in all_rows:
+                touch_public = True
+                prepared, prep_err = _prepare_file_override(file_rel, records, all_rows)
+            elif local_cfg is not None and file_rel in loc_all_rows:
+                touch_local = True
+                prepared, prep_err = _prepare_file_override(file_rel, local_records, loc_all_rows)
+            else:
+                prepared, prep_err = (
+                    None,
+                    f"[OVERRIDE REJECTED] Exit 2: Untracked artifact `{file_rel}`; run `{_cli_cmd_hint()}` first.",
+                )
+        if prep_err is not None or prepared is None:
+            print(prep_err, file=sys.stderr)
+            return 2
+        prepared_items.append(prepared)
 
-    target_label, metrics_desc, expected_sig, apply_override = prepared
-    if not _confirm_interactive_tty_override(target_label, metrics_desc, expected_sig):
-        return 2
-    apply_override()
+    stamped_summaries: List[Tuple[str, str]] = []
+    for target_label, metrics_desc, expected_sig, apply_override in prepared_items:
+        if not _confirm_interactive_tty_override(target_label, metrics_desc, expected_sig):
+            return 2
+        apply_override()
+        stamped_summaries.append((target_label, expected_sig))
 
     post_advisories: List[str] = []
-    outputs = build_documents(
-        root=root,
-        records=records,
-        adr_records=adr_records,
-        quarantine_log=quarantine_log,
-        runtimes=runtimes,
-        harvested_shards=shard_states,
-        workspace_sig_map=workspace_sig_map,
-        root_len=root_len,
-        advisories=post_advisories,
-        cfg=active_cfg,
-        why_sidecars_by_rel=why_bytes_by_rel,
-    )
-    atomic_commit_outputs(
-        root,
-        outputs,
-        clean_stale_shards=True,
-        known_existing_shards=discovered_shards,
-    )
+    pub_outputs: Dict[Path, str] = {}
+    if touch_public:
+        pub_outputs = build_documents(
+            root=root,
+            records=records,
+            adr_records=adr_records,
+            quarantine_log=quarantine_log,
+            runtimes=runtimes,
+            harvested_shards=shard_states,
+            workspace_sig_map=workspace_sig_map,
+            root_len=root_len,
+            advisories=post_advisories,
+            cfg=active_cfg,
+            why_sidecars_by_rel=why_bytes_by_rel,
+        )
+    loc_outputs: Dict[Path, str] = {}
+    if touch_local:
+        assert local_cfg is not None and local_disc is not None
+        loc_outputs = build_documents(
+            root=root,
+            records=local_records,
+            adr_records=local_adr_records,
+            quarantine_log=local_quarantine,
+            runtimes=runtimes,
+            harvested_shards=loc_shard_states,
+            workspace_sig_map=combined_sig_map,
+            root_len=root_len,
+            advisories=post_advisories,
+            cfg=active_cfg,
+            why_sidecars_by_rel=loc_why_bytes_by_rel,
+            is_local_overlay=True,
+            local_cfg=local_cfg,
+            local_config_bytes=canonical_local_config_bytes(local_cfg),
+        )
+        planned_loc_shards = [p.relative_to(root).as_posix() for p in loc_outputs]
+        shard_iso_err = _verify_new_local_overlay_paths(
+            root, planned_loc_shards, verified_local_guard
+        )
+        if shard_iso_err is not None:
+            print(shard_iso_err, file=sys.stderr)
+            return 2
+    if touch_public:
+        atomic_commit_outputs(
+            root,
+            pub_outputs,
+            clean_stale_shards=True,
+            known_existing_shards=discovered_shards,
+        )
+    if touch_local:
+        assert local_disc is not None
+        atomic_commit_outputs(
+            root,
+            loc_outputs,
+            clean_stale_shards=True,
+            known_existing_shards=local_disc.local_shards,
+        )
     for adv in dict.fromkeys(post_advisories):
         print(adv, file=sys.stderr)
-    print(f"[OK] Stamped [#ovrd:{expected_sig}] on {target_label} and cascaded Merkle STATE_ROOTs.")
+    for target_label, expected_sig in stamped_summaries:
+        print(f"[OK] Stamped [#ovrd:{expected_sig}] on {target_label} and cascaded Merkle STATE_ROOTs.")
     return 0
 
 
 # --- ADR-008, ADR-014 & ADR-016 HC-06 Integrity Verification (--check) ---
+
+def _load_decisions_shard_scan(
+    root: Path,
+    root_scan: HarvestedShardState,
+    decisions_shard_name: str,
+    preloaded_shard_texts: Optional[Dict[str, str]] = None,
+) -> Tuple[bool, Optional[str], Optional[HarvestedShardState]]:
+    decisions_mount_cell = f"`./{decisions_shard_name}`"
+    decisions_file = root / decisions_shard_name
+    decisions_active = (
+        decisions_mount_cell in root_scan.shard_roots
+        or root_scan.decisions_ptr is not None
+    )
+    decisions_scan: Optional[HarvestedShardState] = None
+    dec_txt: Optional[str] = None
+    if decisions_active and decisions_file.is_file() and not decisions_file.is_symlink():
+        try:
+            raw_dec = (
+                preloaded_shard_texts.get(decisions_shard_name)
+                if preloaded_shard_texts is not None
+                else None
+            )
+            if raw_dec is None:
+                raw_dec = decisions_file.read_text(encoding="utf-8", errors="ignore").replace("\r\n", "\n")
+            dec_txt = raw_dec.strip()
+            decisions_scan = _scan_shard_lines(
+                decisions_shard_name,
+                dec_txt.splitlines(),
+                collect_root_tables=False,
+                collect_check_gates=True,
+            )
+        except OSError:
+            dec_txt = None
+            decisions_scan = None
+    return decisions_active, dec_txt, decisions_scan
+
+
+def _verify_adr_ledger_integrity(
+    root: Path,
+    *,
+    root_manifest_name: str,
+    decisions_shard_name: str,
+    root_text: str,
+    root_scan: HarvestedShardState,
+    decisions_active: bool,
+    decisions_scan: Optional[HarvestedShardState],
+    adr_records: Sequence[ADRRecord],
+    active_cfg: EffectiveConfig,
+    errors_exit2: List[str],
+    errors_exit1: List[str],
+    is_local_overlay: bool = False,
+) -> Dict[str, ADRRecord]:
+    primary_adr_scan = decisions_scan if decisions_scan is not None else root_scan
+    decisions_mount_cell = f"`./{decisions_shard_name}`"
+    decisions_file = root / decisions_shard_name
+    adr_lbl = "Local ADR" if is_local_overlay else "ADR"
+
+    m_count = _RE_ADR_COUNT_HDR.search(root_text)
+    if m_count and int(m_count.group(1)) != len(adr_records):
+        errors_exit2.append(
+            f"ADR_COUNT mismatch: `{root_manifest_name}` records {m_count.group(1)}, disk has {len(adr_records)}."
+        )
+
+    expected_active_count = sum(
+        1 for a in adr_records if a.canonical_status not in ("Superseded", "Deprecated")
+    )
+    if decisions_active:
+        if not decisions_file.is_file() or decisions_file.is_symlink():
+            errors_exit2.append(
+                f"Root `{root_manifest_name}` references `{decisions_shard_name}` but file is missing on disk."
+            )
+        if decisions_mount_cell not in root_scan.shard_roots:
+            errors_exit2.append(
+                f"Root `{root_manifest_name}` `# === [SHARDS] ===` table is missing mount entry for `{decisions_shard_name}`."
+            )
+        if (
+            root_scan.decisions_ptr != (len(adr_records), expected_active_count)
+            or root_scan.decisions_ptr_target != decisions_shard_name
+        ):
+            errors_exit2.append(
+                f"Root `{root_manifest_name}` `# DECISIONS_SHARD` pointer mismatch: expected `./{decisions_shard_name}` (total={len(adr_records)}, active={expected_active_count}), got `{root_scan.decisions_ptr_target}` {root_scan.decisions_ptr}."
+            )
+        if decisions_scan is not None:
+            pinned_set = frozenset(active_cfg.discovery.pinned_adrs)
+            expected_pinned = {a.rel_posix for a in adr_records if _is_pinned_adr(a, pinned_set)}
+            actual_pinned = set(root_scan.adr_row_map.keys())
+            if actual_pinned != expected_pinned:
+                errors_exit2.append(
+                    f"Root `{root_manifest_name}` `# === [ADRS] ===` pinned ADR subset mismatch: expected {sorted(expected_pinned)}, got {sorted(actual_pinned)}."
+                )
+            for rel_p in sorted(actual_pinned & set(decisions_scan.adr_row_map.keys())):
+                rt_row = root_scan.adr_row_map[rel_p]
+                dc_row = decisions_scan.adr_row_map[rel_p]
+                if (
+                    rt_row.hash_8hex != dc_row.hash_8hex
+                    or rt_row.status != dc_row.status
+                    or rt_row.lineage != dc_row.lineage
+                    or rt_row.touchpoints != dc_row.touchpoints
+                ):
+                    errors_exit2.append(
+                        f"Pinned {adr_lbl} row `{rel_p}` diverges from `{decisions_shard_name}`."
+                    )
+    else:
+        if decisions_file.is_file() and not decisions_file.is_symlink():
+            errors_exit2.append(
+                f"Unmounted stale `{decisions_shard_name}` present on disk; run `{_cli_cmd_hint()} --sync`."
+            )
+
+    live_adr_map = {a.rel_posix: a for a in adr_records}
+    for adr in adr_records:
+        if adr.rel_posix not in primary_adr_scan.adr_row_map:
+            errors_exit2.append(
+                f"{adr_lbl} leaf drift or unindexed ADR: `{adr.rel_posix}` (`{adr.leaf_hash}`)."
+            )
+    for rel_extra in sorted(set(primary_adr_scan.adr_row_map.keys()) - set(live_adr_map.keys())):
+        errors_exit2.append(
+            f"Orphaned {adr_lbl} entry in `{primary_adr_scan.rel_shard_posix}`: `{rel_extra}` missing on disk."
+        )
+    for adr in adr_records:
+        h_adr = primary_adr_scan.adr_row_map.get(adr.rel_posix)
+        if h_adr is None:
+            continue
+        if h_adr.hash_8hex.lower() != adr.leaf_hash.lower():
+            errors_exit2.append(
+                f"{adr_lbl} hash drift on `{adr.rel_posix}`: manifest `{h_adr.hash_8hex}` != disk `{adr.leaf_hash}`."
+            )
+        if adr.canonical_status in ("Superseded", "Deprecated") and h_adr.status not in (
+            "Superseded",
+            "Deprecated",
+        ):
+            errors_exit2.append(
+                f"{adr_lbl} status drift on `{adr.rel_posix}`: manifest `{h_adr.status}` != disk `{adr.canonical_status}`."
+            )
+        v_err = validate_adr_touchpoints_cell(
+            adr.rel_posix,
+            h_adr.status,
+            h_adr.touchpoints,
+            max_bytes=active_cfg.discovery.adr_touchpoints_max_bytes,
+        )
+        if v_err is not None:
+            errors_exit1.append(f"[FAIL: {v_err[0]}] {v_err[1]}")
+    if (root_scan.has_adr_bootstrap_header or primary_adr_scan.has_adr_bootstrap_header) and not any(
+        "UNFILLED_ADR_TOUCHPOINTS" in e for e in errors_exit1
+    ):
+        errors_exit1.append(
+            f"[FAIL: UNFILLED_ADR_TOUCHPOINTS] Unconsumed `# [BOOTSTRAP_REQUIRED: ADR_TOUCHPOINTS]` directive remains in `{root_manifest_name}`."
+        )
+    return live_adr_map
+
+
+def _collect_check_shard_scans(
+    root: Path,
+    shard_paths: Sequence[Path],
+    *,
+    root_manifest_name: str,
+    root_text: str,
+    root_scan: HarvestedShardState,
+    decisions_shard_name: str,
+    dec_txt: Optional[str],
+    decisions_scan: Optional[HarvestedShardState],
+    preloaded_shard_texts: Optional[Dict[str, str]],
+    errors_exit2: List[str],
+) -> Tuple[Dict[str, HarvestedShardState], Dict[str, str], Dict[str, HarvestedRow]]:
+    all_rows: Dict[str, HarvestedRow] = {}
+    shard_scans: Dict[str, HarvestedShardState] = {root_manifest_name: root_scan}
+    shard_texts: Dict[str, str] = {root_manifest_name: root_text}
+    for h_row in root_scan.file_rows:
+        all_rows[h_row.rel_path] = h_row
+
+    for shard_path in shard_paths:
+        rel_sh = shard_path.relative_to(root).as_posix()
+        if rel_sh == root_manifest_name:
+            continue
+        if rel_sh == decisions_shard_name and dec_txt is not None:
+            txt = dec_txt
+        elif preloaded_shard_texts is not None and rel_sh in preloaded_shard_texts:
+            txt = preloaded_shard_texts[rel_sh].strip()
+        else:
+            try:
+                txt = shard_path.read_text(encoding="utf-8", errors="ignore").replace("\r\n", "\n").strip()
+            except OSError as exc:
+                errors_exit2.append(f"Failed to read shard `{rel_sh}`: {exc}")
+                continue
+        if rel_sh == decisions_shard_name and decisions_scan is not None:
+            scan = decisions_scan
+        else:
+            scan = _scan_shard_lines(rel_sh, txt.splitlines(), collect_check_gates=True)
+        shard_texts[rel_sh] = txt
+        shard_scans[rel_sh] = scan
+        for h_row in scan.file_rows:
+            all_rows[h_row.rel_path] = h_row
+    return shard_scans, shard_texts, all_rows
+
+
+def _load_check_why_sidecars(
+    root: Path,
+    why_paths: Sequence[Path],
+    all_rows: Dict[str, HarvestedRow],
+    root_manifest_name: str,
+    errors_exit2: List[str],
+) -> Tuple[List[ParsedWhySidecar], Dict[str, List[Tuple[str, bytes]]]]:
+    parsed_whys: List[ParsedWhySidecar] = []
+    shard_why_map: Dict[str, List[Tuple[str, bytes]]] = {}
+    for wp in sorted(why_paths, key=lambda p: p.as_posix()):
+        rel_why = wp.relative_to(root).as_posix()
+        try:
+            raw_b = wp.read_bytes()
+        except OSError as exc:
+            errors_exit2.append(f"Failed to read why sidecar `{rel_why}`: {exc}")
+            continue
+        pw = parse_why_sidecar_bytes(rel_why, raw_b)
+        parsed_whys.append(pw)
+        owner_row = all_rows.get(pw.expected_target)
+        owner_shard = owner_row.shard_rel_posix if owner_row is not None else root_manifest_name
+        shard_why_map.setdefault(owner_shard, []).append((rel_why, raw_b))
+    return parsed_whys, shard_why_map
+
+
+def _verify_shards_and_mounts(
+    *,
+    root_manifest_name: str,
+    decisions_shard_name: str,
+    decisions_active: bool,
+    root_text: str,
+    root_scan: HarvestedShardState,
+    shard_scans: Dict[str, HarvestedShardState],
+    shard_texts: Dict[str, str],
+    shard_why_map: Dict[str, List[Tuple[str, bytes]]],
+    root_len: int,
+    active_cfg: EffectiveConfig,
+    state_root_pattern: re.Pattern,
+    state_root_key: str,
+    compute_expected_root: Callable[[str, str, int, Optional[bytes]], str],
+    is_local_overlay: bool,
+    errors_exit2: List[str],
+) -> Tuple[List[str], List[str]]:
+    m_root = state_root_pattern.search(root_text)
+    if not m_root:
+        errors_exit2.append(
+            f"Root `{root_manifest_name}` is missing `# {state_root_key}: <hex>` header."
+        )
+    else:
+        recorded_root = m_root.group(2)
+        root_why_bytes = serialize_why_sidecars_preimage(
+            shard_why_map.get(root_manifest_name, ())
+        )
+        expected_root = compute_expected_root(
+            root_manifest_name,
+            root_text,
+            len(recorded_root) if len(recorded_root) >= 8 else root_len,
+            root_why_bytes,
+        )
+        if recorded_root != expected_root:
+            errors_exit2.append(
+                f"Root {state_root_key} mismatch: recorded `{recorded_root}` != computed `{expected_root}`."
+            )
+
+    unpopulated_non_py: List[str] = []
+    budget_advisories: List[str] = []
+    has_child_shards = bool(root_scan.shard_roots)
+    child_lbl = "Local child shard" if is_local_overlay else "Child shard"
+    for rel_sh, scan in sorted(shard_scans.items()):
+        if rel_sh != root_manifest_name:
+            txt = shard_texts[rel_sh]
+            m_sr = state_root_pattern.search(txt)
+            if not m_sr:
+                errors_exit2.append(
+                    f"{child_lbl} `{rel_sh}` is missing `# {state_root_key}: <hex>` header."
+                )
+            else:
+                rec_sr = m_sr.group(2)
+                child_why_bytes = serialize_why_sidecars_preimage(shard_why_map.get(rel_sh, ()))
+                exp_sr = compute_expected_root(
+                    rel_sh,
+                    txt,
+                    len(rec_sr) if len(rec_sr) >= 8 else root_len,
+                    child_why_bytes,
+                )
+                if rec_sr != exp_sr:
+                    errors_exit2.append(
+                        f"{child_lbl} `{rel_sh}` {state_root_key} mismatch: recorded `{rec_sr}` != computed `{exp_sr}`."
+                    )
+                mount_cell = f"`./{rel_sh}`"
+                if (
+                    mount_cell in root_scan.shard_roots
+                    and root_scan.shard_roots[mount_cell] != f"`{rec_sr}`"
+                ):
+                    errors_exit2.append(
+                        f"Root `{root_manifest_name}` `# === [SHARDS] ===` table has stale Child `{state_root_key}` for `{rel_sh}`."
+                    )
+
+        for line_no, marker in scan.check_marker_hits:
+            errors_exit2.append(
+                f"Validation gate failed in `{rel_sh}` at Line {line_no}: contains `{marker}`."
+            )
+        for line_no in scan.legacy_budget_any_lines:
+            budget_advisories.append(
+                f"[WARN: LEGACY_BUDGET_TAG] `{rel_sh}` Line {line_no} contains legacy [BUDGET_EXCEEDED]; run '{_cli_cmd_hint()} --sync' to clean in-band tag."
+            )
+        for line_no in scan.sig_drift_lines:
+            errors_exit2.append(
+                f"Validation gate failed in `{rel_sh}` at Line {line_no}: unacknowledged `[SIG_DRIFT:]`."
+            )
+
+        marker_hit_lines = {ln for ln, _ in scan.check_marker_hits}
+        for h_row in scan.file_rows:
+            if h_row.ast_signature == "[AGENT_POPULATE_SYMBOLS]":
+                unpopulated_non_py.append(h_row.rel_path)
+            if any(tok in h_row.role_summary for tok in UNFILLED_ROLE_PLACEHOLDERS):
+                if h_row.line_number not in marker_hit_lines:
+                    errors_exit2.append(
+                        f"Validation gate failed in `{rel_sh}` at Line {h_row.line_number}: unfilled role placeholder on `{h_row.rel_path}`."
+                    )
+                continue
+            _, prose_only, expected_ovrd, row_ovrds, has_valid_ovrd = _verify_file_role_ovrd(
+                h_row.role_summary
+            )
+            if row_ovrds and not has_valid_ovrd:
+                bad_tags = [t for t in row_ovrds if t != expected_ovrd] or row_ovrds[1:]
+                for tag in bad_tags:
+                    errors_exit2.append(
+                        f"Validation gate failed in `{rel_sh}` at Line {h_row.line_number}: invalid or forged `[#ovrd:{tag}]`."
+                    )
+            role_bytes = utf8_byte_len(prose_only)
+            if h_row.b_hard is not None and not has_valid_ovrd and role_bytes > h_row.b_hard:
+                budget_advisories.append(
+                    f"[WARN: BUDGET_OVERAGE] '{h_row.rel_path}' role summary is {role_bytes} B > {h_row.b_hard} B ceiling."
+                )
+
+        tier_spec = active_cfg.archetypes.state_tiers[_resolve_shard_tier(rel_sh, has_child_shards)]
+        block_findings = _inspect_shard_blocks(scan, tier_spec)
+        for _, ov_ln_no, tag in block_findings.invalid_ovrds:
+            errors_exit2.append(
+                f"Validation gate failed in `{rel_sh}` at Line {ov_ln_no}: invalid or forged `[#ovrd:{tag}]`."
+            )
+        for block_id, _, detail in block_findings.budget_overages:
+            budget_advisories.append(f"[WARN: BUDGET_OVERAGE] {rel_sh}:[{block_id}] {detail}")
+
+    for mount_cell in sorted(root_scan.shard_roots):
+        raw_mount = (
+            mount_cell[1:-1].strip()
+            if len(mount_cell) >= 2 and mount_cell.startswith("`") and mount_cell.endswith("`")
+            else mount_cell.strip()
+        )
+        rel_mounted = raw_mount[2:] if raw_mount.startswith("./") else raw_mount
+        if rel_mounted == decisions_shard_name and decisions_active:
+            continue
+        if (
+            not _is_confined_repo_rel_posix(rel_mounted)
+            or (is_local_overlay and not is_local_overlay_manifest(rel_mounted))
+            or rel_mounted == root_manifest_name
+            or rel_mounted not in shard_scans
+        ):
+            errors_exit2.append(
+                f"Root `{root_manifest_name}` `# === [SHARDS] ===` mounts `./{rel_mounted}`, but shard is missing or symlinked on disk."
+            )
+
+    return unpopulated_non_py, budget_advisories
+
+
+def _collect_why_referenced_files(
+    parsed_whys: Sequence[ParsedWhySidecar],
+    valid_targets: Set[str],
+) -> Set[str]:
+    referenced: Set[str] = set()
+    for pw in parsed_whys:
+        if (
+            pw.syntax_errors
+            or pw.declared_target != pw.expected_target
+            or pw.expected_target not in valid_targets
+        ):
+            continue
+        referenced.add(pw.expected_target)
+        for wrow in pw.rows:
+            if wrow.watch_file is not None and _is_confined_repo_rel_posix(wrow.watch_file):
+                referenced.add(wrow.watch_file)
+    return referenced
+
+
+def _extract_referenced_live_sigs(
+    root: Path,
+    referenced_files: Set[str],
+    active_cfg: EffectiveConfig,
+    combined_rows: Dict[str, HarvestedRow],
+) -> Tuple[Optional[str], Dict[str, Dict[str, str]], Dict[str, str]]:
+    precomputed_payload_hashes: Dict[str, str] = {}
+    live_sigs_by_file: Dict[str, Dict[str, str]] = {}
+    if not referenced_files:
+        return None, live_sigs_by_file, precomputed_payload_hashes
+    check_class_a: Optional[Dict[str, Callable[[str, str], object]]] = None
+    if active_cfg.plugins.symbol_extractors and any(
+        _match_plugin_rule(rf, active_cfg.plugins.symbol_extractors) is not None
+        for rf in referenced_files
+    ):
+        try:
+            check_class_a = load_trusted_class_a_extractors(root, active_cfg)
+        except PluginExecutionError as exc:
+            return f"[PLUGIN ERROR] Exit 2: {exc}", {}, {}
+    try:
+        root_real: Optional[Path] = root.resolve()
+    except (OSError, RuntimeError):
+        root_real = None
+    if root_real is not None:
+        for rf in sorted(referenced_files):
+            try:
+                sigs = _extract_single_file_anchor_sigs(
+                    root,
+                    rf,
+                    cfg=active_cfg,
+                    harvested_row=combined_rows.get(rf),
+                    opaque_hashes_out=precomputed_payload_hashes,
+                    class_a_extractors=check_class_a,
+                    root_real=root_real,
+                )
+            except PluginExecutionError as exc:
+                return f"[PLUGIN ERROR] Exit 2: {exc}", {}, {}
+            if sigs is not None:
+                live_sigs_by_file[rf] = sigs
+    return None, live_sigs_by_file, precomputed_payload_hashes
+
+
+def _verify_skims_and_coupled_digests(
+    root: Path,
+    skim_paths: Sequence[Path],
+    all_rows: Dict[str, HarvestedRow],
+    precomputed_payload_hashes: Dict[str, str],
+    errors_exit2: List[str],
+) -> Dict[str, str]:
+    skim_errors, _, asset_coupled_digests = _validate_skim_sidecars(
+        root,
+        skim_paths,
+        precomputed_payload_hashes=precomputed_payload_hashes or None,
+        compute_coupled_digest=True,
+    )
+    errors_exit2.extend(skim_errors)
+    coupled_or_opaque_hashes: Dict[str, str] = {}
+    for rel_path, h_row in sorted(all_rows.items()):
+        if h_row.span_tag not in ("COLD_PAYLOAD", "INLINE_ASSET"):
+            continue
+        coupled_full = asset_coupled_digests.get(rel_path)
+        if coupled_full is None:
+            if h_row.span_tag == "COLD_PAYLOAD":
+                errors_exit2.append(
+                    f"COLD_PAYLOAD asset `{rel_path}` is missing required primary skim sidecar `{rel_path}{SKIM_SIDECAR_SUFFIX}`."
+                )
+            continue
+        if coupled_full:
+            live_coupled = coupled_full[: len(h_row.content_hash)]
+            coupled_or_opaque_hashes[rel_path] = live_coupled
+            if live_coupled.lower() != h_row.content_hash.lower():
+                errors_exit2.append(
+                    f"Coupled skim digest drift on `{rel_path}`: manifest `{h_row.content_hash}` != computed `{live_coupled}`; run `{_cli_cmd_hint()} --sync`."
+                )
+    return coupled_or_opaque_hashes
+
+
+def _run_local_integrity_check(
+    root: Path,
+    local_cfg: LocalOverlayConfig,
+    local_disc: LocalOverlayDiscovery,
+    active_cfg: EffectiveConfig,
+    root_len: int,
+    eff_adr_len: int,
+    public_all_rows: Dict[str, HarvestedRow],
+) -> Tuple[List[str], List[str]]:
+    iso_err = _verify_local_overlay_git_isolation(root, local_disc.guard_rel_paths)
+    if iso_err is not None:
+        return [iso_err], []
+
+    loc_errors_exit2: List[str] = []
+    loc_errors_exit1: List[str] = []
+    local_root_path = root / LOCAL_ROOT_MANIFEST_NAME
+    if not (local_root_path.is_file() and not local_root_path.is_symlink()):
+        return [
+            f"Missing root `{LOCAL_ROOT_MANIFEST_NAME}` while `{LOCAL_CONFIG_REL_PATH}` is present; run `{_cli_cmd_hint()} --sync`."
+        ], []
+
+    try:
+        local_root_text = local_root_path.read_text(encoding="utf-8").replace("\r\n", "\n").strip()
+    except OSError as exc:
+        return [f"Failed to read `{LOCAL_ROOT_MANIFEST_NAME}`: {exc}"], []
+
+    local_root_scan = _scan_shard_lines(
+        LOCAL_ROOT_MANIFEST_NAME,
+        local_root_text.splitlines(),
+        collect_root_tables=True,
+        collect_check_gates=True,
+    )
+
+    try:
+        local_adr_records = discover_local_adr_records(
+            root, local_disc.decision_paths, leaf_len=eff_adr_len, include_sigs=False
+        )
+    except Exception as exc:
+        loc_errors_exit2.append(str(exc))
+        local_adr_records = []
+
+    decisions_active, dec_txt, decisions_scan = _load_decisions_shard_scan(
+        root, local_root_scan, LOCAL_DECISIONS_SHARD_FILENAME
+    )
+    live_adr_map = _verify_adr_ledger_integrity(
+        root,
+        root_manifest_name=LOCAL_ROOT_MANIFEST_NAME,
+        decisions_shard_name=LOCAL_DECISIONS_SHARD_FILENAME,
+        root_text=local_root_text,
+        root_scan=local_root_scan,
+        decisions_active=decisions_active,
+        decisions_scan=decisions_scan,
+        adr_records=local_adr_records,
+        active_cfg=active_cfg,
+        errors_exit2=loc_errors_exit2,
+        errors_exit1=loc_errors_exit1,
+        is_local_overlay=True,
+    )
+
+    shard_paths = list(local_disc.local_shards)
+    if local_root_path not in shard_paths:
+        shard_paths.insert(0, local_root_path)
+    local_shard_scans, local_shard_texts, local_all_rows = _collect_check_shard_scans(
+        root,
+        shard_paths,
+        root_manifest_name=LOCAL_ROOT_MANIFEST_NAME,
+        root_text=local_root_text,
+        root_scan=local_root_scan,
+        decisions_shard_name=LOCAL_DECISIONS_SHARD_FILENAME,
+        dec_txt=dec_txt,
+        decisions_scan=decisions_scan,
+        preloaded_shard_texts=None,
+        errors_exit2=loc_errors_exit2,
+    )
+    parsed_whys, shard_why_map = _load_check_why_sidecars(
+        root,
+        local_disc.why_sidecars,
+        local_all_rows,
+        LOCAL_ROOT_MANIFEST_NAME,
+        loc_errors_exit2,
+    )
+
+    local_cfg_bytes = canonical_local_config_bytes(local_cfg)
+
+    def _compute_local_shard_root(
+        rel_sh: str, txt: str, eff_root_len: int, why_bytes: Optional[bytes]
+    ) -> str:
+        return compute_local_merkle_state_root_from_text(
+            txt,
+            root_len=eff_root_len,
+            local_config_bytes=local_cfg_bytes if rel_sh == LOCAL_ROOT_MANIFEST_NAME else None,
+            why_sidecars_bytes=why_bytes,
+        )
+
+    unpopulated_non_py, budget_advisories = _verify_shards_and_mounts(
+        root_manifest_name=LOCAL_ROOT_MANIFEST_NAME,
+        decisions_shard_name=LOCAL_DECISIONS_SHARD_FILENAME,
+        decisions_active=decisions_active,
+        root_text=local_root_text,
+        root_scan=local_root_scan,
+        shard_scans=local_shard_scans,
+        shard_texts=local_shard_texts,
+        shard_why_map=shard_why_map,
+        root_len=root_len,
+        active_cfg=active_cfg,
+        state_root_pattern=LOCAL_STATE_ROOT_PATTERN,
+        state_root_key=LOCAL_STATE_ROOT_KEY,
+        compute_expected_root=_compute_local_shard_root,
+        is_local_overlay=True,
+        errors_exit2=loc_errors_exit2,
+    )
+
+    valid_why_targets = set(local_all_rows) | set(live_adr_map)
+    combined_rows: Dict[str, HarvestedRow] = {**public_all_rows, **local_all_rows}
+    referenced_files = _collect_why_referenced_files(parsed_whys, valid_why_targets)
+
+    parsed_topo_by_shard: Dict[str, List[Tuple[int, str]]] = {}
+    for rel_sh, scan in sorted(local_shard_scans.items()):
+        raw_edges, _ = _parse_topology_block_lines(scan.topology_entries)
+        if raw_edges:
+            parsed_topo_by_shard[rel_sh] = raw_edges
+            for _, edge_clean in raw_edges:
+                m = RE_TOPOLOGY_EDGE.match(edge_clean)
+                if m is None:
+                    continue
+                sf, df = m.group("src_file"), m.group("dst_file")
+                if not _is_allowed_manifest_endpoint(sf, allow_local_manifests=True) and _is_confined_repo_rel_posix(sf):
+                    referenced_files.add(sf)
+                if not _is_allowed_manifest_endpoint(df, allow_local_manifests=True) and _is_confined_repo_rel_posix(df):
+                    referenced_files.add(df)
+
+    plug_err, live_sigs_by_file, precomputed_payload_hashes = _extract_referenced_live_sigs(
+        root, referenced_files, active_cfg, combined_rows
+    )
+    if plug_err is not None:
+        return [plug_err], []
+
+    for rel_sh, raw_edges in sorted(parsed_topo_by_shard.items()):
+        for ln_no, edge_clean in raw_edges:
+            m = RE_TOPOLOGY_EDGE.match(edge_clean)
+            if m is None:
+                loc_errors_exit2.append(
+                    f"Validation gate failed in `{rel_sh}` at Line {ln_no}: malformed `[TOPOLOGY]` edge (`[STALE_EDGE]`)."
+                )
+                continue
+            src_f, src_s = m.group("src_file"), m.group("src_sym")
+            dst_f, dst_s = m.group("dst_file"), m.group("dst_sym")
+            old_sig = m.group("sig")
+            src_sig = (
+                "tokenme"
+                if _is_allowed_manifest_endpoint(src_f, allow_local_manifests=True)
+                else live_sigs_by_file.get(src_f, {}).get(src_s)
+            )
+            dst_sig = (
+                "tokenme"
+                if _is_allowed_manifest_endpoint(dst_f, allow_local_manifests=True)
+                else live_sigs_by_file.get(dst_f, {}).get(dst_s)
+            )
+            if src_sig is None or dst_sig is None:
+                missing = f"{src_f}::{src_s}" if src_sig is None else f"{dst_f}::{dst_s}"
+                loc_errors_exit2.append(
+                    f"Validation gate failed in `{rel_sh}` at Line {ln_no}: `[STALE_EDGE]` anchor `{missing}` missing on disk."
+                )
+                continue
+            live_edge_sig = short_sig_hex(f"{src_f}::{src_s}={src_sig}->{dst_f}::{dst_s}={dst_sig}")
+            if not old_sig or old_sig.lower() != live_edge_sig.lower():
+                loc_errors_exit2.append(
+                    f"Validation gate failed in `{rel_sh}` at Line {ln_no}: `[SIG_DRIFT]` on `{src_f}::{src_s} -> {dst_f}::{dst_s}` (recorded `{old_sig or 'NONE'}` != live `{live_edge_sig}`)."
+                )
+
+    why_errors, _, _ = _validate_why_sidecars(
+        root,
+        local_disc.why_sidecars,
+        all_rows=local_all_rows,
+        live_sigs_by_file=live_sigs_by_file,
+        cli_cmd=_cli_cmd_hint(),
+        preloaded_parsed=parsed_whys,
+        valid_targets=valid_why_targets,
+    )
+    loc_errors_exit2.extend(why_errors)
+
+    if unpopulated_non_py:
+        print(_format_unpopulated_symbols_advisory(unpopulated_non_py), file=sys.stderr)
+    for adv in dict.fromkeys(budget_advisories):
+        print(adv, file=sys.stderr)
+
+    _verify_skims_and_coupled_digests(
+        root,
+        local_disc.skim_sidecars,
+        local_all_rows,
+        precomputed_payload_hashes,
+        loc_errors_exit2,
+    )
+    return loc_errors_exit2, loc_errors_exit1
+
 
 def _run_integrity_check_with_state(
     root: Path,
@@ -9332,6 +12127,7 @@ def _run_integrity_check_with_state(
     adr_hash_len: Optional[int] = None,
     preloaded_plugins_tracked: Optional[Set[str]] = None,
     allow_plugins: bool = False,
+    public_only: bool = False,
 ) -> Tuple[
     int,
     List[str],
@@ -9356,6 +12152,16 @@ def _run_integrity_check_with_state(
     )
     if trust_err is not None:
         return 2, [trust_err], [], [], {}, [], {}
+
+    local_cfg: Optional[LocalOverlayConfig] = None
+    local_disc: Optional[LocalOverlayDiscovery] = None
+    if not public_only:
+        try:
+            local_cfg = load_local_config(root)
+        except ConfigValidationError as exc:
+            return 2, [f"[CONFIG ERROR] Exit 2: {exc}"], [], [], {}, [], {}
+        if local_cfg is not None:
+            local_disc = discover_local_overlay_targets(root, local_cfg, cfg=active_cfg)
 
     eff_adr_len = _resolve_adr_hash_len(leaf_len, adr_hash_len)
     errors_exit2: List[str] = []
@@ -9440,16 +12246,31 @@ def _run_integrity_check_with_state(
         if ignore_ctx is not None
         else _build_workspace_ignore_context(root, allow_git_subprocess=False, cfg=active_cfg)
     )
+    public_excluded = local_disc.all_local_rel_set if local_disc is not None else None
     legacy_l3_paths: List[Path] = []
     why_paths: List[Path] = []
+    orphaned_local_shards: List[Path] = []
     shard_paths, sidecar_paths = _find_shards_and_sidecars(
         root,
         include_sidecars=True,
         ignore_ctx=ctx,
         legacy_l3_out=legacy_l3_paths,
         why_sidecars_out=why_paths,
+        shard_mode="public",
+        local_shards_out=orphaned_local_shards,
+        excluded_rel_paths=public_excluded,
     )
     all_sidecar_paths = sidecar_paths + why_paths
+    if not public_only and local_cfg is None and orphaned_local_shards:
+        return (
+            2,
+            [_format_orphaned_local_manifest_error(root, orphaned_local_shards)],
+            shard_paths,
+            all_sidecar_paths,
+            {},
+            [],
+            {},
+        )
     preloaded_shard_texts: Dict[str, str] = {"TOKENME.txt": root_text}
     legacy_reason = _detect_legacy_v2_artifacts(
         root, shard_paths, legacy_l3_paths, preloaded_texts=preloaded_shard_texts
@@ -9474,6 +12295,7 @@ def _run_integrity_check_with_state(
             include_sigs=False,
             ignore_ctx=ctx,
             cfg=active_cfg,
+            excluded_rel_paths=public_excluded,
         )
     except Exception as exc:
         adr_discover_err = str(exc)
@@ -9484,28 +12306,12 @@ def _run_integrity_check_with_state(
         "TOKENME.txt", root_lines, collect_root_tables=True, collect_check_gates=True
     )
 
-    decisions_mount_cell = f"`./{DECISIONS_SHARD_FILENAME}`"
-    decisions_file = root / DECISIONS_SHARD_FILENAME
-    decisions_active = (
-        decisions_mount_cell in root_scan.shard_roots or root_scan.decisions_ptr is not None
+    decisions_active, dec_txt, decisions_scan = _load_decisions_shard_scan(
+        root,
+        root_scan,
+        DECISIONS_SHARD_FILENAME,
+        preloaded_shard_texts=preloaded_shard_texts,
     )
-    decisions_scan: Optional[HarvestedShardState] = None
-    dec_txt: Optional[str] = None
-    if decisions_active and decisions_file.is_file() and not decisions_file.is_symlink():
-        try:
-            raw_dec = preloaded_shard_texts.get(DECISIONS_SHARD_FILENAME)
-            if raw_dec is None:
-                raw_dec = decisions_file.read_text(encoding="utf-8", errors="ignore").replace("\r\n", "\n")
-            dec_txt = raw_dec.strip()
-            decisions_scan = _scan_shard_lines(
-                DECISIONS_SHARD_FILENAME,
-                dec_txt.splitlines(),
-                collect_root_tables=False,
-                collect_check_gates=True,
-            )
-        except OSError:
-            dec_txt = None
-            decisions_scan = None
     primary_adr_scan = decisions_scan if decisions_scan is not None else root_scan
 
     m_count = _RE_ADR_COUNT_HDR.search(root_text)
@@ -9534,6 +12340,7 @@ def _run_integrity_check_with_state(
                     include_sigs=False,
                     ignore_ctx=git_ctx,
                     cfg=active_cfg,
+                    excluded_rel_paths=public_excluded,
                 )
                 adr_discover_err = None
                 ctx = git_ctx
@@ -9544,284 +12351,83 @@ def _run_integrity_check_with_state(
     if adr_discover_err is not None:
         errors_exit2.append(adr_discover_err)
 
-    if m_count and int(m_count.group(1)) != len(adr_records):
-        errors_exit2.append(f"ADR_COUNT mismatch: `TOKENME.txt` records {m_count.group(1)}, disk has {len(adr_records)}.")
-
-    expected_active_count = sum(
-        1 for a in adr_records if a.canonical_status not in ("Superseded", "Deprecated")
+    _verify_adr_ledger_integrity(
+        root,
+        root_manifest_name="TOKENME.txt",
+        decisions_shard_name=DECISIONS_SHARD_FILENAME,
+        root_text=root_text,
+        root_scan=root_scan,
+        decisions_active=decisions_active,
+        decisions_scan=decisions_scan,
+        adr_records=adr_records,
+        active_cfg=active_cfg,
+        errors_exit2=errors_exit2,
+        errors_exit1=errors_exit1,
+        is_local_overlay=False,
     )
-    if decisions_active:
-        if not decisions_file.is_file() or decisions_file.is_symlink():
-            errors_exit2.append(
-                f"Root `TOKENME.txt` references `{DECISIONS_SHARD_FILENAME}` but file is missing on disk."
-            )
-        if decisions_mount_cell not in root_scan.shard_roots:
-            errors_exit2.append(
-                f"Root `# === [SHARDS] ===` table is missing mount entry for `{DECISIONS_SHARD_FILENAME}`."
-            )
-        if root_scan.decisions_ptr != (len(adr_records), expected_active_count):
-            errors_exit2.append(
-                f"Root `# DECISIONS_SHARD` pointer mismatch: expected (total={len(adr_records)}, active={expected_active_count}), got {root_scan.decisions_ptr}."
-            )
-        if decisions_scan is not None:
-            pinned_set = frozenset(active_cfg.discovery.pinned_adrs)
-            expected_pinned = {a.rel_posix for a in adr_records if _is_pinned_adr(a, pinned_set)}
-            actual_pinned = set(root_scan.adr_row_map.keys())
-            if actual_pinned != expected_pinned:
-                errors_exit2.append(
-                    f"Root `# === [ADRS] ===` pinned ADR subset mismatch: expected {sorted(expected_pinned)}, got {sorted(actual_pinned)}."
-                )
-            for rel_p in sorted(actual_pinned & set(decisions_scan.adr_row_map.keys())):
-                rt_row = root_scan.adr_row_map[rel_p]
-                dc_row = decisions_scan.adr_row_map[rel_p]
-                if (
-                    rt_row.hash_8hex != dc_row.hash_8hex
-                    or rt_row.status != dc_row.status
-                    or rt_row.lineage != dc_row.lineage
-                    or rt_row.touchpoints != dc_row.touchpoints
-                ):
-                    errors_exit2.append(
-                        f"Pinned root ADR row `{rel_p}` diverges from `{DECISIONS_SHARD_FILENAME}`."
-                    )
-    else:
-        if decisions_file.is_file() and not decisions_file.is_symlink():
-            errors_exit2.append(
-                f"Unmounted stale `{DECISIONS_SHARD_FILENAME}` present on disk; run `{_cli_cmd_hint()} --sync`."
-            )
 
-    live_adr_map = {a.rel_posix: a for a in adr_records}
-    for adr in adr_records:
-        if adr.rel_posix not in primary_adr_scan.adr_row_map:
-            errors_exit2.append(f"ADR leaf drift or unindexed ADR: `{adr.rel_posix}` (`{adr.leaf_hash}`).")
-    for rel_extra in sorted(set(primary_adr_scan.adr_row_map.keys()) - set(live_adr_map.keys())):
-        errors_exit2.append(
-            f"Orphaned ADR entry in `{primary_adr_scan.rel_shard_posix}`: `{rel_extra}` missing on disk."
-        )
-    for adr in adr_records:
-        h_adr = primary_adr_scan.adr_row_map.get(adr.rel_posix)
-        if h_adr is None:
-            continue
-        if h_adr.hash_8hex.lower() != adr.leaf_hash.lower():
-            errors_exit2.append(
-                f"ADR hash drift on `{adr.rel_posix}`: manifest `{h_adr.hash_8hex}` != disk `{adr.leaf_hash}`."
-            )
-        if adr.canonical_status in ("Superseded", "Deprecated") and h_adr.status not in (
-            "Superseded",
-            "Deprecated",
-        ):
-            errors_exit2.append(
-                f"ADR status drift on `{adr.rel_posix}`: manifest `{h_adr.status}` != disk `{adr.canonical_status}`."
-            )
-        v_err = validate_adr_touchpoints_cell(
-            adr.rel_posix,
-            h_adr.status,
-            h_adr.touchpoints,
-            max_bytes=active_cfg.discovery.adr_touchpoints_max_bytes,
-        )
-        if v_err is not None:
-            errors_exit1.append(f"[FAIL: {v_err[0]}] {v_err[1]}")
-    if (root_scan.has_adr_bootstrap_header or primary_adr_scan.has_adr_bootstrap_header) and not any(
-        "UNFILLED_ADR_TOUCHPOINTS" in e for e in errors_exit1
-    ):
-        errors_exit1.append(
-            "[FAIL: UNFILLED_ADR_TOUCHPOINTS] Unconsumed `# [BOOTSTRAP_REQUIRED: ADR_TOUCHPOINTS]` directive remains in manifest."
-        )
+    shard_scans, shard_texts, all_rows = _collect_check_shard_scans(
+        root,
+        shard_paths,
+        root_manifest_name="TOKENME.txt",
+        root_text=root_text,
+        root_scan=root_scan,
+        decisions_shard_name=DECISIONS_SHARD_FILENAME,
+        dec_txt=dec_txt,
+        decisions_scan=decisions_scan,
+        preloaded_shard_texts=preloaded_shard_texts,
+        errors_exit2=errors_exit2,
+    )
+    parsed_whys, shard_why_map = _load_check_why_sidecars(
+        root, why_paths, all_rows, "TOKENME.txt", errors_exit2
+    )
 
-    all_rows: Dict[str, HarvestedRow] = {}
-    shard_scans: Dict[str, HarvestedShardState] = {"TOKENME.txt": root_scan}
-    shard_texts: Dict[str, str] = {"TOKENME.txt": root_text}
-    for h_row in root_scan.file_rows:
-        all_rows[h_row.rel_path] = h_row
-
-    for shard_path in shard_paths:
-        rel_sh = shard_path.relative_to(root).as_posix()
+    def _compute_public_shard_root(
+        rel_sh: str, txt: str, eff_root_len: int, why_bytes: Optional[bytes]
+    ) -> str:
         if rel_sh == "TOKENME.txt":
-            continue
-        if rel_sh == DECISIONS_SHARD_FILENAME and dec_txt is not None:
-            txt = dec_txt
-        elif rel_sh in preloaded_shard_texts:
-            txt = preloaded_shard_texts[rel_sh].strip()
-        else:
-            txt = shard_path.read_text(encoding="utf-8", errors="ignore").replace("\r\n", "\n").strip()
-        if rel_sh == DECISIONS_SHARD_FILENAME and decisions_scan is not None:
-            scan = decisions_scan
-        else:
-            scan = _scan_shard_lines(rel_sh, txt.splitlines(), collect_check_gates=True)
-        shard_texts[rel_sh] = txt
-        shard_scans[rel_sh] = scan
-        for h_row in scan.file_rows:
-            all_rows[h_row.rel_path] = h_row
-
-    parsed_whys: List[ParsedWhySidecar] = []
-    shard_why_map: Dict[str, List[Tuple[str, bytes]]] = {}
-    for wp in sorted(why_paths, key=lambda p: p.as_posix()):
-        rel_why = wp.relative_to(root).as_posix()
-        try:
-            raw_b = wp.read_bytes()
-        except OSError as exc:
-            errors_exit2.append(f"Failed to read why sidecar `{rel_why}`: {exc}")
-            continue
-        pw = parse_why_sidecar_bytes(rel_why, raw_b)
-        parsed_whys.append(pw)
-        owner_row = all_rows.get(pw.expected_target)
-        owner_shard = owner_row.shard_rel_posix if owner_row is not None else "TOKENME.txt"
-        shard_why_map.setdefault(owner_shard, []).append((rel_why, raw_b))
-
-    m_root = STATE_ROOT_PATTERN.search(root_text)
-    if not m_root:
-        errors_exit2.append("Root `TOKENME.txt` is missing `# STATE_ROOT: <hex>` header.")
-    else:
-        recorded_root = m_root.group(2)
-        root_why_bytes = serialize_why_sidecars_preimage(shard_why_map.get("TOKENME.txt", ()))
-        expected_root = compute_merkle_state_root_from_text(
-            root_text,
-            agents_file,
-            root_len=len(recorded_root) if len(recorded_root) >= 8 else root_len,
-            agents_bytes=agents_canonical,
-            config_delta_bytes=active_cfg.config_delta_bytes,
-            why_sidecars_bytes=root_why_bytes,
-            plugin_preimage_bytes=active_cfg.plugin_preimage_bytes,
+            return compute_merkle_state_root_from_text(
+                txt,
+                agents_file,
+                root_len=eff_root_len,
+                agents_bytes=agents_canonical,
+                config_delta_bytes=active_cfg.config_delta_bytes,
+                why_sidecars_bytes=why_bytes,
+                plugin_preimage_bytes=active_cfg.plugin_preimage_bytes,
+            )
+        sh_parent = (root / rel_sh).parent
+        return compute_merkle_state_root_from_text(
+            txt,
+            sh_parent / "AGENTS.md",
+            root_len=eff_root_len,
+            agents_bytes=agents_canonical if sh_parent == root else None,
+            why_sidecars_bytes=why_bytes,
         )
-        if recorded_root != expected_root:
-            errors_exit2.append(f"Root STATE_ROOT mismatch: recorded `{recorded_root}` != computed `{expected_root}`.")
 
-    unpopulated_non_py: List[str] = []
-    budget_advisories: List[str] = []
-    has_child_shards = bool(root_scan.shard_roots)
-    for shard_path in shard_paths:
-        rel_sh = shard_path.relative_to(root).as_posix()
-        scan = shard_scans[rel_sh]
-        if rel_sh != "TOKENME.txt":
-            txt = shard_texts[rel_sh]
-            m_sr = STATE_ROOT_PATTERN.search(txt)
-            if not m_sr:
-                errors_exit2.append(f"Child shard `{rel_sh}` is missing `# STATE_ROOT: <hex>` header.")
-            else:
-                rec_sr = m_sr.group(2)
-                child_why_bytes = serialize_why_sidecars_preimage(shard_why_map.get(rel_sh, ()))
-                exp_sr = compute_merkle_state_root_from_text(
-                    txt,
-                    shard_path.parent / "AGENTS.md",
-                    root_len=len(rec_sr) if len(rec_sr) >= 8 else root_len,
-                    agents_bytes=agents_canonical if shard_path.parent == root else None,
-                    why_sidecars_bytes=child_why_bytes,
-                )
-                if rec_sr != exp_sr:
-                    errors_exit2.append(f"Child shard `{rel_sh}` STATE_ROOT mismatch: recorded `{rec_sr}` != computed `{exp_sr}`.")
-                mount_cell = f"`./{rel_sh}`"
-                if mount_cell in root_scan.shard_roots and root_scan.shard_roots[mount_cell] != f"`{rec_sr}`":
-                    errors_exit2.append(f"Root `# === [SHARDS] ===` table has stale Child `STATE_ROOT` for `{rel_sh}`.")
+    unpopulated_non_py, budget_advisories = _verify_shards_and_mounts(
+        root_manifest_name="TOKENME.txt",
+        decisions_shard_name=DECISIONS_SHARD_FILENAME,
+        decisions_active=decisions_active,
+        root_text=root_text,
+        root_scan=root_scan,
+        shard_scans=shard_scans,
+        shard_texts=shard_texts,
+        shard_why_map=shard_why_map,
+        root_len=root_len,
+        active_cfg=active_cfg,
+        state_root_pattern=STATE_ROOT_PATTERN,
+        state_root_key="STATE_ROOT",
+        compute_expected_root=_compute_public_shard_root,
+        is_local_overlay=False,
+        errors_exit2=errors_exit2,
+    )
 
-        for line_no, marker in scan.check_marker_hits:
-            errors_exit2.append(
-                f"Validation gate failed in `{rel_sh}` at Line {line_no}: contains `{marker}`."
-            )
-        for line_no in scan.legacy_budget_any_lines:
-            budget_advisories.append(
-                f"[WARN: LEGACY_BUDGET_TAG] `{rel_sh}` Line {line_no} contains legacy [BUDGET_EXCEEDED]; run '{_cli_cmd_hint()} --sync' to clean in-band tag."
-            )
-        for line_no in scan.sig_drift_lines:
-            errors_exit2.append(
-                f"Validation gate failed in `{rel_sh}` at Line {line_no}: unacknowledged `[SIG_DRIFT:]`."
-            )
-
-        marker_hit_lines = {ln for ln, _ in scan.check_marker_hits}
-        for h_row in scan.file_rows:
-            if h_row.ast_signature == "[AGENT_POPULATE_SYMBOLS]":
-                unpopulated_non_py.append(h_row.rel_path)
-            if any(tok in h_row.role_summary for tok in UNFILLED_ROLE_PLACEHOLDERS):
-                if h_row.line_number not in marker_hit_lines:
-                    errors_exit2.append(
-                        f"Validation gate failed in `{rel_sh}` at Line {h_row.line_number}: unfilled role placeholder on `{h_row.rel_path}`."
-                    )
-                continue
-            _, prose_only, expected_ovrd, row_ovrds, has_valid_ovrd = _verify_file_role_ovrd(
-                h_row.role_summary
-            )
-            if row_ovrds and not has_valid_ovrd:
-                bad_tags = [t for t in row_ovrds if t != expected_ovrd] or row_ovrds[1:]
-                for tag in bad_tags:
-                    errors_exit2.append(
-                        f"Validation gate failed in `{rel_sh}` at Line {h_row.line_number}: invalid or forged `[#ovrd:{tag}]`."
-                    )
-            role_bytes = utf8_byte_len(prose_only)
-            if h_row.b_hard is not None and not has_valid_ovrd and role_bytes > h_row.b_hard:
-                budget_advisories.append(
-                    f"[WARN: BUDGET_OVERAGE] '{h_row.rel_path}' role summary is {role_bytes} B > {h_row.b_hard} B ceiling."
-                )
-
-        tier_spec = active_cfg.archetypes.state_tiers[_resolve_shard_tier(rel_sh, has_child_shards)]
-        block_findings = _inspect_shard_blocks(scan, tier_spec)
-        for _, ov_ln_no, tag in block_findings.invalid_ovrds:
-            errors_exit2.append(
-                f"Validation gate failed in `{rel_sh}` at Line {ov_ln_no}: invalid or forged `[#ovrd:{tag}]`."
-            )
-        for block_id, _, detail in block_findings.budget_overages:
-            budget_advisories.append(f"[WARN: BUDGET_OVERAGE] {rel_sh}:[{block_id}] {detail}")
-
-    for mount_cell in sorted(root_scan.shard_roots):
-        raw_mount = (
-            mount_cell[1:-1].strip()
-            if len(mount_cell) >= 2 and mount_cell.startswith("`") and mount_cell.endswith("`")
-            else mount_cell.strip()
-        )
-        rel_mounted = raw_mount[2:] if raw_mount.startswith("./") else raw_mount
-        if rel_mounted == DECISIONS_SHARD_FILENAME and decisions_active:
-            continue
-        if (
-            not _is_confined_repo_rel_posix(rel_mounted)
-            or rel_mounted == "TOKENME.txt"
-            or rel_mounted not in shard_scans
-        ):
-            errors_exit2.append(
-                f"Root `# === [SHARDS] ===` mounts `./{rel_mounted}`, but shard is missing or symlinked on disk."
-            )
-
-    precomputed_payload_hashes: Dict[str, str] = {}
-    live_sigs_by_file: Dict[str, Dict[str, str]] = {}
-    if parsed_whys:
-        referenced_files: Set[str] = set()
-        for pw in parsed_whys:
-            if (
-                pw.syntax_errors
-                or pw.declared_target != pw.expected_target
-                or pw.expected_target not in all_rows
-            ):
-                continue
-            referenced_files.add(pw.expected_target)
-            for wrow in pw.rows:
-                if wrow.watch_file is not None and _is_confined_repo_rel_posix(wrow.watch_file):
-                    referenced_files.add(wrow.watch_file)
-        check_class_a: Optional[Dict[str, Callable[[str, str], object]]] = None
-        if active_cfg.plugins.symbol_extractors and any(
-            _match_plugin_rule(rf, active_cfg.plugins.symbol_extractors) is not None
-            for rf in referenced_files
-        ):
-            try:
-                check_class_a = load_trusted_class_a_extractors(root, active_cfg)
-            except PluginExecutionError as exc:
-                return 2, [f"[PLUGIN ERROR] Exit 2: {exc}"], shard_paths, all_sidecar_paths, all_rows, adr_records, {}
-        if referenced_files:
-            try:
-                root_real: Optional[Path] = root.resolve()
-            except (OSError, RuntimeError):
-                root_real = None
-            if root_real is not None:
-                for rf in sorted(referenced_files):
-                    try:
-                        sigs = _extract_single_file_anchor_sigs(
-                            root,
-                            rf,
-                            cfg=active_cfg,
-                            harvested_row=all_rows.get(rf),
-                            opaque_hashes_out=precomputed_payload_hashes,
-                            class_a_extractors=check_class_a,
-                            root_real=root_real,
-                        )
-                    except PluginExecutionError as exc:
-                        return 2, [f"[PLUGIN ERROR] Exit 2: {exc}"], shard_paths, all_sidecar_paths, all_rows, adr_records, {}
-                    if sigs is not None:
-                        live_sigs_by_file[rf] = sigs
+    referenced_files = _collect_why_referenced_files(parsed_whys, set(all_rows))
+    plug_err, live_sigs_by_file, precomputed_payload_hashes = _extract_referenced_live_sigs(
+        root, referenced_files, active_cfg, all_rows
+    )
+    if plug_err is not None:
+        return 2, [plug_err], shard_paths, all_sidecar_paths, all_rows, adr_records, {}
 
     why_errors, _, _ = _validate_why_sidecars(
         root,
@@ -9838,32 +12444,26 @@ def _run_integrity_check_with_state(
     for adv in dict.fromkeys(budget_advisories):
         print(adv, file=sys.stderr)
 
-    skim_errors, _, asset_coupled_digests = _validate_skim_sidecars(
+    coupled_or_opaque_hashes = _verify_skims_and_coupled_digests(
         root,
         sidecar_paths,
-        precomputed_payload_hashes=precomputed_payload_hashes or None,
-        compute_coupled_digest=True,
+        all_rows,
+        precomputed_payload_hashes,
+        errors_exit2,
     )
-    errors_exit2.extend(skim_errors)
 
-    coupled_or_opaque_hashes: Dict[str, str] = {}
-    for rel_path, h_row in sorted(all_rows.items()):
-        if h_row.span_tag not in ("COLD_PAYLOAD", "INLINE_ASSET"):
-            continue
-        coupled_full = asset_coupled_digests.get(rel_path)
-        if coupled_full is None:
-            if h_row.span_tag == "COLD_PAYLOAD":
-                errors_exit2.append(
-                    f"COLD_PAYLOAD asset `{rel_path}` is missing required primary skim sidecar `{rel_path}{SKIM_SIDECAR_SUFFIX}`."
-                )
-            continue
-        if coupled_full:
-            live_coupled = coupled_full[: len(h_row.content_hash)]
-            coupled_or_opaque_hashes[rel_path] = live_coupled
-            if live_coupled.lower() != h_row.content_hash.lower():
-                errors_exit2.append(
-                    f"Coupled skim digest drift on `{rel_path}`: manifest `{h_row.content_hash}` != computed `{live_coupled}`; run `{_cli_cmd_hint()} --sync`."
-                )
+    if not public_only and local_cfg is not None and local_disc is not None:
+        loc_e2, loc_e1 = _run_local_integrity_check(
+            root=root,
+            local_cfg=local_cfg,
+            local_disc=local_disc,
+            active_cfg=active_cfg,
+            root_len=root_len,
+            eff_adr_len=eff_adr_len,
+            public_all_rows=all_rows,
+        )
+        errors_exit2.extend(loc_e2)
+        errors_exit1.extend(loc_e1)
 
     exit_code = 2 if errors_exit2 else (1 if errors_exit1 else 0)
     errors = errors_exit2 + errors_exit1
@@ -9886,6 +12486,7 @@ def run_integrity_check(
     cfg: Optional[EffectiveConfig] = None,
     adr_hash_len: Optional[int] = None,
     allow_plugins: bool = False,
+    public_only: bool = False,
 ) -> Tuple[int, List[str]]:
     """
     Verify Merkle STATE_ROOTs, ADR/sidecar hashes, [#ovrd] locks, and structural gates in read-only mode.
@@ -9906,6 +12507,7 @@ def run_integrity_check(
         cfg=cfg,
         adr_hash_len=adr_hash_len,
         allow_plugins=allow_plugins,
+        public_only=public_only,
     )
     return code, errors
 
@@ -10082,6 +12684,31 @@ def run_staged_index_check(
         visible_files_set.add(p)
         staged_entries.append((mode, stage, p))
 
+    forbidden_local_paths: Set[str] = {LOCAL_CONFIG_REL_PATH}
+    if os.path.lexists(root / LOCAL_CONFIG_REL_PATH):
+        try:
+            staged_local_cfg = load_local_config(root)
+        except ConfigValidationError as exc:
+            return 2, [f"[CONFIG ERROR] Exit 2: {exc}"]
+        if staged_local_cfg is not None:
+            staged_local_disc = discover_local_overlay_targets(
+                root, staged_local_cfg, cfg=active_cfg
+            )
+            forbidden_local_paths.update(staged_local_disc.all_local_rel_set)
+    forbidden_local_cmp: Set[str] = (
+        {fp.lower() for fp in forbidden_local_paths} if _CASE_FOLD_FS else forbidden_local_paths
+    )
+    for _, _, p in staged_entries:
+        p_cmp = p.lower() if _CASE_FOLD_FS else p
+        if is_local_overlay_manifest(p) or p_cmp in forbidden_local_cmp:
+            return (
+                2,
+                [
+                    f"[FAIL: STAGED_LOCAL_OVERLAY_ARTIFACT] [ERR: PRIVATE_ARTIFACT_STAGED] "
+                    f"Local overlay artifact '{p}' is staged in the Git index; unstage via 'git rm --cached {p}'."
+                ],
+            )
+
     ignore_ctx = _build_workspace_ignore_context(
         root,
         allow_git_subprocess=False,
@@ -10100,6 +12727,7 @@ def run_staged_index_check(
             adr_hash_len=adr_hash_len,
             preloaded_plugins_tracked=plugins_in_index,
             allow_plugins=allow_plugins,
+            public_only=True,
         )
     )
     if code != 0:
@@ -10171,7 +12799,7 @@ def run_staged_index_check(
         fname = p.rsplit("/", 1)[-1]
         # Why: *.why.txt is in DEFAULT_IGNORE_PATTERNS, so route it into i_gov ahead of is_hard_excluded_rel_path.
         if (
-            (fname.startswith("TOKENME") and p.endswith(".txt"))
+            (fname.startswith("TOKENME") and p.endswith(".txt") and not is_local_overlay_manifest(fname))
             or is_skim_sidecar_filename(fname)
             or is_why_sidecar_filename(fname)
         ):
@@ -10734,7 +13362,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     )
     parser.add_argument("root", nargs="?", default=".", help="Repository root directory.")
     parser.add_argument("--init", action="store_true", help="Scaffold a cold repository.")
-    parser.add_argument("--force", action="store_true", help="Overwrite existing TOKENME files when combined with --init.")
+    parser.add_argument("--init-local", action="store_true", help="Initialize gitignored local overlay (.tokenme/config.local.json and TOKENME.local.txt) (ADR-025).")
+    parser.add_argument("--topology", action="store_true", help="With --init-local, scaffold # === [TOPOLOGY] === in TOKENME.local.txt.")
+    parser.add_argument("--purpose", action="store_true", help="With --init-local, scaffold # === [PURPOSE] === in TOKENME.local.txt.")
+    parser.add_argument("--gitignore", action="store_true", help="With --init-local, append generic local overlay ignore rules to tracked .gitignore.")
+    parser.add_argument("--public-only", action="store_true", help="Operate strictly on public TOKENME manifests, bypassing local overlay config and manifests.")
+    parser.add_argument("--force", action="store_true", help="Overwrite existing TOKENME files when combined with --init or --init-local.")
     parser.add_argument("--force-init", action="store_true", help="Alias for --init --force (ADR-011).")
     parser.add_argument("--sync", "--fix", dest="sync", action="store_true", help="Synchronize coordinates, hashes, and STATE_ROOT.")
     parser.add_argument("--check", action="store_true", help="Fast read-only Merkle & validation check (exits 2 on drift/unfilled).")
@@ -10758,12 +13391,58 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--trust-plugins", action="store_true", help="Interactively approve declared .tokenme/plugins/ SHA-256 digests in local Git config (ADR-024).")
     parser.add_argument("--untrust-plugins", action="store_true", help="Revoke locally trusted .tokenme/plugins/ keys from local Git config (ADR-024).")
     parser.add_argument("--allow-plugins", action="store_true", help="Authorize declared .tokenme/plugins/ execution for this invocation in CI or non-Git directories (ADR-024).")
-    parser.add_argument("--override-budget", metavar="TARGET", default=None, help=argparse.SUPPRESS)
+    parser.add_argument("--override-budget", nargs="+", metavar="TARGET", default=None, help=argparse.SUPPRESS)
 
     args = parser.parse_args(argv)
     if args.force_init:
         args.init = True
         args.force = True
+
+    if (args.topology or args.purpose or args.gitignore) and not args.init_local:
+        print(
+            "[ERROR] '--topology', '--purpose', and '--gitignore' are valid only with '--init-local'.",
+            file=sys.stderr,
+        )
+        return 1
+
+    if args.init_local and (
+        args.init
+        or args.force_init
+        or args.sync
+        or args.check
+        or args.staged
+        or args.triage
+        or bool(args.ack)
+        or args.compact
+        or args.dump_config
+        or args.migrate_v3
+        or args.trust_plugins
+        or args.untrust_plugins
+        or args.override_budget is not None
+        or args.public_only
+    ):
+        print(
+            "[ERROR] '--init-local' cannot be combined with other mode flags.",
+            file=sys.stderr,
+        )
+        return 1
+
+    if args.public_only and (
+        args.init
+        or args.force_init
+        or args.init_local
+        or bool(args.ack)
+        or args.override_budget is not None
+        or args.dump_config
+        or args.migrate_v3
+        or args.trust_plugins
+        or args.untrust_plugins
+    ):
+        print(
+            "[ERROR] '--public-only' is valid only with '--sync', '--compact', '--check', or '--triage'.",
+            file=sys.stderr,
+        )
+        return 1
 
     if (args.trust_plugins or args.untrust_plugins) and (
         (args.trust_plugins and args.untrust_plugins)
@@ -10772,10 +13451,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         or args.triage
         or bool(args.ack)
         or args.init
+        or args.init_local
         or args.sync
         or args.compact
         or args.dump_config
         or args.migrate_v3
+        or args.public_only
         or args.override_budget is not None
     ):
         print(
@@ -10790,11 +13471,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         or args.triage
         or bool(args.ack)
         or args.init
+        or args.init_local
         or args.force
         or args.force_init
         or args.dump_config
         or args.trust_plugins
         or args.untrust_plugins
+        or args.public_only
         or args.override_budget is not None
     ):
         print(
@@ -10807,6 +13490,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         not args.check
         or args.triage
         or args.init
+        or args.init_local
         or args.sync
         or bool(args.ack)
         or args.compact
@@ -10856,6 +13540,22 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if args.trust_plugins:
         return run_trust_plugins(root_path, cfg)
 
+    if args.init_local:
+        return run_init_local(
+            root_path,
+            include_topology=args.topology,
+            include_purpose=args.purpose,
+            use_gitignore=args.gitignore,
+            force=args.force,
+            max_size_kb=args.max_size_kb,
+            leaf_len=args.leaf_len,
+            root_len=args.root_len,
+            force_single=args.single,
+            dry_run=args.dry_run,
+            allow_plugins=args.allow_plugins,
+            cfg=cfg,
+        )
+
     effective_max_size_kb = (
         args.max_size_kb if args.max_size_kb is not None else cfg.discovery.max_file_size_kb
     )
@@ -10876,6 +13576,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             cfg=cfg,
             adr_hash_len=adr_hash_len,
             allow_plugins=args.allow_plugins,
+            public_only=args.public_only,
         )
         if args.check and any(not it.item_type.endswith("(ADVISORY)") for it in items):
             return 2
@@ -10931,6 +13632,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 cfg=cfg,
                 adr_hash_len=adr_hash_len,
                 allow_plugins=args.allow_plugins,
+                public_only=args.public_only,
             )
             ok_msg = f"[OK] TOKENME v{SPEC_VERSION} Merkle STATE_ROOT and epistemic gates verified CLEAN."
         if code == 0:
@@ -10951,6 +13653,23 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if trust_err is not None:
         print(trust_err, file=sys.stderr)
         return 2
+
+    local_cfg: Optional[LocalOverlayConfig] = None
+    local_disc: Optional[LocalOverlayDiscovery] = None
+    verified_local_guard: Optional[Set[str]] = None
+    if not args.init and not args.public_only:
+        try:
+            local_cfg = load_local_config(root_path)
+        except ConfigValidationError as exc:
+            print(f"[CONFIG ERROR] Exit 2: {exc}", file=sys.stderr)
+            return 2
+        if local_cfg is not None:
+            local_disc = discover_local_overlay_targets(root_path, local_cfg, cfg=cfg)
+            iso_err = _verify_local_overlay_git_isolation(root_path, local_disc.guard_rel_paths)
+            if iso_err is not None:
+                print(iso_err, file=sys.stderr)
+                return 2
+            verified_local_guard = {_normalize_guard_key(p) for p in local_disc.guard_rel_paths}
 
     target_root_file = root_path / "TOKENME.txt"
     tokenme_exists = target_root_file.is_file() and not target_root_file.is_symlink()
@@ -10976,10 +13695,16 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         print(f"[NOTICE] No `TOKENME.txt` found. Run `{cli_cmd} --init` to scaffold.", file=sys.stderr)
         return 1
 
+    public_excluded = local_disc.all_local_rel_set if local_disc is not None else None
     ignore_ctx = _build_workspace_ignore_context(root_path, cfg=cfg)
     try:
         adr_records = discover_adr_records(
-            root_path, leaf_len=adr_hash_len, custom_dir=args.adr_dir, ignore_ctx=ignore_ctx, cfg=cfg
+            root_path,
+            leaf_len=adr_hash_len,
+            custom_dir=args.adr_dir,
+            ignore_ctx=ignore_ctx,
+            cfg=cfg,
+            excluded_rel_paths=public_excluded,
         )
     except Exception as exc:
         print(f"[ERROR] ADR discovery failed: {exc}", file=sys.stderr)
@@ -10987,6 +13712,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     enforce_legacy_guard = not (args.init and args.force)
     discovered_shards: List[Path] = []
+    orphaned_local_shards: List[Path] = []
     discovered_legacy_l3: List[Path] = []
     discovered_why_sidecars: List[Path] = []
     advisories: List[str] = []
@@ -11006,6 +13732,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             allow_class_b_hydration=True,
             advisories=advisories,
             class_a_extractors=class_a_extractors,
+            local_shards_out=orphaned_local_shards,
+            excluded_rel_paths=public_excluded,
         )
     except PluginExecutionError as exc:
         if agents_created_by_init:
@@ -11014,6 +13742,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             except OSError:
                 pass
         print(f"[PLUGIN ERROR] Exit 2: {exc}", file=sys.stderr)
+        return 2
+
+    if not args.init and not args.public_only and local_cfg is None and orphaned_local_shards:
+        print(_format_orphaned_local_manifest_error(root_path, orphaned_local_shards), file=sys.stderr)
         return 2
 
     preloaded_shard_texts: Dict[str, str] = {}
@@ -11032,9 +13764,6 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     pass
             print(_format_legacy_v2_error(legacy_reason), file=sys.stderr)
             return 2
-        if not args.dry_run:
-            # Why: Defer writing *.skim.txt stubs until after _detect_legacy_v2_artifacts() so --migrate-v3 collision checks stay clean.
-            _flush_pending_skim_stubs(root_path, records)
 
     harvested_shards: Dict[str, HarvestedShardState] = {}
     if not args.init:
@@ -11073,10 +13802,42 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         cfg=cfg,
         why_sidecars_by_rel=why_bytes_by_rel,
     )
+
+    local_outputs: Dict[Path, str] = {}
+    local_why_writes: Dict[Path, str] = {}
+    local_records: List[FileRecord] = []
+    if not args.init and not args.public_only and local_cfg is not None and local_disc is not None:
+        loc_code, loc_err, local_outputs, local_why_writes, local_records = _compile_local_overlay_pass(
+            root=root_path,
+            local_cfg=local_cfg,
+            local_disc=local_disc,
+            active_cfg=cfg,
+            max_size_bytes=max_size_bytes,
+            sidecar_leaf_len=sidecar_leaf_len,
+            adr_hash_len=adr_hash_len,
+            root_len=args.root_len,
+            runtimes=runtimes,
+            public_sig_map=workspace_sig_map,
+            class_a_extractors=class_a_extractors,
+            force_single=args.single,
+            compact_mode=args.compact,
+            preserve_harvested=True,
+            advisories=advisories,
+            check_git_isolation=True,
+            verified_guard_paths=verified_local_guard,
+        )
+        if loc_code != 0:
+            if loc_err:
+                print(loc_err, file=sys.stderr)
+            return loc_code
+
     for adv in dict.fromkeys(advisories):
         print(adv, file=sys.stderr)
 
     if not args.dry_run:
+        if enforce_legacy_guard:
+            # Why: Defer writing *.skim.txt stubs until after _detect_legacy_v2_artifacts() so --migrate-v3 collision checks stay clean.
+            _flush_pending_skim_stubs(root_path, records)
         commit_outputs = {**why_writes, **outputs}
         atomic_commit_outputs(
             root_path,
@@ -11084,13 +13845,27 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             clean_stale_shards=True,
             known_existing_shards=discovered_shards,
         )
+        if local_disc is not None and local_outputs:
+            _flush_pending_skim_stubs(root_path, local_records)
+            atomic_commit_outputs(
+                root_path,
+                {**local_why_writes, **local_outputs},
+                clean_stale_shards=True,
+                known_existing_shards=local_disc.local_shards,
+            )
 
     root_doc = outputs.get(root_path / "TOKENME.txt", "")
     m_sr = STATE_ROOT_PATTERN.search(root_doc)
     sr_str = m_sr.group(2) if m_sr else "UNKNOWN"
+    local_suffix = ""
+    if local_outputs:
+        local_root_doc = local_outputs.get(root_path / LOCAL_ROOT_MANIFEST_NAME, "")
+        m_lsr = LOCAL_STATE_ROOT_PATTERN.search(local_root_doc)
+        lsr_str = m_lsr.group(2) if m_lsr else "UNKNOWN"
+        local_suffix = f" | LOCAL_STATE_ROOT: {lsr_str}"
     print(
         f"[OK] {cli_cmd} v{VERSION} (Spec v{SPEC_VERSION}) synced {len(records)} files across "
-        f"{len(outputs)} shard(s) | STATE_ROOT: {sr_str}"
+        f"{len(outputs)} shard(s) | STATE_ROOT: {sr_str}{local_suffix}"
     )
     return 0
 

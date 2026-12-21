@@ -1,6 +1,6 @@
 # AGENTS.md — Imperative Governance & Epistemic Routing Laws (`endean-eng/tokenme`)
 
-> **Scope:** Authoritative behavioral constraints for all coding agents (`architect`, `code`, `auditor`, `docs-maintainer`) operating in this repository [Ref: `ADR-001`..`ADR-024`].
+> **Scope:** Authoritative behavioral constraints for all coding agents (`architect`, `code`, `auditor`, `docs-maintainer`) operating in this repository [Ref: `ADR-001`..`ADR-025`].
 
 ---
 
@@ -10,15 +10,15 @@
    - `README.md` = Human narrative onboarding, white paper prose, and opt-in configuration documentation. NEVER dump live symbol tables here.
    - `AGENTS.md` = Single-state imperative behavioral rules (`DO` / `DO NOT`), strictly capped at 60–150 lines. NEVER stuff file trees, symbol maps, or dormant commented-out profiles here (`ADR-014` Single-State Instruction Isolation).
    - `TOKENME.txt` = Declarative epistemic state (`v3.0`), `STATE_ROOT` Merkle provenance, `# === [TOPOLOGY] ===` edges, `# === [ADRS] ===` 5-column blast-radius index (or `./TOKENME.decisions.txt`), and `# === [FILES] ===` `[L1-Ln]` coordinates.
-2. **Turn-1 `STATE_ROOT` & Mipmap Read (`ADR-003`, `ADR-008`, `ADR-012`, `ADR-020`):**
-   - Read `./TOKENME.txt` (and any mounted `<subdir>/TOKENME.<slug>.txt` child shards in `# === [SHARDS] ===` relevant to your active task scope) BEFORE executing broad directory searches (`grep`, `find`) or full-file reads.
-   - Treat `# === [ADRS] ===` (and `./TOKENME.decisions.txt` when mounted) strictly as a blast-radius routing index: whenever a task touches a file, symbol, CLI flag, section, or parent ADR listed in an active (`Proposed`, `Accepted`, or `Implemented`) row's `touchpoints` or `lineage`, read that full ADR `.md` file before proposing or writing mutations. Keep ADR `touchpoints` strictly noun-only (zero summary verbs or sentence punctuation).
+2. **Turn-1 `STATE_ROOT` & Mipmap Read (`ADR-003`, `ADR-008`, `ADR-012`, `ADR-020`, `ADR-025`):**
+   - Read `./TOKENME.txt` (and `./TOKENME.local.txt` if present, plus any mounted `<subdir>/TOKENME.<slug>.txt` or `<subdir>/TOKENME.local.<slug>.txt` child shards in `# === [SHARDS] ===` relevant to your active task scope) BEFORE executing broad directory searches (`grep`, `find`) or full-file reads.
+   - Treat `# === [ADRS] ===` (and `./TOKENME.decisions.txt` or `./TOKENME.local.decisions.txt` when mounted) strictly as a blast-radius routing index: whenever a task touches a file, symbol, CLI flag, section, or parent ADR listed in an active (`Proposed`, `Accepted`, or `Implemented`) row's `touchpoints` or `lineage`, read that full ADR `.md` file before proposing or writing mutations. Keep ADR `touchpoints` strictly noun-only (zero summary verbs or sentence punctuation).
    - Use `[L1-Ln]` spans and AST coordinate signatures from `# === [FILES] ===` to issue surgical line-range reads.
-   - Where `ADR-024`, `ADR-023`, `ADR-022`, `ADR-020`, `ADR-018`, `ADR-016`, or `ADR-010` amends an earlier ADR, the highest-numbered active ADR strictly governs.
+   - Where `ADR-025`, `ADR-024`, `ADR-023`, `ADR-022`, `ADR-020`, `ADR-018`, `ADR-016`, or `ADR-010` amends an earlier ADR, the highest-numbered active ADR strictly governs.
 
 ---
 
-## 2. Epistemic State & Declarative Sync (`TOKENME` v3.0 — Profile A) [Ref: `ADR-011`, `ADR-014`..`ADR-024`]
+## 2. Epistemic State & Declarative Sync (`TOKENME` v3.0 — Profile A) [Ref: `ADR-011`, `ADR-014`..`ADR-025`]
 
 1. **Deterministic Triage Queue (`--triage`):**
    - Run `python tokenme-sync.py --triage` to locate `[BOOTSTRAP_REQUIRED]`, `[STALE_EDGE]`, `[SIG_DRIFT]` (including inline `[SIG_DRIFT: s0->s1]` in `[FILES]` Column 5), `[ADR_DRIFT]`, `WHY_ANCHOR_DRIFT`, `VERIFY_WHY_INVARIANT`, `TRANSIENT_CHECK_TRIGGERED`, `ORPHANED_WHY_ANCHOR`, `ACTIVE_TRANSIENT_HOLD (ADVISORY)`, `STALE_HASH (MINOR_DELTA | MAJOR_DELTA)`, `UNTRACKED_ARTIFACT`, or `ORPHANED_ENTRY` items across shards without reading clean manifests.
@@ -31,8 +31,8 @@
    - Never write freeform prose in `# === [PURPOSE] ===` or `# === [TOPOLOGY] ===`; strictly obey the 3-line `SYSTEM:` / `BOUNDARY:` / `RUNTIME:` grammar and the directed `<File::Anchor> -> <File::Anchor> : <Mechanism>` edge grammar.
    - Never manually write or edit `[#sig:xxxxxx]` tags. Write clean declarative lines (or strip an outdated `[#sig:xxxxxx]` tag after verifying a `# [SIG_DRIFT]` warning) and run `python tokenme-sync.py --sync` to auto-stamp cryptographic locks and self-consume `# [BOOTSTRAP_REQUIRED]` prompts.
    - Keep every file's `Declarative Role & Invariants` column strictly within the UTF-8 byte ceiling (`<=B_hard B`) displayed in its `Archetype & Budget` column (`ADR-013`, `ADR-016` HC-05).
-4. **Human-Governed Control-Plane Boundary (`ADR-019`, `ADR-024`):**
-   - Treat `.tokenme/` (`.tokenme/config.json` and `.tokenme/plugins/`) as human-governed and read-only. Never create, modify, or invoke `--trust-plugins` / `--allow-plugins` on `.tokenme/` artifacts to alter byte budgets, relax sharding or hysteresis ratios, append ignore rules, or bypass plugin trust or drift diagnostics.
+4. **Human-Governed Control-Plane Boundary (`ADR-019`, `ADR-024`, `ADR-025`):**
+   - Treat `.tokenme/` (`.tokenme/config.json`, `.tokenme/config.local.json`, and `.tokenme/plugins/`) as human-governed and read-only. Never create, modify, or invoke `--trust-plugins` / `--allow-plugins` on `.tokenme/` artifacts to alter byte budgets, relax sharding or hysteresis ratios, append ignore rules, or bypass plugin trust or drift diagnostics.
 
 ---
 
