@@ -3458,26 +3458,28 @@ def _collect_svg_elem_text(root_elem: ET.Element) -> str:
     chunks: List[str] = []
     if root_elem.text:
         chunks.append(root_elem.text)
-    stack: List[List[object]] = [[root_elem, 0, False]]
+    stack: List[Tuple[ET.Element, int, bool]] = [(root_elem, 0, False)]
     while stack:
-        frame = stack[-1]
-        cur_node = frame[0]
-        idx = frame[1]
+        cur_node, idx, include_tail = stack[-1]
         if idx < len(cur_node):
             child = cur_node[idx]
-            frame[1] = idx + 1
+            stack[-1] = (cur_node, idx + 1, include_tail)
             if not isinstance(child.tag, str) and child.tag is not None:
                 if child.tail:
                     chunks.append(child.tail)
                 continue
             if child.text:
                 chunks.append(child.text)
-            stack.append([child, 0, True])
+            stack.append((child, 0, True))
         else:
             stack.pop()
-            if frame[2] and cur_node.tail:
+            if include_tail and cur_node.tail:
                 chunks.append(cur_node.tail)
     return " ".join(" ".join(chunks).split())
+
+
+# Why not List[object]/@dataclass/NamedTuple: List[object] widens slots to object (16 Pylance errors), while @dataclass/NamedTuple._replace() adds per-node allocation/dispatch overhead over freelist-cached fixed tuples.
+_SvgStackFrame = Tuple[ET.Element, str, str, str, int, List[str], bool]
 
 
 def _analyze_svg_tree(
@@ -3512,7 +3514,7 @@ def _analyze_svg_tree(
     titles: List[str] = []
     texts: List[str] = []
 
-    def _enter_elem(elem: ET.Element, in_text: bool) -> Optional[List[object]]:
+    def _enter_elem(elem: ET.Element, in_text: bool) -> Optional[_SvgStackFrame]:
         if not isinstance(elem.tag, str):
             return None
         ns_uri, local_name = _split_xml_qname(elem.tag)
@@ -3535,25 +3537,24 @@ def _analyze_svg_tree(
             text_txt = _collect_svg_elem_text(elem)
             if text_txt:
                 texts.append(text_txt[:60])
-        return [elem, ns_uri, local_name, local_low, 0, [], in_text or is_text]
+        child_digests_init: List[str] = []
+        return (elem, ns_uri, local_name, local_low, 0, child_digests_init, in_text or is_text)
 
     root_frame = _enter_elem(root_elem, False)
     root_digest: Optional[str] = None
     if root_frame is not None:
         # Why not eager reversed-child push: advancing a per-frame next_child_idx cursor preserves exact DFS pre-order for titles[:2]/texts[:4] and left-to-right post-order for child digests.
-        stack: List[List[object]] = [root_frame]
+        stack: List[_SvgStackFrame] = [root_frame]
         while stack:
-            frame = stack[-1]
-            elem = frame[0]
-            idx = frame[4]
+            elem, ns_uri, local_name, local_low, idx, child_digests, frame_in_text = stack[-1]
             if idx < len(elem):
                 child = elem[idx]
-                frame[4] = idx + 1
-                child_frame = _enter_elem(child, bool(frame[6]))
+                stack[-1] = (elem, ns_uri, local_name, local_low, idx + 1, child_digests, frame_in_text)
+                child_frame = _enter_elem(child, frame_in_text)
                 if child_frame is not None:
                     stack.append(child_frame)
                 continue
-            elem, ns_uri, local_name, local_low, _, child_digests, _ = stack.pop()
+            stack.pop()
             retained_attrs: List[Tuple[str, str]] = []
             for attr_qname, attr_val in elem.attrib.items():
                 a_ns, a_local = _split_xml_qname(attr_qname)
