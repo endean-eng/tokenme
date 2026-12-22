@@ -1,5 +1,5 @@
 # TOKENME_VERSION: 3.0
-# STATE_ROOT: f282588e
+# STATE_ROOT: acf680a3
 # ADR_COUNT: 25
 
 # === [PURPOSE] ===
@@ -18,7 +18,7 @@ tokenme-sync.py::main -> tokenme_sync.py::main : PYTHONSAFEPATH legacy shim [#si
 # === [SHARDS] ===
 | Scope | Shard Mount Path | Trigger Reason | Files | Est. Tokens | Child `STATE_ROOT` |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `docs/` | `./docs/TOKENME.docs.txt` | `MONOLITH_EJECT(854t)` | 7 | ~1193t | `7dd18b15` |
+| `docs/` | `./docs/TOKENME.docs.txt` | `MONOLITH_EJECT(854t)` | 7 | ~1144t | `14fedb02` |
 | `tests/` | `./tests/TOKENME.tests.txt` | `MONOLITH_EJECT(1577t)` | 15 | ~1906t | `a03dd9e2` |
 | `decisions` | `./TOKENME.decisions.txt` | `ADR_COUNT(25>20)` | 25 | ~2011t | `330ed573` |
 
@@ -35,7 +35,7 @@ tokenme-sync.py::main -> tokenme_sync.py::main : PYTHONSAFEPATH legacy shim [#si
 | `AGENTS.md` `[L1-L63]` | `GOVERNANCE` (<=78 B) | `4d2d0a68:33ac18` | `secs=AGENTS.md — Imperative Gover, 1. Context Triad & Turn-1 Mi, 2. Epistemic State & Declara, 3. Decision Record Taxonomy , 4. Opaque Assets, *.skim.txt` | Imperative rules, Turn-1 TOKENME.local.txt, [ADRS], read-only .tokenme/. |
 | `CITATION.cff` `[L1-L27]` | `BUILD_CONFIG` (<=53 B) | `40671418:046ca1` | `keys=[cff-version, title, message, type, authors, doi, identifiers, repository-code, url, license, keywords]` | Academic citation metadata and Zenodo DOI registry. |
 | `LICENSE` `[L1-L28]` | `GOVERNANCE` (<=78 B) | `3b117773:5c658c` | `license=[Copyright (c) 2026 Elijah N. Dean / Dean]` | Dual license: CC-BY 4.0 for specifications and MIT for code/scripts. |
-| `README.md` `[L1-L459]` | `SPEC_DOC` (<=204 B) | `526018b9:31178a` | `secs=TOKENME.txt, 1. Why TOKENME.txt: The Repo, 2. System Architecture & Liv, Repository Component Map, What TOKENME.txt (v3.0) Look...` | [SIG_DRIFT: 66d6e1->31178a] Repository front door, quickstart, v3.3.0 local overlay (TOKENME.local.txt / --init-local), .tokenme/plugins/, *.skim/*.why sidecars, config_version 2, and spec index. |
+| `README.md` `[L1-L457]` | `SPEC_DOC` (<=204 B) | `dd3e89f0:0383a4` | `secs=TOKENME.txt, 1. Why TOKENME.txt: The Repo, 2. System Architecture & Liv, Repository Component Map, What TOKENME.txt (v3.0) Look...` | Repository front door, quickstart, v3.3.0 local overlay (TOKENME.local.txt / --init-local), .tokenme/plugins/, *.skim/*.why sidecars, config_version 2, and spec index. |
 | `pyproject.toml` `[L1-L52]` | `BUILD_CONFIG` (<=53 B) | `6d9889d8:d34711` | `keys=[build-system, project, tool]` | Zero-dep PEP 621 manifest and CLI entrypoints. |
 | `tokenme-sync.py` `[L1-L36]` | `ORCHESTRATOR` (<=123 B) | `0aebd0bc:c4f2a0` | `defs=main/1:30-32` | PYTHONSAFEPATH-safe shim to tokenme_sync. |
 | `tokenme/__init__.py` `[L1-L7]` | `BARREL_INIT` (<=43 B) | `4d310f40:eaefe1` | `module_script (no top-level class/def)` | Re-exports VERSION, cli_entry, and main. |

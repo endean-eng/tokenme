@@ -64,7 +64,7 @@ The `tokenme` compiler separates repository inputs, optional human-governed `.to
 flowchart TD
     classDef primary fill:#1E293B,stroke:#38BDF8,stroke-width:2px,color:#F8FAFC;
     classDef decision fill:#1E293B,stroke:#F59E0B,stroke-width:2px,color:#F8FAFC;
-    classDef reject fill:#1E293B,stroke:#EF4444,stroke-width:2px,color:#F8FAFC;
+    classDef reject fill:#1E293B,stroke:#FB923C,stroke-width:2px,stroke-dasharray: 5 3,color:#F8FAFC;
     classDef store fill:#0F172A,stroke:#38BDF8,stroke-width:2px,color:#F8FAFC;
 
     Start(["Commit, Edit, or Agent Turn-1"]):::primary
@@ -92,8 +92,6 @@ flowchart TD
     Start --> Sources
     Start --> Agents
     Start --> Config
-    Sources ~~~ Sync
-    Sync ~~~ Manifests
     Sources --> Sync
     Agents -- "Coupled Preimage" --> Sync
     Config -. "Delta_cfg & C_plug" .-> Sync
@@ -195,7 +193,7 @@ Large binaries (`flat PDF > 5 pages` or `> 5 MB`, `native PDF > 15 pages` or `> 
 Extracted_Metadata: STEP AP214 | 14.2 MB
 
 [AGENT_HYDRATION_REQUIRED]
-Asset_Class: CAD_ASSEMBLY
+Asset_Class: CAD_Render
 Visual_Or_Content_Summary: Main frame weldment with 4-bolt flange mount and harness channel.
 Page_Map_And_TOC:
   - Sub-sidecar: hardware/chassis.step.bom.skim.txt (fastener callouts)
@@ -338,8 +336,8 @@ Syntax: `tokenme [root] [mode] [options]` (`root` defaults to `.`; omitting a mo
 | Code | Status | Trigger Conditions |
 | :--- | :--- | :--- |
 | `0` | Clean / Success | Operation succeeded, `--check` clean, or `--triage` has non-blocking advisories only |
-| `1` | Usage / Policy Error | Bad CLI flags, clobber abort, untracked/ignored `.tokenme/` file, or ADR anti-prose error |
-| `2` | Gate / Security Halt | Drift or Merkle failure, config/plugin trust error, legacy v2 artifact, local leak, or missing target |
+| `1` | Usage / Policy Error | Conflicting mode flags, missing target path, clobber abort, untracked `.tokenme/`, or ADR prose error |
+| `2` | Gate / Security Halt | Drift or Merkle failure, config/plugin trust error, legacy v2 artifact, local leak, or missing CLI arg |
 
 ### Optional Control Plane: `.tokenme/config.json` (`v2`) & `.tokenme/plugins/`
 
