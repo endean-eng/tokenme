@@ -1,5 +1,5 @@
 # TOKENME_VERSION: 3.0
-# STATE_ROOT: db8d1c2f
+# STATE_ROOT: ba3c0547
 # ADR_COUNT: 25
 
 # === [PURPOSE] ===
@@ -10,13 +10,13 @@ RUNTIME: Markdown (CC-BY 4.0) & PNG Assets [#sig:f1a451]
 # === [TOPOLOGY] ===
 docs/CONTRIBUTING_EXTRACTORS.md::* -> tokenme_sync.py::NativeExtractionResult : Documents stdlib SYMBOL_EXTRACTORS contributor contract [#sig:45cead]
 docs/papers/TOKENME_v2_2_Specification.md::* -> tokenme_sync.py::build_documents : Formalizes sharding, archetype budgets, and Merkle rules [#sig:4151f5]
-docs/assets/TOKENME_triad.png::* -> README.md::* : Illustrates Context Triad separation across README, AGENTS, and TOKENME [#sig:e0c17e]
+docs/assets/TOKENME_triad.png::* -> README.md::* : Illustrates Context Triad separation across README, AGENTS, and TOKENME [#sig:f7526a]
 
 # === [FILES] ===
 | Path & Span | Archetype & Budget | Hash (`content:struct`) | Deterministic AST / Structural Signature | Declarative Role & Invariants |
 | :--- | :--- | :--- | :--- | :--- |
 | `docs/CONTRIBUTING_EXTRACTORS.md` `[L1-L321]` | `SPEC_DOC` (<=187 B) | `a9fbceec:baafca` | `secs=Contributing Native Language, 1. Non-Negotiable Architectu, 2. The Extractor Data Contra, 2.1 Types & Return Schema (t, 2.2 Naming & Reuse Rules for...` | Contributor guide, lexer contract, and test template for stdlib SYMBOL_EXTRACTORS plugins. |
-| `docs/assets/TOKENME_triad.png` `[INLINE_ASSET]` | `OPAQUE_ASSET` (<=88 B) | `5a6a4a1b:d92781` | `RASTER_IMAGE (2238x1157px) ; meta=NONE` | Context Triad diagram contrasting README.md, AGENTS.md, and TOKENME.txt boundaries. |
+| `docs/assets/TOKENME_triad.png` `[INLINE_ASSET]` | `OPAQUE_ASSET` (<=88 B) | `fafef4e9:9e2435` | `RASTER_IMAGE (2240x1160px) ; meta=NONE` | Context Triad diagram contrasting README.md, AGENTS.md, and TOKENME.txt boundaries. |
 | `docs/papers/Agent_Hardened_ADR_v1_0_1_Standard.md` `[L1-L301]` | `SPEC_DOC` (<=173 B) | `a15b03f8:b6f2dd` | `secs=Agent-Hardened Architecture , Abstract, 1. Epistemic Failure Modes o, 1.1 The Routing Trilemma (Bl, 1.2 Negative-Constraint Deca...` | Normative AADR v1.0.1 grammar: 3-tuple ADR/IDR filenames, 6-bullet preamble, Tombstone negative constraints, and stdlib parsing. |
 | `docs/papers/Complexity_and_Economics.md` `[L1-L252]` | `SPEC_DOC` (<=162 B) | `be132920:3d8665` | `secs=The Complexity and Economics, Formalizing the $\mathcal{O}, Abstract, 1. Formal Problem Definition, The Epistemic Retrieval Obje...` | Formal O(1) vs O(N) retrieval complexity and handoff tokenomics derivation. |
 | `docs/papers/Dean_2026_Recursive_Spec_Driven_Development.pdf` `[INLINE_ASSET]` | `OPAQUE_ASSET` (<=88 B) | `d16b1de5:a79f1f` | `FLAT_PDF (1p) ; meta=FLAT_PDF:1p` | RSDD white paper: closed-loop AADRs, cold diff audits, and 19-build telemetry. |
