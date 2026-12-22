@@ -2,7 +2,12 @@
 
 * **Status:** Implemented (Amended by ADR-010)
 * **Date:** 2026-11-09
-* **Component:** `TOKENME.txt` v2.0 Enterprise Epistemic Specification
+* **Author:** Elijah N. Dean, BSME (`endean-eng` / Dean Innovative Design LLC)
+* **Target Specification:** `TOKENME.txt` v2.0 Enterprise Epistemic Specification
+* **Supersedes / Refines:** None (Foundational)
+* **Touchpoints:** `TOKENME.txt`, `TOKENME.*.txt`, `tokenme-sync.py`, `STATE_TIERS`, `SHARD_TRIGGER_SYMBOLS`
+
+---
 
 ## 1. Context and Problem Statement
 In small repositories (<2,500 LOC), a single monolithic `TOKENME.txt` file compresses the codebase at >100:1 while consuming <1,500 tokens. However, in mid-to-large production repositories or polyglot monorepos, a monolithic symbol catalog grows beyond 5,000–15,000 tokens. Injecting a 10,000-token index on turn 1 recreates the exact context-window saturation and "lost-in-the-middle" attention degradation that `TOKENME.txt` was designed to eliminate.

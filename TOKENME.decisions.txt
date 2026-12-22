@@ -1,0 +1,31 @@
+# TOKENME_VERSION: 3.0
+# STATE_ROOT: 330ed573
+# ADR_COUNT: 25
+
+# === [ADRS] ===
+# path | hash_8hex | status | lineage | touchpoints
+docs/decisions/ADR-001_2026-11-08_Separation-Context-Triad.md | 40638548 | Implemented | - | README.md, AGENTS.md, TOKENME.txt
+docs/decisions/ADR-002_2026-11-08_Plain-Text-Coordinate.md | bdda3365 | Implemented | - | TOKENME.txt, TOKENME.*.txt, tokenme-sync.py, [Lstart-Lend]
+docs/decisions/ADR-003_2026-11-09_Hierarchical-Mimap-Sharding.md | f20291d6 | Implemented | AmBy:010 | TOKENME.txt, TOKENME.*.txt, tokenme-sync.py, STATE_TIERS, SHARD_TRIGGER_SYMBOLS
+docs/decisions/ADR-004_2026-11-10_Vertical-Domain-Sharding.md | f4053a73 | Implemented | AmBy:010 | TOKENME.txt, TOKENME.*.txt, SHARD_TRIGGER_SYMBOLS, tokenme-sync.py
+docs/decisions/ADR-005_2026-11-10_Canonical-Symbol-Ownership.md | 8ac3238a | Implemented | AmBy:010 | tokenme-sync.py, PolymorphicPythonScanner, SymbolSpan, BARREL_INIT, --sync
+docs/decisions/ADR-006_2026-11-10_Scaffolder-Functional-Boundaries.md | 0df3e48a | Implemented | AmBy:010 | tokenme-sync.py, scan_repository(), QuarantineEntry, [QUARANTINE], [AGENT_POPULATE_SYMBOLS]
+docs/decisions/ADR-007_2026-11-11_Hierarchical-Delimiter-Taxonomy.md | 30199d6f | Implemented | AmBy:010 | docs/decisions/, docs/adr/, AGENTS.md, TOKENME.txt, tokenme-sync.py
+docs/decisions/ADR-008_2026-11-11_Multi-Tier-Merkle.md | 48ccac09 | Implemented | Ext:002,006;AmBy:010 | TOKENME.txt, AGENTS.md, STATE_ROOT, canonical_bytes(), compute_merkle_state_root_from_text(), --check, --sync
+docs/decisions/ADR-009_2026-11-11_Opaque-L4-Sidecars.md | 4747bb55 | Implemented | Ext:002,006,008;AmBy:010 | *.l3.txt, TOKENME.assets.txt, inspect_opaque_candidate(), sync_l4_sidecar_file(), stream_sha256_hex(), OPAQUE_ASSET
+docs/decisions/ADR-010_2026-11-11_Ledger-Harmonization-Supersession.md | 1bf579dc | Implemented | Ext:003,004,005,006,007,008,009 | tokenme-sync.py, resolve_decisions_dirs(), sync_l4_sidecar_file(), _parse_raster_dimensions_and_meta(), TOKENME.*.txt, [ADRS]
+docs/decisions/ADR-011_2026-11-12_Bootstrap-Prompts-Polymorphic.md | f5eaa9f6 | Implemented | Ext:002,003,006,008,010;AmBy:016 | [PURPOSE], [TOPOLOGY], workspace_sig_map, PolymorphicPythonScanner, format_pruned_ast_column(), ARCHETYPES, STATE_TIERS
+docs/decisions/ADR-012_2026-11-13_Hop-Relaxation-Cascade.md | f8ae8d59 | Implemented | Ext:001,011;AmBy:016 | tokenme-sync.py, hop_split_token_ceiling(), hop_split_byte_ceiling(), ATOMIC_MONOLITH, TOKENME.*.txt
+docs/decisions/ADR-013_2026-11-13_Hysteresis-Compaction-Guardbands.md | cf6f483e | Implemented | Ext:006,011,012;AmBy:016 | tokenme-sync.py, estimate_tokens(), hop_merge_token_floor(), compute_file_budget_bytes(), BYTES_PER_TOKEN_SAFE, --compact
+docs/decisions/ADR-014_2026-11-13_Declarative-Maintenance-Profiles.md | dce5ae07 | Implemented | Ext:006,011,013;AmBy:016 | AGENTS.md, README.md, TOKENME.txt, tokenme-sync.py, --triage, --ack
+docs/decisions/ADR-015_2026-11-13_Deterministic-Agent-Triage.md | 5b55cb7f | Implemented | Ext:006,011,012;AmBy:016 | tokenme-sync.py, run_triage_dispatcher(), run_atomic_ack(), TriageItem, --triage, --ack
+docs/decisions/ADR-016_2026-11-13_Spec-Harmony-Triage.md | 3b723559 | Implemented | Ext:006,008,010,011,012,013,014,015 | tokenme-sync.py, TOKENME.txt, AGENTS.md, [FILES], compute_file_budget_bytes(), --sync, --compact, --triage
+docs/decisions/ADR-017_2026-11-13_Non-Blocking-Budget-Advisories-And-Cryptographic-Overage-Locks.md | 0ad8e2fc | Implemented | Ext:011,013,015,016,018 | tokenme-sync.py, compute_ovrd_sig(), normalize_for_ovrd(), BUDGET_OVERAGE, --override-budget, --check, --triage
+docs/decisions/ADR-018_2026-12-01_Polyglot-Manifest-Governance-And-Drift-Locks.md | 8dc627ca | Implemented | Ext:008,011,015,016,017;Pres:006,010 | tokenme-sync.py, SYMBOL_EXTRACTORS, strip_comments_preserving_strings(), strip_sig_drift_prefix(), GOVERNANCE, [SIG_DRIFT]
+docs/decisions/ADR-019_2026-12-09_Control-Plane-and-Config.md | 10a2548f | Implemented | Ext:008,009,011,012,015,017,018;Pres:001,006,013 | .tokenme/config.json, STATE_ROOT, classify_archetype(), --check, --dump-config
+docs/decisions/ADR-020_2026-12-09_ADR-Blast-Radius-Indexing.md | da351297 | Implemented | Ext:008,011,015,017,018,019;Pres:001,006,013 | # === [ADRS] ===, TOKENME.decisions.txt, discover_adr_records(), --triage, --check
+docs/decisions/ADR-021_2026-12-17_Global-CLI-Packaging.md | d7dc88fb | Implemented | Ext:010,019,020;Pres:006,008,012,014,017 | pyproject.toml, tokenme_sync.py, tokenme-sync.py, tokenme/__main__.py, cli_entry(), DEFAULT_IGNORE_PATTERNS, STATE_ROOT
+docs/decisions/ADR-022_2026-12-17_Depth-Agnostic-Role-Nomenclature-And-Skim-Sidecars.md | b7087d4f | Implemented | Ext:003,009,019,020;Pres:001,002,006,008,012 | STATE_TIERS, *.skim.txt, PAYLOAD_HASH, [INLINE_ASSET], [COLD_PAYLOAD], --migrate-v3, .tokenme/config.json
+docs/decisions/ADR-023_2026-12-17_Causal-Rationale-Why-Sidecars-And-Mutation-Locks.md | 4b701719 | Implemented | Ext:011,015,017,022;Pres:001,002,006,008 | *.why.txt, [+why], HUMAN_LOCKED, STATE_ROOT, --triage, --ack, --check
+docs/decisions/ADR-024_2026-12-17_Scoped-Plugin-Architecture-And-Untrusted-Clone-Guards.md | 7d42a178 | Implemented | Ext:017,018,019,021,022,023;Pres:001,006,008 | .tokenme/plugins/, .tokenme/config.json, PLUGIN_API_VERSION, --trust-plugins, --allow-plugins, STATE_ROOT, --check
+docs/decisions/ADR-025_2026-12-21_Local-Overlay-Manifest-And-Private-Shard-Indexing.md | c3399968 | Implemented | Ext:008,015,019,020,022,023;Pres:001,006,014 | TOKENME.local.txt, .tokenme/config.local.json, LOCAL_STATE_ROOT, --init-local, --public-only, AGENTS.md, tokenme_sync.py, --check

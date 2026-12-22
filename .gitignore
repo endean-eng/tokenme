@@ -2,10 +2,15 @@
 # TOKENME Repository .gitignore
 # ============================================================================
 
-# --- Python (tokenme-sync.py & tooling) ---
+# --- Python (tokenme_sync.py, packaging & tooling) ---
 __pycache__/
 *.py[cod]
 *$py.class
+build/
+dist/
+*.egg-info/
+*.egg
+*.whl
 .venv/
 venv/
 ENV/

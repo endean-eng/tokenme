@@ -2,7 +2,12 @@
 
 * **Status:** Implemented
 * **Date:** 2026-11-08
-* **Component:** Core Specification (`TOKENME.txt` v1.1 / v2.0)
+* **Author:** Elijah N. Dean, BSME (`endean-eng` / Dean Innovative Design LLC)
+* **Target Specification:** `TOKENME.txt` v1.1 / v2.0 Core Specification
+* **Supersedes / Refines:** None (Foundational)
+* **Touchpoints:** `README.md`, `AGENTS.md`, `TOKENME.txt`
+
+---
 
 ## 1. Context and Problem Statement
 Autonomous and IDE-based coding agents suffer severe token bloat (wasting 60%+ of context budgets on blind `grep` and full-file reads) when entering a cold repository. Early iterations used `llms-dev.txt` or overloaded `AGENTS.md` / `README.md` to store repository topology. However, two structural problems emerged:

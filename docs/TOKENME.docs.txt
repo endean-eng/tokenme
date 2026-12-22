@@ -1,0 +1,24 @@
+# TOKENME_VERSION: 3.0
+# STATE_ROOT: 14fedb02
+# ADR_COUNT: 25
+
+# === [PURPOSE] ===
+SYSTEM: Normative TOKENME specifications, complexity white papers, extractor guides, and triad diagrams.
+BOUNDARY: Specification prose and architecture visuals -> Human maintainers and contributor reference.
+RUNTIME: Markdown (CC-BY 4.0) & PNG Assets [#sig:f1a451]
+
+# === [TOPOLOGY] ===
+docs/CONTRIBUTING_EXTRACTORS.md::* -> tokenme_sync.py::NativeExtractionResult : Documents stdlib SYMBOL_EXTRACTORS contributor contract [#sig:45cead]
+docs/papers/TOKENME_v2_2_Specification.md::* -> tokenme_sync.py::build_documents : Formalizes sharding, archetype budgets, and Merkle rules [#sig:4151f5]
+docs/assets/TOKENME_triad.png::* -> README.md::* : Illustrates Context Triad separation across README, AGENTS, and TOKENME [#sig:ef358e]
+
+# === [FILES] ===
+| Path & Span | Archetype & Budget | Hash (`content:struct`) | Deterministic AST / Structural Signature | Declarative Role & Invariants |
+| :--- | :--- | :--- | :--- | :--- |
+| `docs/CONTRIBUTING_EXTRACTORS.md` `[L1-L321]` | `SPEC_DOC` (<=187 B) | `a9fbceec:baafca` | `secs=Contributing Native Language, 1. Non-Negotiable Architectu, 2. The Extractor Data Contra, 2.1 Types & Return Schema (t, 2.2 Naming & Reuse Rules for...` | Contributor guide, lexer contract, and test template for stdlib SYMBOL_EXTRACTORS plugins. |
+| `docs/assets/TOKENME_triad.png` `[INLINE_ASSET]` | `OPAQUE_ASSET` (<=88 B) | `fafef4e9:9e2435` | `RASTER_IMAGE (2240x1160px) ; meta=NONE` | Context Triad diagram contrasting README.md, AGENTS.md, and TOKENME.txt boundaries. |
+| `docs/papers/Agent_Hardened_ADR_v1_0_1_Standard.md` `[L1-L301]` | `SPEC_DOC` (<=173 B) | `a15b03f8:b6f2dd` | `secs=Agent-Hardened Architecture , Abstract, 1. Epistemic Failure Modes o, 1.1 The Routing Trilemma (Bl, 1.2 Negative-Constraint Deca...` | Normative AADR v1.0.1 grammar: 3-tuple ADR/IDR filenames, 6-bullet preamble, Tombstone negative constraints, and stdlib parsing. |
+| `docs/papers/Complexity_and_Economics.md` `[L1-L252]` | `SPEC_DOC` (<=162 B) | `be132920:3d8665` | `secs=The Complexity and Economics, Formalizing the $\mathcal{O}, Abstract, 1. Formal Problem Definition, The Epistemic Retrieval Obje...` | Formal O(1) vs O(N) retrieval complexity and handoff tokenomics derivation. |
+| `docs/papers/Dean_2026_Recursive_Spec_Driven_Development.pdf` `[INLINE_ASSET]` | `OPAQUE_ASSET` (<=88 B) | `d16b1de5:a79f1f` | `FLAT_PDF (1p) ; meta=FLAT_PDF:1p` | RSDD white paper: closed-loop AADRs, cold diff audits, and 19-build telemetry. |
+| `docs/papers/Enterprise_Epistemics_v2_0_Whitepaper.md` `[L1-L290]` | `SPEC_DOC` (<=175 B) | `541da52e:9b79d7` | `secs=TOKENME (.txt) v2.0: Multi-R, Abstract, 1. Introduction: Applied AI , 2. Information-Theoretic Cri, 2.1 Why Traditional File Tag...` | Foundational v2.0 white paper formalizing Mipmap hierarchy and L4 sidecars. |
+| `docs/papers/TOKENME_v2_2_Specification.md` `[L1-L273]` | `SPEC_DOC` (<=173 B) | `acd021f7:96d940` | `secs=TOKENME.txt: A Declarative E, 1. Abstract, 2. The Problem: Context Over, 3. The Repository Context Tr, 3.1 Intentional Selection of...` | Normative TOKENME v2.2 specification, sharding math, Profile B config, and extractor API. |

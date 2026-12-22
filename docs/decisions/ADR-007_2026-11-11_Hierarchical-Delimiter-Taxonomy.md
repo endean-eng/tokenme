@@ -1,8 +1,13 @@
 # ADR-007: Hierarchical Delimiter Decision Record Taxonomy
 
-* **Date:** 2026-11-11
 * **Status:** Implemented (Amended by ADR-010)
-* **Subsystem:** Repository Taxonomy / Context Triad (`AGENTS.md`, `TOKENME.txt`, `tokenme-sync.py`)
+* **Date:** 2026-11-11
+* **Author:** Elijah N. Dean, BSME (`endean-eng` / Dean Innovative Design LLC)
+* **Target Specification:** Repository Taxonomy / Context Triad (`AGENTS.md`, `TOKENME.txt`, `tokenme-sync.py`)
+* **Supersedes / Refines:** None (Foundational)
+* **Touchpoints:** `docs/decisions/`, `docs/adr/`, `AGENTS.md`, `TOKENME.txt`, `tokenme-sync.py`
+
+---
 
 ### 1. Context & Problem Statement
 Architecture Decision Records (ADRs) and Internal Decision Records (IDRs) encode three distinct metadata attributes inside their filenames:

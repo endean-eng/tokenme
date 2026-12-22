@@ -2,7 +2,12 @@
 
 * **Status:** Implemented
 * **Date:** 2026-11-08 (Updated 2026-11-11)
-* **Component:** Core Specification (`TOKENME.txt` v1.1 / v2.0)
+* **Author:** Elijah N. Dean, BSME (`endean-eng` / Dean Innovative Design LLC)
+* **Target Specification:** `TOKENME.txt` v1.1 / v2.0 Core Specification
+* **Supersedes / Refines:** None (Foundational)
+* **Touchpoints:** `TOKENME.txt`, `TOKENME.*.txt`, `tokenme-sync.py`, `[Lstart-Lend]`
+
+---
 
 ## 1. Context and Problem Statement
 To help coding agents navigate source code without reading entire files, we must define both the internal serialization grammar and the file extension for the repository state index. Two key design questions arise:

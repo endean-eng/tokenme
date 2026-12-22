@@ -2,9 +2,10 @@
 
 * **Status:** Implemented
 * **Date:** 2026-11-11
-* **Filename:** `ADR-010_2026-11-11_Ledger-Harmonization-Supersession.md`
-* **Component:** Core Specification (`TOKENME.txt` v2.0) & Reference CLI (`tokenme-sync.py`)
-* **Amends / Partially Supersedes:** `ADR-003`, `ADR-004`, `ADR-005`, `ADR-006`, `ADR-007`, `ADR-008`, `ADR-009`
+* **Author:** Elijah N. Dean, BSME (`endean-eng` / Dean Innovative Design LLC)
+* **Target Specification:** Core Specification (`TOKENME.txt` v2.0) & Reference CLI (`tokenme-sync.py`)
+* **Supersedes / Refines:** Amends ADR-003, ADR-004, ADR-005, ADR-006, ADR-007, ADR-008, and ADR-009
+* **Touchpoints:** `tokenme-sync.py`, `resolve_decisions_dirs()`, `sync_l4_sidecar_file()`, `_parse_raster_dimensions_and_meta()`, `TOKENME.*.txt`, `[ADRS]`
 
 ---
 

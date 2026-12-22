@@ -1,0 +1,33 @@
+# TOKENME_VERSION: 3.0
+# STATE_ROOT: a03dd9e2
+# ADR_COUNT: 25
+
+# === [PURPOSE] ===
+SYSTEM: Zero-dependency unittest regression suites and isolated workspace harness for tokenme_sync.
+BOUNDARY: Temporary fixtures and CLI invocations -> Verified exit codes, shards, and STATE_ROOTs.
+RUNTIME: Python >= 3.9 unittest (Standard Library Only) [#sig:ff2074]
+
+# === [TOPOLOGY] ===
+tests/harness.py::load_tokenme_sync_module -> tokenme_sync.py::main : Loads reference compiler module for in-process CLI suites [#sig:0a8b4a]
+tests/harness.py::TokenmeTestCase -> tests/harness.py::hydrate_all_shards : Seeds temporary repositories and hydrates shards [#sig:dea74c]
+tests/harness.py::TokenmeTestCase -> tokenme_sync.py::main : Drives stdlib CLI verification suites [#sig:66527c]
+tests/test_v2_4_1_adr021_packaging.py::TokenmeSyncV241ADR021PackagingTestSuite -> tokenme_sync.py::cli_entry : Verifies PEP 621 entrypoints [#sig:ceb172]
+
+# === [FILES] ===
+| Path & Span | Archetype & Budget | Hash (`content:struct`) | Deterministic AST / Structural Signature | Declarative Role & Invariants |
+| :--- | :--- | :--- | :--- | :--- |
+| `tests/__init__.py` `[L1-L1]` | `BARREL_INIT` (<=43 B) | `1d8f6b7d:eaefe1` | `module_script (no top-level class/def)` | Package marker for TOKENME test suites. |
+| `tests/harness.py` `[L1-L233]` | `TEST_SUITE` (<=123 B) | `6bbccb65:e23d08` | `classes=TokenmeTestCase(.setUp/0,.tearDown/0) ; defs=load_tokenme_sync_module/1:18-43, run_cli/...` | Shared CLI runner, module loader, and shard hydration helpers for test suites. |
+| `tests/test_v2_1_1_tokenme_sync.py` `[L1-L596]` | `TEST_SUITE` (<=162 B) | `90f5661c:1f2a90` | `classes=TokenmeSyncV211TestSuite[15m]` | Zero-dependency unittest suite verifying ADR-001 through ADR-016 invariants. |
+| `tests/test_v2_2_0_tokenme_sync.py` `[L1-L653]` | `TEST_SUITE` (<=175 B) | `3fa6c82f:324163` | `classes=TokenmeSyncV220TestSuite[9m]` | Zero-dependency unittest suite verifying ADR-018 v2.2 polyglot and drift-lock invariants. |
+| `tests/test_v2_2_1_adr017.py` `[L1-L500]` | `TEST_SUITE` (<=162 B) | `9ced841b:2e0e42` | `classes=TokenmeSyncV221ADR017TestSuite[7m]` | Zero-dependency unittest suite verifying ADR-017 non-blocking budget advisories, [#ovrd:xxxxxx] locks, TTY gating, and ADR-018 [SIG_DRIFT] composition. |
+| `tests/test_v2_2_2_git_worktree_and_staged.py` `[L1-L440]` | `TEST_SUITE` (<=152 B) | `8876602f:5b8e32` | `classes=TokenmeSyncV222WorktreeAndStagedTestSuite[8m]` | Zero-dependency unittest suite verifying worktree .git/submodule exclusion, info/exclude fallback, and --check --staged parity gates. |
+| `tests/test_v2_3_0_adr019_config.py` `[L1-L660]` | `TEST_SUITE` (<=175 B) | `907b1c85:36789d` | `classes=TokenmeSyncV230ADR019ConfigTestSuite[8m]` | Zero-dependency unittest suite verifying ADR-019 .tokenme/config.json JSONC parser, 3-tier schema guardbands, extension_map routing, and semantic STATE_ROOT delta. |
+| `tests/test_v2_4_0_adr020_blast_radius.py` `[L1-L652]` | `TEST_SUITE` (<=175 B) | `11f3ecad:db8dac` | `classes=TokenmeSyncV240ADR020BlastRadiusTestSuite[7m]` | Zero-dependency unittest suite verifying ADR-020 multi-dialect [ADRS] scraping, [ADR_DRIFT] triage/--ack, anti-prose --check, and TOKENME.decisions.txt sharding. |
+| `tests/test_v2_4_1_adr021_packaging.py` `[L1-L453]` | `TEST_SUITE` (<=155 B) | `f9c92b24:37a162` | `classes=TokenmeSyncV241ADR021PackagingTestSuite[6m]` | Zero-dependency unittest suite verifying ADR-021 PEP 621 packaging, cli_entry, STATE_ROOT invariance, and shim isolation. |
+| `tests/test_v3_0_0_adr022_nomenclature_and_skim.py` `[L1-L601]` | `TEST_SUITE` (<=169 B) | `f352bc05:c915c6` | `classes=TokenmeSyncV300ADR022TestSuite[5m]` | Zero-dependency unittest suite verifying ADR-022 v3.0 role nomenclature, *.skim.txt isolation, coupled hashing, v2 fail-closed guard, and --migrate-v3. |
+| `tests/test_v3_1_0_adr023_why_sidecars.py` `[L1-L615]` | `TEST_SUITE` (<=169 B) | `69d99380:49ed0c` | `classes=TokenmeSyncV310ADR023WhySidecarsTestSuite[7m]` | Zero-dependency unittest suite verifying ADR-023 *.why.txt locks, insulation, STATE_ROOT coupling, HUMAN_LOCKED TTY gates, Check: watches, and .svg hashing. |
+| `tests/test_v3_2_0_adr024_plugins.py` `[L1-L609]` | `TEST_SUITE` (<=173 B) | `2f6035ab:ffb0e4` | `classes=TokenmeSyncV320ADR024PluginsTestSuite[6m]` | Zero-dependency unittest suite verifying ADR-024 .tokenme/plugins/ path-jailing, TTY trust, Class A/B hooks, bare-CI check asymmetry, and timeouts. |
+| `tests/test_v3_2_0_hardening_regressions.py` `[L1-L689]` | `TEST_SUITE` (<=179 B) | `f4de694d:d691a2` | `classes=TokenmeSyncV320HardeningRegressionsTestSuite[6m]` | Unittest suite for Check: confinement, shard --check, glob ranges, --ack, and SVG hardening. |
+| `tests/test_v3_3_0_adr025_local_overlay.py` `[L1-L683]` | `TEST_SUITE` (<=179 B) | `62ee0b87:4d536c` | `classes=TokenmeSyncV330ADR025LocalOverlayTestSuite[7m]` | Zero-dependency unittest suite verifying ADR-025 TOKENME.local.txt overlay, config.local.json, --init-local, and LOCAL_STATE_ROOT invariants. |
+| `tests/test_v3_3_0_cli_help_and_scaffolders.py` `[L1-L601]` | `TEST_SUITE` (<=169 B) | `966480fd:0b36b2` | `classes=TokenmeSyncV330CLIHelpAndScaffoldersTestSuite[7m]` | Zero-dependency unittest suite verifying v3.3.0 grouped --help, -V/--version, --init-config, --init-why, --init-skim, and mode mutual exclusion. |

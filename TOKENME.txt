@@ -1,68 +1,42 @@
-# TOKENME_VERSION: 2.2
-# STATE_ROOT: 405793d9
-# ADR_COUNT: 18
+# TOKENME_VERSION: 3.0
+# STATE_ROOT: a39bf38d
+# ADR_COUNT: 25
 
 # === [PURPOSE] ===
-SYSTEM: Canonical TOKENME v2.2 epistemic state specification, ADR ledger, and stdlib compiler/triage CLI.
+SYSTEM: Canonical TOKENME v3.0 epistemic state specification, ADR blast-radius ledger, and stdlib compiler/triage CLI.
 BOUNDARY: Repo AST, docs/decisions ADRs, and opaque assets -> Cryptographically locked TOKENME shards.
-RUNTIME: Python >= 3.9 (Standard Library Only) [#sig:70b770]
+RUNTIME: Python >= 3.9 (Standard Library Only) [#sig:0c987c]
 
 # === [TOPOLOGY] ===
-tests/test_v2_1_1_tokenme_sync.py::TokenmeSyncV211TestSuite -> tokenme-sync.py::main : Verifies ADR-001..016 invariants via stdlib tests [#sig:11beb7]
-tokenme-sync.py::main -> TOKENME.txt::* : Compiles AST spans, dual hashes, and Merkle STATE_ROOT [#sig:5440c6]
-tokenme-sync.py::run_triage_dispatcher -> TOKENME.txt::* : Emits maintenance triage queue without reading clean shards [#sig:462c7a]
-tokenme-sync.py::run_atomic_ack -> TOKENME.txt::* : Seals edits in place and cascades Merkle STATE_ROOT [#sig:dea53c]
-tokenme-sync.py::run_integrity_check -> AGENTS.md::* : Verifies Single-State Isolation and Merkle STATE_ROOT [#sig:81ada9]
+tokenme_sync.py::main -> TOKENME.txt::* : Compiles shards, sidecars, and STATE_ROOT [#sig:3e128c]
+tokenme_sync.py::run_triage_dispatcher -> TOKENME.txt::* : Emits triage work queue [#sig:10742b]
+tokenme_sync.py::run_atomic_ack -> TOKENME.txt::* : Seals acknowledged drift [#sig:878ba1]
+tokenme_sync.py::run_integrity_check -> AGENTS.md::* : Verifies isolation and STATE_ROOT [#sig:efe943]
+tokenme/__main__.py::* -> tokenme_sync.py::cli_entry : Module CLI entrypoint [#sig:d16e78]
+tokenme-sync.py::main -> tokenme_sync.py::main : PYTHONSAFEPATH legacy shim [#sig:4aad5c]
+
+# === [SHARDS] ===
+| Scope | Shard Mount Path | Trigger Reason | Files | Est. Tokens | Child `STATE_ROOT` |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `.github/` | `./.github/TOKENME.-github.txt` | `MONOLITH_EJECT(941t)` | 10 | ~1213t | `8a5cf5e5` |
+| `docs/` | `./docs/TOKENME.docs.txt` | `MONOLITH_EJECT(854t)` | 7 | ~1144t | `14fedb02` |
+| `tests/` | `./tests/TOKENME.tests.txt` | `MONOLITH_EJECT(1577t)` | 15 | ~1906t | `a03dd9e2` |
+| `decisions` | `./TOKENME.decisions.txt` | `ADR_COUNT(25>20)` | 25 | ~2011t | `330ed573` |
 
 # === [ADRS] ===
-| Record ID | Date | Status & Supersession | Leaf Hash | Decision Artifact (`[RecordID]_[ISODate]_[TitleSlug].md`) |
-| :--- | :--- | :--- | :--- | :--- |
-| `ADR-001` | 2026-11-08 | Implemented | `d63d14` | `docs/decisions/ADR-001_2026-11-08_Separation-Context-Triad.md` `[L1-L21]` |
-| `ADR-002` | 2026-11-08 | Implemented | `b5d158` | `docs/decisions/ADR-002_2026-11-08_Plain-Text-Coordinate.md` `[L1-L32]` |
-| `ADR-003` | 2026-11-09 | Implemented (Amended by ADR-010) | `62ee1e` | `docs/decisions/ADR-003_2026-11-09_Hierarchical-Mimap-Sharding.md` `[L1-L26]` |
-| `ADR-004` | 2026-11-10 | Implemented (Partially Superseded by ADR-010) | `876196` | `docs/decisions/ADR-004_2026-11-10_Vertical-Domain-Sharding.md` `[L1-L26]` |
-| `ADR-005` | 2026-11-10 | Implemented (Amended by ADR-010) | `9c0f03` | `docs/decisions/ADR-005_2026-11-10_Canonical-Symbol-Ownership.md` `[L1-L31]` |
-| `ADR-006` | 2026-11-10 | Implemented (Amended by ADR-010) | `ffa9a8` | `docs/decisions/ADR-006_2026-11-10_Scaffolder-Functional-Boundaries.md` `[L1-L48]` |
-| `ADR-007` | 2026-11-11 | Implemented (Amended by ADR-010) | `b73012` | `docs/decisions/ADR-007_2026-11-11_Hierarchical-Delimiter-Taxonomy.md` `[L1-L54]` |
-| `ADR-008` | 2026-11-11 | Implemented (Amended by ADR-010) | `ec4a1b` | `docs/decisions/ADR-008_2026-11-11_Multi-Tier-Merkle.md` `[L1-L180]` |
-| `ADR-009` | 2026-11-11 | Implemented (Amended by ADR-010) | `4747bb` | `docs/decisions/ADR-009_2026-11-11_Opaque-L4-Sidecars.md` `[L1-L225]` |
-| `ADR-010` | 2026-11-11 | Implemented | `7e0396` | `docs/decisions/ADR-010_2026-11-11_Ledger-Harmonization-Supersession.md` `[L1-L102]` |
-| `ADR-011` | 2026-11-12 | Implemented (Ammended by ADR-016) | `f5eaa9` | `docs/decisions/ADR-011_2026-11-12_Bootstrap-Prompts-Polymorphic.md` `[L1-L202]` |
-| `ADR-012` | 2026-11-13 | Implemented (Ammended by ADR-016) | `070e14` | `docs/decisions/ADR-012_2026-11-13_Hop-Relaxation-Cascade.md` `[L1-L228]` |
-| `ADR-013` | 2026-11-13 | Implemented (Ammended by ADR-016) | `20bba3` | `docs/decisions/ADR-013_2026-11-13_Hysteresis-Compaction-Guardbands.md` `[L1-L141]` |
-| `ADR-014` | 2026-11-13 | Implemented (Ammended by ADR-016) | `dce5ae` | `docs/decisions/ADR-014_2026-11-13_Declarative-Maintenance-Profiles.md` `[L1-L173]` |
-| `ADR-015` | 2026-11-13 | Implemented (Ammended by ADR-016) | `5b55cb` | `docs/decisions/ADR-015_2026-11-13_Deterministic-Agent-Triage.md` `[L1-L200]` |
-| `ADR-016` | 2026-11-13 | Implemented | `3b7235` | `docs/decisions/ADR-016_2026-11-13_Spec-Harmony-Triage.md` `[L1-L2313]` |
-| `ADR-017` | 2026-11-13 | Implemented | `0ad8e2` | `docs/decisions/ADR-017_2026-11-13_Non-Blocking-Budget-Advisories-And-Cryptographic-Overage-Locks.md` `[L1-L159]` |
-| `ADR-018` | 2026-12-01 | Implemented | `8dc627` | `docs/decisions/ADR-018_2026-12-01_Polyglot-Manifest-Governance-And-Drift-Locks.md` `[L1-L126]` |
+# DECISIONS_SHARD: ./TOKENME.decisions.txt (total=25, active=25)
 
 # === [FILES] ===
 | Path & Span | Archetype & Budget | Hash (`content:struct`) | Deterministic AST / Structural Signature | Declarative Role & Invariants |
 | :--- | :--- | :--- | :--- | :--- |
 | `.gitattributes` `[L1-L4]` | `BUILD_CONFIG` (<=53 B) | `80d97453:80d974` | `keys=[text, eol, binary]` | LF text endings and binary asset rules. |
-| `.github/ACCESSIBILITY.md` `[L1-L21]` | `SPEC_DOC` (<=88 B) | `007ea089:a003d3` | `secs=Accessibility Statement, Supported Environments & Des, Known Limitations, Reporting Accessibility Barr` | Accessibility policy: plain-text UTF-8, CVD-safe diagrams, and no color-only CLI. |
-| `.github/CODE_OF_CONDUCT.md` `[L1-L117]` | `GOVERNANCE` (<=105 B) | `331e69dc:14737d` | `secs=Contributor Covenant Code of, Our Pledge, Our Standards, Enforcement Responsibilities, Scope...` | Contributor Covenant v2.1 Code of Conduct, behavioral standards, and enforcement guidelines. |
-| `.github/CONTRIBUTING.md` `[L1-L55]` | `GOVERNANCE` (<=78 B) | `696b2bb9:7e8865` | `secs=Contributing to TOKENME, 1. Where to Start (Discussio, 2. Non-Negotiable Engineerin, 3. Local Verification & Pre-, 4. Licensing of Contribution` | Contributor guide: RFCs, stdlib/offline invariants, checks, and licensing. |
-| `.github/ISSUE_TEMPLATE/bug_report.yml` `[L1-L70]` | `BUILD_CONFIG` (<=60 B) | `7c7d954b:409371` | `keys=[name, description, title, labels, body]` | GitHub issue form for reproducible CLI/spec bug reports. |
-| `.github/ISSUE_TEMPLATE/config.yml` `[L1-L8]` | `BUILD_CONFIG` (<=53 B) | `84e708a4:c55cda` | `keys=[blank_issues_enabled, contact_links]` | Issue chooser config with Discussion/doc links. |
-| `.github/ISSUE_TEMPLATE/extractor_or_enhancement.yml` `[L1-L37]` | `BUILD_CONFIG` (<=53 B) | `469e47bb:008e7b` | `keys=[name, description, title, labels, body]` | Issue form for SYMBOL_EXTRACTORS plugins and CLI. |
-| `.github/SECURITY.md` `[L1-L36]` | `GOVERNANCE` (<=78 B) | `4176ccd8:788e8e` | `secs=Security Policy, Supported Versions, Security Model & Scope, Reporting a Vulnerability, Response Timeline` | Security policy, supported versions, threat scope, and private reporting. |
-| `.github/pull_request_template.md` `[L1-L18]` | `SPEC_DOC` (<=88 B) | `23b53f2b:2e8a7b` | `secs=Summary, Changes Made, Pre-Merge Verification Check` | PR template with summary, change list, and stdlib/manifest verification checklist. |
-| `.github/workflows/ci.yml` `[L1-L43]` | `BUILD_CONFIG` (<=53 B) | `a6c7dfde:3a480c` | `keys=[name, on, permissions, jobs]` | Cross-OS CI running tests and --check. |
-| `.github/workflows/notebook-sync.yml` `[L1-L38]` | `BUILD_CONFIG` (<=53 B) | `52b356ad:8d75e3` | `keys=[name, on, permissions, jobs]` | GitHub Actions workflow syncing repository shards to Google Drive and Notebooks. [#ovrd:915043] |
-| `.gitignore` `[L1-L36]` | `GOVERNANCE` (<=78 B) | `5fe927dd:cf72c9` | `ignore_rules=25` | Git ignore patterns excluding caches, local state, and private *IDR*.md files. |
-| `AGENTS.md` `[L1-L57]` | `GOVERNANCE` (<=78 B) | `003cf908:6b8110` | `secs=AGENTS.md — Imperative Gover, 1. Context Triad & Turn-1 Mi, 2. Epistemic State & Declara, 3. Decision Record Taxonomy , 4. Opaque Assets, .l3.txt Su` | Imperative agent governance rules and active v2.2 Profile A sync laws. |
-| `CITATION.cff` `[L1-L25]` | `BUILD_CONFIG` (<=53 B) | `34fb87a7:f1b2a0` | `keys=[cff-version, title, message, type, authors, doi, identifiers, repository-code, url, license, keywords]` | Academic citation metadata and Zenodo DOI registry. |
+| `.gitignore` `[L1-L41]` | `GOVERNANCE` (<=78 B) | `0bdaa0ee:d4e943` | `ignore_rules=30` | Git ignore patterns excluding caches, local state, and private *IDR*.md files. |
+| `AGENTS.md` `[L1-L63]` | `GOVERNANCE` (<=78 B) | `4d2d0a68:33ac18` | `secs=AGENTS.md — Imperative Gover, 1. Context Triad & Turn-1 Mi, 2. Epistemic State & Declara, 3. Decision Record Taxonomy , 4. Opaque Assets, *.skim.txt` | Imperative rules, Turn-1 TOKENME.local.txt, [ADRS], read-only .tokenme/. |
+| `CITATION.cff` `[L1-L27]` | `BUILD_CONFIG` (<=53 B) | `40671418:046ca1` | `keys=[cff-version, title, message, type, authors, doi, identifiers, repository-code, url, license, keywords]` | Academic citation metadata and Zenodo DOI registry. |
 | `LICENSE` `[L1-L28]` | `GOVERNANCE` (<=78 B) | `3b117773:5c658c` | `license=[Copyright (c) 2026 Elijah N. Dean / Dean]` | Dual license: CC-BY 4.0 for specifications and MIT for code/scripts. |
-| `README.md` `[L1-L171]` | `SPEC_DOC` (<=140 B) | `cea0b83f:4fff78` | `secs=TOKENME.txt, 1. The Repository Context Tr, 2. What TOKENME.txt Looks Li, 3. 60-Second Quickstart, Step 1: Drop tokenme-sync.py...` | Repository front door, 60-second quickstart, zero-dependency auditability, and spec index. |
-| `docs/CONTRIBUTING_EXTRACTORS.md` `[L1-L318]` | `SPEC_DOC` (<=187 B) | `2a442932:baafca` | `secs=Contributing Native Language, 1. Non-Negotiable Architectu, 2. The Extractor Data Contra, 2.1 Types & Return Schema (t, 2.2 Naming & Reuse Rules for...` | Contributor guide, lexer contract, and test template for stdlib SYMBOL_EXTRACTORS plugins. |
-| `docs/assets/TOKENME_triad.png` `[OPAQUE_L3]` | `OPAQUE_ASSET` (<=88 B) | `5a6a4a1b:d92781` | `RASTER_IMAGE (2238x1157px) ; meta=NONE` | Architectural diagram contrasting README.md, AGENTS.md, and TOKENME.txt. |
-| `docs/papers/Complexity_and_Economics.md` `[L1-L252]` | `SPEC_DOC` (<=162 B) | `be132920:3d8665` | `secs=The Complexity and Economics, Formalizing the $\mathcal{O}, Abstract, 1. Formal Problem Definition, The Epistemic Retrieval Obje...` | Formal O(1) vs O(N) retrieval complexity and handoff tokenomics derivation. |
-| `docs/papers/Enterprise_Epistemics_v2_0_Whitepaper.md` `[L1-L290]` | `SPEC_DOC` (<=175 B) | `541da52e:9b79d7` | `secs=TOKENME (.txt) v2.0: Multi-R, Abstract, 1. Introduction: Applied AI , 2. Information-Theoretic Cri, 2.1 Why Traditional File Tag...` | Foundational v2.0 white paper formalizing Mipmap hierarchy and L4 sidecars. |
-| `docs/papers/TOKENME_v2_2_Specification.md` `[L1-L273]` | `SPEC_DOC` (<=173 B) | `acd021f7:96d940` | `secs=TOKENME.txt: A Declarative E, 1. Abstract, 2. The Problem: Context Over, 3. The Repository Context Tr, 3.1 Intentional Selection of...` | Normative TOKENME v2.2 specification, sharding math, Profile B config, and extractor API. |
-| `tests/__init__.py` `[L1-L1]` | `BARREL_INIT` (<=43 B) | `1d8f6b7d:eaefe1` | `module_script (no top-level class/def)` | Package marker for TOKENME test suites. |
-| `tests/harness.py` `[L1-L143]` | `TEST_SUITE` (<=99 B) | `4bf2b256:ea5810` | `classes=TokenmeTestCase(.setUp/0,.tearDown/0) ; defs=load_tokenme_sync_modul...` | Shared CLI runner, module loader, and shard hydration helpers for test suites. |
-| `tests/test_v2_1_1_tokenme_sync.py` `[L1-L597]` | `TEST_SUITE` (<=162 B) | `99e3abe9:f28e8a` | `classes=TokenmeSyncV211TestSuite[15m]` | Zero-dependency unittest suite verifying ADR-001 through ADR-016 invariants. |
-| `tests/test_v2_2_0_tokenme_sync.py` `[L1-L652]` | `TEST_SUITE` (<=175 B) | `a38d79ad:324163` | `classes=TokenmeSyncV220TestSuite[9m]` | Zero-dependency unittest suite verifying ADR-018 v2.2 polyglot and drift-lock invariants. |
-| `tests/test_v2_2_1_adr017.py` `[L1-L500]` | `TEST_SUITE` (<=162 B) | `9ced841b:2e0e42` | `classes=TokenmeSyncV221ADR017TestSuite[7m]` | Zero-dependency unittest suite verifying ADR-017 non-blocking budget advisories, [#ovrd:xxxxxx] locks, TTY gating, and ADR-018 [SIG_DRIFT] composition. |
-| `tokenme-sync.py` `[L1-L4015]` | `ORCHESTRATOR` (<=490 B) | `b8fbfb3a:f219c5` | `classes=StateTierSpec:226-231, ArchetypeSpec:242-246, SymbolSpan:408-415, OpaqueAssetInfo:419-430, FileRecord:434-456, ADRRecord:460-468, CompiledIgnoreSpec:472-478, QuarantineEntry:482-484, HarvestedRow:488-498, NativeExtractionResult:502-510, HarvestedShardState:517-533, TriageItem:543-555, PolymorphicPythonScanner[10m] ; defs=utf8_byte_len/1, estimate_tokens/1, hop_split_token_ceilin...` | Reference v2.2.1 epistemic state compiler, polyglot registry, non-blocking budget advisor, [#ovrd] verifier, --triage, --ack, and Merkle verifier. |
+| `README.md` `[L1-L457]` | `SPEC_DOC` (<=204 B) | `dd3e89f0:0383a4` | `secs=TOKENME.txt, 1. Why TOKENME.txt: The Repo, 2. System Architecture & Liv, Repository Component Map, What TOKENME.txt (v3.0) Look...` | Repository front door, quickstart, v3.3.0 local overlay (TOKENME.local.txt / --init-local), .tokenme/plugins/, *.skim/*.why sidecars, config_version 2, and spec index. |
+| `pyproject.toml` `[L1-L52]` | `BUILD_CONFIG` (<=53 B) | `6d9889d8:d34711` | `keys=[build-system, project, tool]` | Zero-dep PEP 621 manifest and CLI entrypoints. |
+| `tokenme-sync.py` `[L1-L36]` | `ORCHESTRATOR` (<=123 B) | `0aebd0bc:c4f2a0` | `defs=main/1:30-32` | PYTHONSAFEPATH-safe shim to tokenme_sync. |
+| `tokenme/__init__.py` `[L1-L7]` | `BARREL_INIT` (<=43 B) | `4d310f40:eaefe1` | `module_script (no top-level class/def)` | Re-exports VERSION, cli_entry, and main. |
+| `tokenme/__main__.py` `[L1-L8]` | `ORCHESTRATOR` (<=123 B) | `02946f0a:eaefe1` | `module_script (no top-level class/def)` | Enables python -m tokenme execution. |
+| `tokenme_sync.py` `[L1-L15029]` | `ORCHESTRATOR` (<=490 B) | `10f0b8a1:6e1ab1` | `classes=StateTierSpec:411-416, ArchetypeSpec:427-431, ConfigValidationError:447-448, PluginExecutionError:451-452, ShardingConfig:456-469, ControlLoopConfig:473-477, DiscoveryConfig:481-494, ArchetypesConfig:498-502, PluginsConfig:506-509, EffectiveConfig:513-524, LocalOverlayConfig:528-540, SymbolSpan:2492-2499, OpaqueAssetInfo(.is_l4_demoted/0), FileRecord:2525-2548, WhySidecarRow:255...` | Canonical v3.3.0 zero-dependency epistemic state compiler, grouped --help, -V/--version, --init-config, --init-why, --init-skim, TOKENME.local.txt / # LOCAL_STATE_ROOT overlay (--init-local, --public-only), scoped Class A/B .tokenme/plugins/ loader, *.why.txt & *.skim.txt sidecar engine, config_version 2 validator, --migrate-v3, ADR indexer, --triage, --ack, and Merkle verifier. |

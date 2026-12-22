@@ -69,8 +69,8 @@ class TokenmeSyncV211TestSuite(TokenmeTestCase):
 
     def test_01_utf8_byte_token_estimation_and_hop_curve(self) -> None:
         """Verifies ADR-013 k_safe=2.8 token estimator and ADR-012/016 clamped hop relaxation curve."""
-        self.assertEqual(ts.VERSION, "2.2.1")
-        self.assertEqual(ts.SPEC_VERSION, "2.2")
+        self.assertEqual(ts.VERSION, "3.3.0")
+        self.assertEqual(ts.SPEC_VERSION, "3.0")
         self.assertEqual(ts.utf8_byte_len("abc"), 3)
         self.assertEqual(ts.estimate_tokens(""), 0)
         # 28 UTF-8 bytes / 2.8 = 10 tokens
@@ -276,19 +276,20 @@ class TokenmeSyncV211TestSuite(TokenmeTestCase):
         self.assertIsNotNone(png_rec.opaque_info)
         self.assertEqual(png_rec.opaque_info.dimensions, "320x240px")
         self.assertIn("Board=RevC", png_rec.opaque_info.pre_scraped_meta)
-        self.assertFalse(png_rec.opaque_info.is_l4_demoted)
+        self.assertFalse(png_rec.opaque_info.is_cold_payload)
 
         self.assertIn("topology.svg", rec_by_path)
         self.assertIn("Power Bus", rec_by_path["topology.svg"].opaque_info.pre_scraped_meta)
 
         self.assertIn("manual.pdf", rec_by_path)
         pdf_rec = rec_by_path["manual.pdf"]
-        self.assertTrue(pdf_rec.opaque_info.is_l4_demoted)
-        sidecar_file = self.tmp_dir / "manual.pdf.l3.txt"
+        self.assertTrue(pdf_rec.opaque_info.is_cold_payload)
+        sidecar_file = self.tmp_dir / "manual.pdf.skim.txt"
         self.assertTrue(sidecar_file.is_file())
         sidecar_txt = sidecar_file.read_text(encoding="utf-8")
-        # Verify ERR-02 fix: natural English placeholder strings
-        self.assertIn("Map page ranges to section headers so L4 binary can be queried by page slice", sidecar_txt)
+        self.assertIn("# TOKENME SKIM SIDECAR", sidecar_txt)
+        self.assertIn("# PAYLOAD_HASH:", sidecar_txt)
+        self.assertIn("Map page ranges to section headers so cold payload can be queried by page slice", sidecar_txt)
         self.assertIn("Critical extracted tables, pinouts, part numbers, or torque specs", sidecar_txt)
 
     # -------------------------------------------------------------------------
@@ -535,9 +536,7 @@ class TokenmeSyncV211TestSuite(TokenmeTestCase):
         if shutil.which("git") is None:
             self.skipTest("git executable not available in environment.")
 
-        subprocess.run(["git", "init"], cwd=str(self.tmp_dir), capture_output=True, check=False)
-        subprocess.run(["git", "config", "user.email", "test@tokenme.local"], cwd=str(self.tmp_dir), capture_output=True)
-        subprocess.run(["git", "config", "user.name", "Tokenme Test"], cwd=str(self.tmp_dir), capture_output=True)
+        self._init_git_repo(self.tmp_dir)
 
         lines_20 = [f"def fn_{i}(x: int) -> int:\n    return x + {i}\n" for i in range(10)]
         target_py = self.tmp_dir / "math_ops.py"

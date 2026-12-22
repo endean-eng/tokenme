@@ -1,4 +1,3 @@
-<!-- Target Path: docs/decisions/ADR-013_2026-11-13_Hysteresis-Shard-Compaction-And-Byte-Bounded-Guardbands.md -->
 # ADR-013: Hysteresis-Gated Shard Compaction and Cross-Model Byte-Bounded Token Guardbands
 
 * **Status:** Implemented (Ammended by ADR-016)
@@ -6,6 +5,7 @@
 * **Author:** Elijah N. Dean, BSME (`endean-eng` / Dean Innovative Design LLC)
 * **Target Specification:** `TOKENME` v2.0 (Hierarchical Sharding & Deterministic Sync Engine)
 * **Supersedes / Refines:** Refines ADR-006 (`tokenme-sync.py` Zero-Dependency CLI), ADR-011 (Tiered Token Budget Matrix & Declarative Verification), and ADR-012 (Hop-Distance Sharding Threshold Relaxation & Cascade Guards)
+* **Touchpoints:** `tokenme-sync.py`, `estimate_tokens()`, `hop_merge_token_floor()`, `compute_file_budget_bytes()`, `BYTES_PER_TOKEN_SAFE`, `--compact`
 
 ---
 

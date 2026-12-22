@@ -5,6 +5,7 @@
 * **Author:** Elijah N. Dean, BSME (`endean-eng` / Dean Innovative Design LLC)
 * **Target Specification:** `TOKENME` v2.1 & `tokenme-sync.py` (v2.1.0)
 * **Supersedes / Refines:** Harmonizes and amends ADR-006, ADR-008, ADR-010, ADR-011, ADR-012, ADR-013, ADR-014, and ADR-015
+* **Touchpoints:** `tokenme-sync.py`, `TOKENME.txt`, `AGENTS.md`, `[FILES]`, `compute_file_budget_bytes()`, `--sync`, `--compact`, `--triage`
 
 ---
 

@@ -5,6 +5,7 @@
 * **Author:** Elijah N. Dean, BSME (`endean-eng` / Dean Innovative Design LLC)
 * **Target Specification:** `TOKENME` v2.0 & `tokenme-sync.py` CLI
 * **Supersedes / Refines:** Extends ADR-002 (Plain-Text `.txt` Convention), ADR-003 (Hierarchical Sharding), ADR-006 (`tokenme-sync.py` Zero-Dependency CLI), ADR-008 (Multi-Tier Merkle Epistemic State Root), and ADR-010 (HC-02 Subsystem Shard Naming)
+* **Touchpoints:** `[PURPOSE]`, `[TOPOLOGY]`, `workspace_sig_map`, `PolymorphicPythonScanner`, `format_pruned_ast_column()`, `ARCHETYPES`, `STATE_TIERS`
 
 ---
 

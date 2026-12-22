@@ -5,6 +5,7 @@
 * **Author:** Elijah N. Dean, BSME (`endean-eng` / Dean Innovative Design LLC)
 * **Target Specification:** `TOKENME` v2.2 & `tokenme-sync.py` (v2.2.1)
 * **Supersedes / Refines:** Amends ADR-011 (Declarative Budget Validation), ADR-013 (Byte-Bounded Guardbands), ADR-015 (`--triage` Queue Taxonomy), and ADR-016 (Unified Manifest Schema); Harmonizes with ADR-018 (`[SIG_DRIFT]` Stateless Column 5 Locks)
+* **Touchpoints:** `tokenme-sync.py`, `compute_ovrd_sig()`, `normalize_for_ovrd()`, `BUDGET_OVERAGE`, `--override-budget`, `--check`, `--triage`
 
 ---
 

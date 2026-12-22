@@ -2,8 +2,10 @@
 
 * **Status:** Implemented (Amended by ADR-010)
 * **Date:** 2026-11-10
-* **Component:** `init_tokenme.py` (Reference CLI Bootstrapper)
+* **Author:** Elijah N. Dean, BSME (`endean-eng` / Dean Innovative Design LLC)
+* **Target Specification:** `init_tokenme.py` (Reference CLI Bootstrapper)
 * **Supersedes / Refines:** Unbounded polyglot regex heuristics in early `v0.0.x` prototypes
+* **Touchpoints:** `tokenme-sync.py`, `scan_repository()`, `QuarantineEntry`, `[QUARANTINE]`, `[AGENT_POPULATE_SYMBOLS]`
 
 ---
 

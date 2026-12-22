@@ -9,6 +9,9 @@ on:
 permissions:
   contents: read
 
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
+
 jobs:
   verify:
     name: Verify (${{ matrix.os }} / py${{ matrix.python-version }})
@@ -19,6 +22,8 @@ jobs:
         include:
           - os: ubuntu-latest
             python-version: "3.10"
+          - os: ubuntu-latest
+            python-version: "3.12"
           - os: ubuntu-latest
             python-version: "3.13"
           - os: windows-latest
@@ -34,10 +39,18 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
 
+      - name: Ensure setuptools build backend
+        run: python -c "import importlib, importlib.util, subprocess, sys; has_pep660 = importlib.util.find_spec('setuptools') is not None and hasattr(importlib.import_module('setuptools.build_meta'), 'build_editable'); subprocess.check_call([sys.executable, '-m', 'pip', 'install', '--upgrade', 'setuptools>=64.0']) if not has_pep660 else None"
+
+      - name: Install package in editable mode
+        run: python -c "import importlib.util, subprocess, sys; subprocess.check_call([sys.executable, '-m', 'pip', 'install', '--no-build-isolation', '--no-deps', '--editable', '.']) if importlib.util.find_spec('setuptools') is not None else None"
+
       - name: Run stdlib unit & integration test suites
         run: python -m unittest discover -v
 
       - name: Verify Merkle STATE_ROOT & epistemic triage gates
         run: |
+          python -m tokenme --check
           python tokenme-sync.py --check
-          python tokenme-sync.py --triage --check
+          python -m tokenme --triage --check
+          python -c "import shutil, subprocess; [subprocess.check_call([cmd, '--check']) for cmd in ('tokenme', 'tokenme-sync') if shutil.which(cmd)]"

@@ -1,22 +1,11 @@
----
-record_id: ADR-012
-title: Clamped Hop-Distance Threshold Relaxation & Cascade Sharding Guards
-date: 2026-11-13
-status: Implemented (Ammended by ADR-016)
-authors:
-  - Elijah N. Dean
-supersedes: []
- amends:
-  - ADR-001
-  - ADR-011
----
+# ADR-012: Clamped Hop-Distance Threshold Relaxation & Cascade Sharding Guards
 
-# ADR-012:2026-11-13:Clamped Hop-Distance Threshold Relaxation & Cascade Sharding Guards
-
-**Filename:** `ADR-012_2026-11-13_Clamped-Hop-Distance-Sharding-And-Cascade-Guards.md`  
-**Status:** `PROPOSED`  
-**Date:** `2026-11-13`  
-**Scope:** `TOKENME` v2.0 Specification & `tokenme-sync.py` Deterministic Scaffolder
+* **Status:** Implemented (Ammended by ADR-016)
+* **Date:** 2026-11-13
+* **Author:** Elijah N. Dean, BSME (`endean-eng` / Dean Innovative Design LLC)
+* **Target Specification:** `TOKENME` v2.0 Specification & `tokenme-sync.py` Deterministic Scaffolder
+* **Supersedes / Refines:** Amends ADR-001 and ADR-011
+* **Touchpoints:** `tokenme-sync.py`, `hop_split_token_ceiling()`, `hop_split_byte_ceiling()`, `ATOMIC_MONOLITH`, `TOKENME.*.txt`
 
 ---
 

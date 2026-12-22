@@ -1,0 +1,27 @@
+# TOKENME_VERSION: 3.0
+# STATE_ROOT: 8a5cf5e5
+# ADR_COUNT: 25
+
+# === [PURPOSE] ===
+SYSTEM: Repository governance policies, issue/PR templates, and GitHub Actions workflows.
+BOUNDARY: Contributors & Git triggers -> Standardized forms, policy gates, and CI/sync runs.
+RUNTIME: GitHub Actions & Markdown [#sig:fd9693]
+
+# === [TOPOLOGY] ===
+.github/ISSUE_TEMPLATE/config.yml::contact_links -> .github/CONTRIBUTING.md::* : Routes RFCs and extractor proposals to guides [#sig:b38a53]
+.github/ISSUE_TEMPLATE/extractor_or_enhancement.yml::body -> .github/CONTRIBUTING.md::* : Links extractor guide before enhancement issue [#sig:29151c]
+.github/pull_request_template.md::* -> .github/workflows/ci.yml::jobs : Mirrors CI unittest and --check verification [#sig:4dd537]
+
+# === [FILES] ===
+| Path & Span | Archetype & Budget | Hash (`content:struct`) | Deterministic AST / Structural Signature | Declarative Role & Invariants |
+| :--- | :--- | :--- | :--- | :--- |
+| `.github/ACCESSIBILITY.md` `[L1-L21]` | `SPEC_DOC` (<=88 B) | `007ea089:a003d3` | `secs=Accessibility Statement, Supported Environments & Des, Known Limitations, Reporting Accessibility Barr` | Plain-text UTF-8, no-color CLI diagnostics, CVD-safe diagrams, and barrier reporting. |
+| `.github/CODE_OF_CONDUCT.md` `[L1-L117]` | `GOVERNANCE` (<=105 B) | `331e69dc:14737d` | `secs=Contributor Covenant Code of, Our Pledge, Our Standards, Enforcement Responsibilities, Scope...` | Contributor Covenant v2.1 community standards, private reporting, and 4-tier enforcement guidelines. |
+| `.github/CONTRIBUTING.md` `[L1-L55]` | `GOVERNANCE` (<=78 B) | `696b2bb9:7e8865` | `secs=Contributing to TOKENME, 1. Where to Start (Discussio, 2. Non-Negotiable Engineerin, 3. Local Verification & Pre-, 4. Licensing of Contribution` | RFC/PR routing, stdlib-only invariants, --check gates, and dual-licensing. |
+| `.github/SECURITY.md` `[L1-L39]` | `GOVERNANCE` (<=78 B) | `ee70421f:c23d16` | `secs=Security Policy, Supported Versions, Security Model & Scope, Reporting a Vulnerability, Response Timeline` | 3.3.x policy, offline/plugin/overlay threat scope, private reporting, 5d SLA. |
+| `.github/pull_request_template.md` `[L1-L18]` | `SPEC_DOC` (<=88 B) | `23b53f2b:2e8a7b` | `secs=Summary, Changes Made, Pre-Merge Verification Check` | PR summary, stdlib/cross-OS/AGENTS.md/--check checklist, and dual-license sign-off. |
+| `.github/ISSUE_TEMPLATE/bug_report.yml` `[L1-L70]` | `BUILD_CONFIG` (<=60 B) | `7c7d954b:409371` | `keys=[name, description, title, labels, body]` | Bug report form capturing OS, Python, workspace, and repro. |
+| `.github/ISSUE_TEMPLATE/config.yml` `[L1-L8]` | `BUILD_CONFIG` (<=53 B) | `84e708a4:c55cda` | `keys=[blank_issues_enabled, contact_links]` | Issue chooser links to Discussions and guide. |
+| `.github/ISSUE_TEMPLATE/extractor_or_enhancement.yml` `[L1-L37]` | `BUILD_CONFIG` (<=53 B) | `469e47bb:008e7b` | `keys=[name, description, title, labels, body]` | Form for extractor plugins and CLI enhancements. |
+| `.github/workflows/ci.yml` `[L1-L56]` | `BUILD_CONFIG` (<=53 B) | `ed8e52c0:cfa726` | `keys=[name, on, permissions, env, jobs]` | Cross-OS CI running tests and --check. |
+| `.github/workflows/notebook-sync.yml` `[L1-L38]` | `BUILD_CONFIG` (<=53 B) | `52b356ad:8d75e3` | `keys=[name, on, permissions, jobs]` | GitHub Actions workflow syncing repository shards to Google Drive and Notebooks. [#ovrd:915043] |

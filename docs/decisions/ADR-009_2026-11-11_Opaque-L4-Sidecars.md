@@ -5,6 +5,7 @@
 * **Author:** Elijah N. Dean, BSME (`endean-eng` / Dean Innovative Design LLC)
 * **Target Specification:** `TOKENME` v2.0
 * **Supersedes / Refines:** Extends ADR-002 (Plain-Text `.txt` Convention), ADR-006 (`tokenme-sync.py` Zero-Dependency CLI), and ADR-008 (Multi-Tier Merkle Epistemic State Root Verification)
+* **Touchpoints:** `*.l3.txt`, `TOKENME.assets.txt`, `inspect_opaque_candidate()`, `sync_l4_sidecar_file()`, `stream_sha256_hex()`, `OPAQUE_ASSET`
 
 ---
 
