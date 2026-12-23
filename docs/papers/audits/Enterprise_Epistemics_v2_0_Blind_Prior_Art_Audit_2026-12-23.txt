@@ -1,0 +1,713 @@
+================================================================================
+PROVENANCE HEADER: BLIND PRIOR-ART & ADVERSARIAL REVIEW
+================================================================================
+Target Paper  : TOKENME (.txt) v2.0: Multi-Resolution Filesystem Indexing and
+                Enterprise Organizational Epistemics (v2.0.0-beta)
+Parent Record : https://doi.org/10.5281/zenodo.24117917 (TOKENME Archive)
+Audit Date    : 2026-12-23
+Auditor Model : Claude Opus 5.5 (High), web search enabled
+Environment   : Google Antigravity (isolated empty scratch workspace;
+                zero repository files, prior chat history, or project
+                context loaded)
+Blinding      : Zero-branding prompt. All project names (TOKENME, .tokenme/,
+                BOU, anti_scope), repository URLs, DOIs, and author
+                attribution were stripped before running while preserving
+                the exact 4-tier progressive disclosure schema, staleness
+                sweep, ACL checks, concurrency rules, and claimed token
+                performance.
+Scope Note    : Evaluated strictly as a standalone enterprise storage and
+                AI-indexing protocol for heterogeneous corporate SMB/NTFS/NFS
+                file shares. Everything below the "VERBATIM AUDITOR OUTPUT"
+                divider is unedited output from the cold run.
+
+--------------------------------------------------------------------------------
+EXACT BLIND PROMPT SUBMITTED TO AUDITOR
+--------------------------------------------------------------------------------
+Perform a cold prior-art search and skeptical systems-engineering critique of the following enterprise storage and AI-indexing protocol. Evaluate it like a veteran enterprise storage/platform architect, security engineer, and document-AI specialist. Be direct, candid, and unsentimental. Log all queries, sources, and results to audit-006.txt
+
+Proposal:
+To make heterogeneous enterprise file shares (SMB/NTFS/NFS drives containing scanned legacy PDFs, multi-tab spreadsheets, multi-file CAD assemblies, equipment photos, and superseded project folders) navigable by AI agents without external vector databases or OS-specific extended attributes (xattrs / NTFS ADS), a specification proposes a 4-tier progressive disclosure hierarchy stored strictly in flat UTF-8 sidecar files:
+
+- Tier L0 (Volume Router, <= 1,000 tokens): A plain-text root file per directory ownership unit mapping active subtrees, fencing off /archive paths, and pointing to a hidden sidecar directory.
+- Tier L1 (Micro-Card Index, 50-80 tokens/file): A single lexicographically sorted JSONL file (index.jsonl) covering 100% of active files with a 10-field schema: relative POSIX path, full SHA-256, mtime, byte size, MIME type, mandatory lifecycle status enum (AUTHORITATIVE, ACTIVE_WIP, REFERENCE_EXTERNAL, SUPERSEDED_BY:<sha256_16>, ARCHIVED, STALE_UNVERIFIED), controlled namespace:value facets validated against a taxonomy file, <=30-token scope summary, explicit negative-scope exclusion ("what not to assume from the filename"), and an L2 digest pointer—plus an optional deps_sha256 Merkle rollup hash for composite multi-file artifacts like CAD assemblies. On large volumes, deterministic local filtering (jq/ripgrep) caps injected L1 cards at M <= 50 (~3,250 tokens).
+- Tier L2 (Content-Addressed Extractive Coordinate Digest, 300-800 tokens/file): For files >2,500 tokens or opaque binaries, a Markdown digest keyed strictly by the first 16 hex chars (64 bits) of the file's SHA-256 (enabling zero-cost move/rename immunity). Forbids narrative prose; stores only verbatim entity/spec tables and exact page/sheet/cell coordinate maps. Generated lazily on first query via: (1) deterministic pre-extraction (pdfinfo/pdftotext/Docling/OpenXML/exiftool), (2) windowed 5-10 page flash-model extractive slot-filling, and (3) a deterministic normalized-substring grounding gate that compares extracted values against raw OCR/text buffers (stripping commas, normalizing +/- and whitespace) and tags mismatches [UNVERIFIED_OCR].
+- Tier L3 (Raw Payload): Surgical read of only the targeted PDF pages, spreadsheet cells, or image crop identified in L2.
+
+Governance & Runtime Invariants:
+- Staleness: Two-stage fast sweep running stat(mtime, bytes) first and recomputing SHA-256 only on changed files; mismatches auto-flip L1 status to STALE_UNVERIFIED and quarantine the L2 pointer.
+- Security/ACLs: Sidecar shards must not cross heterogeneous filesystem ACL boundaries; harnesses must verify OS read permission via open(path, O_RDONLY) on the target L3 file before surfacing its L1 card or L2 digest.
+- Concurrency: L2 writes are content-addressed/idempotent; index.jsonl updates use an advisory lockfile, lexicographical sort, temp file, and atomic POSIX/SMB rename.
+- Claimed Performance: ~7,650 tokens/query on a 50-file mixed directory (~97% reduction vs. naive traversal), matching vector RAG token footprint while preserving document boundaries and lifecycle authority.
+
+Please answer using web search where helpful (tag evidence confidence and flag any uncertain citations):
+1. Closest Prior Art: Map existing enterprise document management / PLM sidecar systems, content-addressed storage (DVC, git-annex, Perkeep), vectorless hierarchical document indexing (e.g., tree-based PDF indexers), extractive grounding/verification pipelines, and filesystem ACL-aware search/indexing architectures.
+2. Novelty Partition: Which elements are standard storage, ECM, or document-AI engineering, and what specific combination or mechanism (if any) appears genuinely under-explored?
+3. Steelmanned Skepticism: What are the three strongest technical, security, or operational reasons a veteran enterprise storage/platform architect would reject or abandon this protocol on real corporate SMB/NFS file shares?
+
+================================================================================
+VERBATIM AUDITOR OUTPUT
+================================================================================
+
+================================================================================
+AUDIT-006: COLD PRIOR-ART SEARCH + SKEPTICAL SYSTEMS-ENGINEERING CRITIQUE
+Subject : 4-tier progressive-disclosure sidecar protocol (L0 router / L1 JSONL
+          micro-cards / L2 content-addressed extractive digest / L3 raw payload)
+          for AI-agent navigation of heterogeneous SMB/NTFS/NFS file shares
+Date    : 2026-12-23 (local)
+Reviewer: Antigravity agent (personas: enterprise storage/platform architect,
+          security engineer, document-AI specialist)
+Method  : 27 web searches (search_web tool) + first-principles analysis.
+          No code was executed. No vendor docs were fetched directly.
+================================================================================
+
+0. CAVEATS ON EVIDENCE
+--------------------------------------------------------------------------------
+- The search tool returns model-written summaries. Its source links are
+  vertexaisearch.cloud.google.com redirect URLs, not the final URLs. Below,
+  sources are logged by the domain the tool reported. Nothing was opened or
+  checked at the destination. Treat every citation as "seen through a search
+  summarizer", not "primary source verified".
+- Confidence tags:
+    [HIGH] = well-known project/spec; summary matches long-standing public docs.
+    [MED]  = plausible, but the source is a vendor, a secondary blog, or a
+             summary that may over-generalize.
+    [LOW]  = summary looks synthesized or speculative. Do not cite without
+             checking it yourself.
+- "No prior art found" claims mean absence of evidence within 27 queries.
+  They do NOT mean evidence of absence.
+
+================================================================================
+1. QUERY LOG (query -> reported source domains -> key result -> confidence)
+================================================================================
+
+Q01 "PageIndex vectorless reasoning-based RAG tree index PDF"
+    Sources: pageindex.ai, github.com, medium.com, scribd.com, yuv.ai,
+             geeksforgeeks.org, reddit.com
+    Result : Vectify AI's PageIndex builds a hierarchical JSON tree (a TOC with
+             node_id, title, and page ranges) for each document. An LLM walks
+             the tree instead of using embeddings or ANN search, and answers
+             carry page-level citations. The vendor claims ~98.7% on
+             FinanceBench.
+    Conf   : [HIGH] that it exists and how it works. [MED/LOW] on the
+             FinanceBench number (vendor claim, not independently reproduced).
+    Relevance: The closest prior art for the L2 "navigate structure, then pull
+             pages" idea. It works per document, not per volume. It has no
+             lifecycle or ACL concept.
+
+Q02 "git-annex content addressed storage symlinks SHA256 key backend metadata"
+    Sources: branchable.com (git-annex wiki), inria.fr, archlinux.org,
+             thomas-krenn.com
+    Result : Keys come from backends (SHA256/SHA256E, BLAKE, WORM =
+             mtime+size). Content sits in .git/annex/objects, and the working
+             tree holds symlinks to it. A separate git-annex branch tracks
+             which repos hold which content. "git annex metadata" stores
+             arbitrary key/value tags per key.
+    Conf   : [HIGH]
+    Relevance: Content-addressed keys, metadata attached to content rather than
+             path, and rename immunity are all mature (~2010+). WORM is the
+             same mtime+size heuristic the proposal uses in its first sweep
+             stage.
+
+Q03 "DVC .dvc sidecar file md5 content addressable cache"
+    Sources: dvc.org, datacamp.com, apxml.com, stackoverflow.com, dewiride.com,
+             github.com
+    Result : Each tracked file gets a <file>.dvc YAML sidecar holding its path
+             and hash. The cache is content-addressed and sharded by hash
+             prefix. A tracked directory gets a ".dir" JSON manifest listing
+             child hashes, which acts like a Merkle-style rollup.
+    Conf   : [HIGH]
+    Relevance: Direct prior art for the flat-text sidecar pointer, for the
+             two-stage stat-then-hash check, and for deps_sha256-style rollups
+             (the .dir manifest).
+
+Q04 "Perkeep content-addressable storage blobref schema permanode"
+    Sources: perkeep.org, wikipedia.org
+    Result : Blobs are named by hash ("blobrefs"). Mutable things get a
+             "permanode": a stable random signed anchor. Signed "claims" then
+             set attributes on it, so state can change without losing a stable
+             identity.
+    Conf   : [HIGH]
+    Relevance: Perkeep solves the identity problem the proposal leaves open.
+             SUPERSEDED_BY:<sha256_16> points at a content hash, and that hash
+             changes the moment the successor is edited. Perkeep's
+             stable-anchor-plus-signed-claims model is the well-known fix.
+
+Q05 "llms.txt specification proposal Jeremy Howard"
+    Sources: llmstxt.org, answer.ai, roughworks.ca, reaktiv.co, others
+    Result : Proposed Sept 2024. A root Markdown file curates links and
+             summaries for LLMs. The summary says per-subdirectory llms.txt
+             files are also supported.
+    Conf   : [HIGH] on the core spec. [MED] on the "v2 subfolder" detail
+             (it came from a generator-vendor site).
+    Relevance: L0 "Volume Router" is essentially llms.txt for a file share.
+
+Q06 "Google LangExtract source grounding character offsets extraction
+     verification"
+    Sources: github.com (google/langextract), google.com, medium.com,
+             beri.net, virtuslab.com, plainenglish.io
+    Result : The LLM extracts text spans. A deterministic aligner then maps
+             each span back to the source and records char_interval offsets.
+             Spans that can't be aligned are left ungrounded (None). It also
+             ships an HTML visualizer.
+    Conf   : [HIGH] that it exists and what it does. [MED] on internal details
+             (e.g., resolver.py).
+    Relevance: Direct prior art for the L2 grounding gate. LangExtract's
+             alignment is stronger than plain substring matching because it
+             returns offsets, i.e., a coordinate. The proposal's gate returns
+             only a boolean.
+
+Q07 "Elasticsearch workplace search document level security SMB connector ACL
+     sync permissions"
+    Sources: elastic.co, github.com, helix-db.com, strix.ai
+    Result : The Network Drive (SMB) connector extracts Windows security
+             descriptors and SIDs into _allow_access_control, keeps ACLs in a
+             .search-acl-filter-* index, and trims results per user at query
+             time. ACL changes only show up after the next sync. The summary
+             cites CVE-2024-23447, a deny-read/allow-write edge case that
+             exposed files in results.
+    Conf   : [HIGH] on the DLS architecture. [MED] on the CVE specifics
+             (secondary source; check NVD before citing).
+    Relevance: The industry pattern is to crawl SDs and trim per identity. The
+             proposal drops this in favor of open() at query time.
+
+Q08 "Azure File Sync cloud tiering recall triggered by antivirus backup reading
+     file full hash"
+    Sources: microsoft.com (learn), azure.cn, github.com, audcomp.com
+    Result : Tiered files are reparse-point stubs. Any full-content read
+             (hashing, AV, backup) triggers a recall from Azure, with egress
+             cost, saturated bandwidth, and filled local disk. Microsoft's
+             guidance is to skip files with the offline attribute and to
+             monitor the recall metric.
+    Conf   : [HIGH]
+    Relevance: Full SHA-256 over every "active" file, plus open() probes,
+             would set off recall storms on tiered or HSM shares. Equivalent
+             behavior on NetApp FabricPool / Isilon CloudPools / HSM stubs is
+             [MED], by analogy.
+
+Q09 "SMB rename atomic replace existing file MoveFileEx network share semantics
+     open handles sharing violation"
+    Sources: microsoft.com, stackoverflow.com, github.com, samba.org,
+             stackexchange.com
+    Result : Rename-with-replace over SMB fails with STATUS_SHARING_VIOLATION
+             if anyone holds the destination open without FILE_SHARE_DELETE.
+             Oplock/lease breaks add latency. POSIX lets you rename over an
+             open file; Windows/SMB does not.
+    Conf   : [HIGH] on the semantics. [MED] on the summary's specific wording.
+    Relevance: "atomic POSIX/SMB rename" of index.jsonl will fail whenever
+             any reader (an agent, jq, an editor, AV, a backup agent) has it
+             open.
+
+Q10 "SOLIDWORKS PDM Windchill vault file references where-used assembly version
+     lifecycle state"
+    Sources: solidworks.com, ptc.com, mlc-cad.com, hawkridgesys.com,
+             goengineer.com
+    Result : PDM tracks Contains/Where-Used reference graphs, assemblies that
+             point at specific child versions, workflow lifecycle states
+             (WIP -> Approved -> Released -> Obsolete), and access rights tied
+             to state.
+    Conf   : [HIGH]
+    Relevance: The lifecycle enum and deps_sha256 rebuild a thin, unenforced
+             subset of PDM/PLM. PDM resolves references through the CAD API,
+             which is the hard part. The hash rollup is the easy part.
+
+Q11 "Anthropic Agent Skills progressive disclosure SKILL.md metadata levels"
+    Sources: anthropic.com, agentskills.io, skillgild.dev, safeguard.sh,
+             medium.com, rework.com, memu.pro
+    Result : Three levels: (1) name+description, ~100 tokens, always loaded;
+             (2) SKILL.md body, loaded on trigger, <5k tokens recommended;
+             (3) bundled resources, loaded only when referenced.
+    Conf   : [HIGH] on the 3-level design. [MED] on exact token figures
+             (they come from secondary sites).
+    Relevance: Same token-budgeted progressive disclosure, with nearly the
+             same per-entry L1 budget (~100 vs 50-80 tokens). The proposal's
+             tiering is a known pattern applied to files instead of skills.
+
+Q12 "RAPTOR recursive abstractive processing tree-organized retrieval Sarthi
+     2024"
+    Sources: arxiv.org, medium.com
+    Result : Stanford, Jan 2024. Embeds, clusters, and abstractively summarizes
+             chunks recursively into a tree, then retrieves across levels.
+             Reports up to +20% on QuALITY with GPT-4.
+    Conf   : [HIGH]
+    Relevance: Hierarchical summary tree, but abstractive and embedding-based.
+             The proposal's "extractive only, no prose" rule is the deliberate
+             opposite and is a defensible design choice.
+
+Q13 "NFS close-to-open consistency attribute caching mtime stale rename atomic
+     across clients"
+    Sources: lwn.net, umich.edu, hpe.com, serverfault.com, stackoverflow.com,
+             github.com, odoo.com
+    Result : NFS guarantees close-to-open consistency only. Attribute caching
+             (acregmin/acdirmax) makes mtime and size stale on other clients.
+             The server executes rename atomically, but clients may keep
+             seeing the old dentry or get ESTALE/ENOENT.
+    Conf   : [HIGH]
+    Relevance: The two-stage stat sweep and the lockfile+rename protocol both
+             assume coherent metadata, which NFS clients don't provide by
+             default.
+
+Q14 "Microsoft 365 Copilot oversharing permissions SharePoint security trimming
+     risk"
+    Sources: microsoft.com, netsysgroup.com, opsinsecurity.com, proofpoint.com,
+             incworx.com, regoconsulting.com, accuroai.co,
+             windowsmanagementexperts.com
+    Result : Copilot respects Graph security trimming. The real risk is old
+             permission debt (Everyone groups, broken inheritance, stale
+             sites) suddenly becoming easy to query. Mitigations: SAM / Data
+             Access Governance reports, Purview labels, access reviews.
+    Conf   : [HIGH] on the general point. [MED] on product-feature status
+             (Restricted SharePoint Search lifecycle details should be checked
+             against current Microsoft docs).
+    Relevance: File shares usually carry worse permission debt than SharePoint.
+             Any agent index over a share is an oversharing amplifier, even if
+             trimming is perfect.
+
+Q15 "Amazon Q Business Kendra Windows file system connector ACL crawl SID
+     document-level access"
+    Sources: amazon.com (docs, blogs)
+    Result : The connector crawls NTFS DACLs, maps SIDs to identities via AD,
+             stores allowed users/groups per document, and filters by the
+             querying user's identity.
+    Conf   : [MED]. The summary partly generalizes, so check the connector
+             docs for exact behavior (inheritance computation, deny ACEs).
+    Relevance: Same pattern as Q07: store SDs and trim per identity.
+
+Q16 "Docling IBM document conversion layout table structure PDF provenance page
+     bbox"
+    Sources: arxiv.org, github.com, huggingface.co, docling.ai, ibm.com,
+             github.io
+    Result : Layout model plus TableFormer. Every element carries prov records
+             (page_no plus bbox). Table cells carry row/col spans and grid
+             offsets.
+    Conf   : [HIGH]
+    Relevance: Docling already produces the L2 "exact page/sheet/cell
+             coordinate map". The proposal's contribution is to persist it as
+             a content-addressed sidecar, not to produce it.
+
+Q17 "M-Files metadata-driven document management external repository connector
+     network folder indexing"
+    Sources: m-files.com, dbi-services.com, erpresearch.com, microsoft.com
+    Result : The Network Folder connector indexes legacy shares in place as
+             "unmanaged" objects that can be "promoted" to managed objects with
+             metadata, workflow, and permissions. Binaries stay on the share.
+             Full-text indexing is included.
+    Conf   : [MED] (vendor source; feature names should be checked against
+             current docs).
+    Relevance: The closest commercial analogue to the whole proposal's goal:
+             "make legacy shares navigable and lifecycle-aware without
+             migrating them". It uses a database, which the proposal rules out.
+
+Q18 "BagIt RFC 8493 manifest-sha256.txt tagmanifest fixity flat text file"
+    Sources: rfc-editor.org, github.io, 6529.io, digitalrelics.uk
+    Result : UTF-8 flat manifest of "<hash> <relative path>" lines. Paths must
+             use forward slashes. Special characters are percent-encoded. A
+             tagmanifest hashes the manifests themselves.
+    Conf   : [HIGH]
+    Relevance: L1's path/hash/fixity core and its "flat UTF-8, POSIX relative
+             path" rule are standardized in BagIt (IETF, 2018). The
+             tagmanifest is a manifest-of-manifests integrity rollup.
+
+Q19 "git racy timestamp problem index stat mtime size same second modification"
+    Sources: git-scm.com (technical/racy-git), dev.to
+    Result : Trusting stat (mtime+size) wrongly marks files as clean when they
+             are modified again within the same timestamp tick at the same
+             size. Git's fix: re-hash any file whose mtime >= the index file's
+             mtime.
+    Conf   : [HIGH]
+    Relevance: The proposal's stat-first sweep has this exact hole and does
+             not specify git's mitigation.
+
+Q20 "DFS Replication conflict resolution last writer wins ConflictAndDeleted
+     file locking not replicated"
+    Sources: microsoft.com, spiceworks.com, starwindsoftware.com,
+             serverfault.com, reddit.com
+    Result : DFSR has no distributed locking. Concurrent edits on different
+             members are resolved last-writer-wins, and the loser goes to
+             ConflictAndDeleted.
+    Conf   : [HIGH]
+    Relevance: On DFSR-replicated namespaces, the advisory lockfile protects
+             nothing across members. index.jsonl becomes a replication-conflict
+             hotspot with silent lost updates.
+
+Q21 "EchoLeak CVE-2025-32711 indirect prompt injection Microsoft 365 Copilot
+     zero-click"
+    Sources: microsoft.com (MSRC), arxiv.org, aaai.org, reco.ai, checkmarx.com,
+             socprime.com, hackthebox.com, github.com
+    Result : CVSS 9.3, zero-click indirect prompt injection via indexed email.
+             It bypassed XPIA classifiers and exfiltrated data through crafted
+             links. Patched server-side in 2025.
+    Conf   : [HIGH] that the CVE exists and its class. [MED] on exploit-chain
+             details.
+    Relevance: Sidecars that agents treat as trusted metadata, but that any
+             share writer can edit, are a persistent injection surface.
+
+Q22 "Windows Server File Classification Infrastructure FSRM classification
+     properties file management tasks expiration"
+    Sources: microsoft.com (learn), rootusers.com, rdr-it.com, youtube.com
+    Result : FCI provides typed classification properties, folder and content
+             classifiers, and File Management Tasks that expire, move, or
+             notify based on property plus age conditions.
+    Conf   : [HIGH]
+    Relevance: Controlled facets plus lifecycle actions on SMB shares have
+             shipped since Windows Server 2008 R2. FCI persists properties in
+             ADS / file-format property stores, which is exactly what the
+             proposal bans. The proposal is "FCI without ADS".
+
+Q23 "XMP sidecar file .xmp Adobe metadata alongside raw photos standard"
+    Sources: adobe.com, imageapprovals.com, metadatacleaner.app, dpreview.com,
+             emby.media, github.com
+    Result : ISO 16684-1 plain-text RDF/XML sidecars next to RAW files. The
+             known failure mode is orphaning when a file is moved or renamed
+             without its sidecar.
+    Conf   : [HIGH]
+    Relevance: Decades of field experience with the orphaning and drift
+             problems of flat sidecars on user-managed filesystems.
+
+Q24 "Aider repository map tree-sitter ranked repo map token budget"
+    Sources: aider.chat, github.com, deska.dev, fast.io, reddit.com
+    Result : Tree-sitter symbol extraction, a PageRank-ranked file graph, and
+             a binary search to fit a ~1k-token map budget. Uses an mtime-keyed
+             cache.
+    Conf   : [HIGH]
+    Relevance: Prior art for token-budgeted, deterministic, vectorless
+             corpus maps with ranking. The proposal's "M<=50 via jq/ripgrep"
+             has no ranking model at all.
+
+Q25 "Windows AccessCheck impersonation service account verify end-user file
+     permission search indexer security trimming"
+    Sources: microsoft.com (AccessCheck API), m365.fm, deanza.edu, flamingo.run
+    Result : The indexer crawls as a privileged account, stores security
+             descriptors with indexed items, and trims per querying user
+             (impersonation token + AccessCheck semantics).
+    Conf   : [MED]. AccessCheck/impersonation is [HIGH]. The internals of
+             Windows Search trimming come from secondary sources and are
+             [LOW/MED].
+    Relevance: Shows the correct primitive is AccessCheck(user token, SD),
+             not open() by whatever process the harness runs as.
+
+Q26 "OCR errors digits engineering drawings scanned documents character error
+     rate numbers 0 O 1 l confusions LLM extraction"
+    Sources: gndctl.com, gennai.io, proteger.one, filexflow.com, llamaindex.ai
+    Result : Engineering drawings cause high OCR character error rates:
+             rotated text, leader lines crossing digits, and 0/O, 1/l, 5/S,
+             8/B confusions. Decimal points dropped or read as commas
+             (1.25 -> 125 / 1,25).
+    Conf   : [MED/LOW] (mostly vendor blogs). The failure classes are
+             well-known [HIGH]. Specific rates were not obtained.
+    Relevance: Directly undermines the comma-stripping normalized-substring
+             grounding gate (see Section 4, D2).
+
+Q27 "agentic file system navigation LLM agents index sidecar metadata
+     enterprise file shares without vector database 2025"
+    Sources: medium.com, youtube.com, venturebeat.com, arxiv.org,
+             llamaindex.ai, onyx.app, mindstudio.ai, mtlc.co
+    Result : Describes a "filesystem as agent memory" trend: per-directory
+             index.md maps (e.g., the "LLM wiki" pattern), .meta/ sidecars,
+             and grep/ls agent loops in place of vector DBs.
+    Conf   : [LOW]. This summary reads as synthesized from blogs and videos.
+             It shows the idea is in circulation (2025-2026) but is not a
+             citable spec. Do not rely on it without primary sources.
+    Relevance: The general "sidecar + index.md for agents" idea is folk
+             practice already. Novelty has to come from specifics, not the
+             concept.
+
+(Q-count note: 27 logical queries were executed across 5 parallel batches.
+ This log is complete for this session.)
+
+================================================================================
+2. ANSWER 1: CLOSEST PRIOR ART MAP
+================================================================================
+
+Proposal element               Closest prior art                       Conf
+------------------------------ --------------------------------------- -----
+L0 root router per unit        llms.txt (root + subdir files) [Q05];   HIGH
+                               AGENTS.md / index.md folk practice [Q27] LOW
+L1 flat manifest, POSIX paths, BagIt manifest-sha256.txt (RFC 8493)    HIGH
+  full SHA-256, UTF-8          [Q18]; DVC .dvc sidecars [Q03]
+L1 ~50-100 tok/entry tiering   Anthropic Agent Skills L1 metadata      HIGH
+                               (~100 tok) [Q11]; Aider repo map [Q24]
+L1 lifecycle enum              SOLIDWORKS PDM / Windchill workflow     HIGH
+                               states [Q10]; M-Files workflow [Q17]
+L1 controlled facets+taxonomy  FSRM/FCI classification properties      HIGH
+                               [Q22]; git-annex metadata [Q02];
+                               XMP/IPTC/Dublin Core [Q23]
+L1 deps_sha256 rollup          DVC .dir manifests [Q03]; BagIt         HIGH
+                               tagmanifest [Q18]; PDM Contains /
+                               Where-Used graph [Q10]
+L2 keyed by content hash       git-annex keys [Q02]; DVC cache [Q03];  HIGH
+                               Perkeep blobrefs [Q04]
+L2 coordinate map (page/cell)  Docling prov page_no+bbox, TableFormer  HIGH
+                               [Q16]; PageIndex node->page ranges [Q01]
+L2 extractive slot-filling +   Google LangExtract span alignment with  HIGH
+  grounding gate               char offsets, ungrounded -> None [Q06]
+Hierarchical vectorless nav    PageIndex [Q01]; RAPTOR (abstractive,   HIGH
+                               embedding-based) [Q12]
+Stat-then-hash staleness       git index + racy-git mitigation [Q19];  HIGH
+                               git-annex WORM [Q02]; DVC [Q03]
+ACL-aware agent retrieval      Windows Search trimming [Q25]; Elastic  HIGH/MED
+                               Network Drive DLS [Q07]; Amazon Q / Kendra
+                               FS connector [Q15]; M365 Copilot Graph
+                               trimming [Q14]
+In-place legacy-share overlay  M-Files External Repository / Network    MED
+  w/ lifecycle                 Folder connector [Q17]
+Lockfile + temp + rename       Universal practice. Known to break on    HIGH
+                               SMB (sharing violations) [Q09], NFS
+                               (client caching) [Q13], DFSR (no
+                               distributed locks) [Q20]
+
+Bottom line: every individual mechanism has mature prior art. Most are more
+than 5 years old, and several are more than 15.
+
+================================================================================
+3. ANSWER 2: NOVELTY PARTITION
+================================================================================
+
+3a. STANDARD ENGINEERING (no meaningful novelty)
+  - Content-addressed derived artifacts for rename immunity (git-annex 2010,
+    DVC, Perkeep).
+  - Flat UTF-8 manifests with hash + POSIX relative path (BagIt).
+  - Stat-first / hash-on-change sweeps (git index, DVC).
+  - Token-budgeted progressive disclosure (Agent Skills, llms.txt, Aider).
+  - Lazy, idempotent, content-addressed caching of extraction output.
+  - Deterministic pre-extraction (pdftotext/Docling/OpenXML/exiftool), then
+    windowed LLM extraction.
+  - Grounding LLM extractions against source text (LangExtract does it better
+    because it returns offsets).
+  - Temp file + atomic rename + lockfile.
+  - Lifecycle states and controlled vocabularies (PDM/ECM/FCI).
+
+3b. PLAUSIBLY UNDER-EXPLORED (modest. This is a combination/profile, not an
+    invention)
+  1. Mandatory "negative scope" field ("what not to assume from the
+     filename"), i.e., a per-file anti-inference assertion aimed at LLM
+     readers. No standardized equivalent found in ECM, PDM, BagIt, XMP, or
+     agent-index specs. [Novelty confidence: MED-LOW. Absence of evidence
+     only.]
+  2. Lifecycle authority (AUTHORITATIVE / SUPERSEDED_BY / STALE_UNVERIFIED) as
+     a first-class retrieval-time filter inside a DB-less, share-native agent
+     index. PDM has lifecycle but keeps it in a vault database. Agent indexers
+     (PageIndex, RAPTOR, llms.txt) have no lifecycle concept. The combination
+     is genuinely thin in public prior art. [MED]
+  3. A "prose-forbidden" extractive coordinate digest persisted as a portable,
+     content-addressed sidecar: in effect, Docling provenance + LangExtract
+     grounding frozen into a shareable artifact that outlives the pipeline.
+     The components are known. Defining it as an interchange format is
+     modestly novel. [MED]
+  4. Automatic demotion to STALE_UNVERIFIED with L2 quarantine. This
+     encodes "the index knows it may be lying" as a state agents must
+     respect. Conceptually close to git's racily-clean handling, but framed as
+     an epistemic signal to an LLM. [LOW-MED]
+
+  Characterization: the defensible contribution is an opinionated
+  interoperability profile (a "BagIt + llms.txt + LangExtract + PDM-lite" for
+  agents). It is not a patentable mechanism. The specific insight worth
+  keeping is that agents need authority and anti-assumption signals, not just
+  relevance.
+
+================================================================================
+4. ANSWER 3: STEELMANNED SKEPTICISM (top three rejection reasons)
+================================================================================
+
+REASON 1: THE SECURITY MODEL IS UNENFORCEABLE AND, IN PLACES, INVERTED
+  a) Wrong principal. open(path, O_RDONLY) checks the identity of the process
+     running the harness. In real deployments that is a service account or a
+     shared agent runtime, which is exactly the over-privileged identity
+     indexers use. Correct practice is AccessCheck(end-user token, stored SD)
+     or per-user impersonation [Q25], or storing SIDs per document and
+     trimming at query time [Q07][Q15]. If instead the harness runs as the end
+     user, the check is redundant for L3 and useless for L1: the user (or their
+     agent's shell tool) can simply read index.jsonl.
+  b) A per-directory index can't represent per-file ACLs. NTFS ACLs are
+     per-object with breakable inheritance and deny ACEs. "Shards must not
+     cross ACL boundaries" is not definable on a typical share without
+     degenerating into one shard per file. The result: L1 cards (summary,
+     facets, negative scope) leak the existence and gist of files the reader
+     can't open. File names and summaries alone are sensitive ("RIF_2027_
+     plant_closure.xlsx").
+  c) The harness check is cooperative. It is a convention, not a control.
+     Any agent with generic file tools skips it. Security that depends on the
+     consumer behaving is not security.
+  d) ACL changes are invisible to the staleness sweep. An NTFS ACL change
+     does not change LastWriteTime, size, or SHA-256. The sweep can't notice
+     that a folder just became restricted, so cards stay exposed until some
+     unrelated event happens. (Elastic documents a similar sync lag [Q07].)
+  e) Integrity and injection. Lazy L2 generation means the querying identity
+     needs WRITE access to sidecar directories, which widens privilege. Any
+     share writer can forge L1/L2: mark a rogue file AUTHORITATIVE, mark the
+     real spec SUPERSEDED, or embed instructions that agents treat as trusted
+     metadata. That is persistent indirect prompt injection (EchoLeak class
+     [Q21]) with an authority label attached. The spec has no signatures, no
+     provenance for who set a status, and no writer separation.
+  f) Side effects of the probe. Each open() probe on a production share can
+     trigger AV on-access scans, oplock/lease breaks for active users, SACL
+     audit events (event 4663 floods on audited shares), and HSM/cloud-tier
+     recalls [Q08].
+  g) Truncated keys. Accidental collision at 64 bits is negligible (about
+     n^2/2^65, so ~2.7e-4 at 1e8 files). But an insider can cheaply build two
+     files whose truncated keys collide (birthday bound, ~2^32 SHA-256 work)
+     and so cause digest substitution. Since the L1 record already holds the
+     full hash, keying L2 by 16 hex characters buys nothing and opens a
+     poisoning path. Use the full 256 bits.
+
+REASON 2: THE STORAGE PHYSICS AND CONSISTENCY ASSUMPTIONS DON'T HOLD ON REAL
+          SHARES
+  a) Full SHA-256 of 100% of active files means reading every byte over SMB.
+     On a 50-200 TB share at ~0.5-1 GB/s effective, that is roughly 1-5 days
+     for the initial pass. During it you get file-server cache pollution, AV
+     amplification, and on tiered shares (Azure File Sync, HSM, cloud-pool
+     NAS) recall storms with real egress cost [Q08]. Open CAD sessions
+     (SOLIDWORKS takes write locks) produce sharing violations, so hashes
+     can't be computed for exactly the hottest files.
+  b) The mtime+size heuristic fails in both directions:
+     - False clean: racy-git same-tick rewrites [Q19]. Tools that preserve or
+       backdate mtime (robocopy /COPY:DAT, archive extraction, restores).
+     - False dirty (the more common and more expensive case): backup restores,
+       DFSR replication, migrations, and NAS failovers that rewrite metadata.
+       These mass-flip files to STALE_UNVERIFIED, trigger re-hash storms, and
+       quarantine L2 across whole subtrees.
+     - Multiprotocol NAS and NFS attribute caching make the observed mtime a
+       function of which client looked, and when [Q13].
+  c) One sorted index.jsonl per ownership unit is a global write hotspot.
+     Every change rewrites the whole file. Readers block replace-renames on
+     SMB (sharing violations when FILE_SHARE_DELETE is absent [Q09]). NFS
+     clients see stale dentries after a rename [Q13]. Advisory lockfiles are
+     not honored across DFSR members, which resolve conflicts last-writer-wins
+     and move losers into ConflictAndDeleted [Q20]. The concurrency section
+     assumes a single coherent POSIX filesystem, which enterprise shares
+     usually are not.
+  d) Identity is ill-defined. L1 curation (status, facets, summaries) is
+     keyed by path. L2 is keyed by content. SUPERSEDED_BY points at a hash.
+     So:
+     - A move or rename keeps L2 but orphans L1 curation unless reconciled
+       by hash.
+     - Any edit to a successor document dangles every SUPERSEDED_BY pointer
+       aimed at it.
+     - Duplicate copies of the same content share one L2 but may carry
+       different statuses.
+     Perkeep's permanode + claims model [Q04] and PDM document IDs [Q10]
+     exist because content hashes are not document identities.
+  e) There are no write-path hooks. The protocol only sweeps after the fact.
+     Native options exist on the server side (NTFS USN journal, NAS FPolicy /
+     CEE-type notification frameworks [MED, by domain knowledge; not searched
+     this session]), but the spec doesn't use them. Users will keep copying
+     "Final_v3_REAL.xlsx" through Explorer and orphaning sidecars, exactly the
+     XMP orphaning failure [Q23].
+
+REASON 3: THE GOVERNANCE LABOR IS THE ACTUAL PRODUCT, AND THE SPEC SKIPS IT
+  a) The value-bearing fields (lifecycle status, scope summary, negative scope,
+     taxonomy facets) are mandatory for 100% of active files. On millions of
+     files, someone has to author them:
+     - Humans won't. That is why ECM, PDM, and FCI auto-classification exist
+       [Q10][Q17][Q22].
+     - LLMs will, but an LLM-asserted "AUTHORITATIVE" is worse than no label,
+       because downstream agents are told to trust it.
+     The spec doesn't separate machine-inferred status from human-attested
+     status. That separation is the single most important bit in the record.
+  b) A path-based /archive fence assumes archives live under archive paths.
+     On real shares, superseded material is spread through project folders
+     with names like "old", "bak", "copy of", and dates. That is the very
+     problem the protocol claims to solve.
+  c) deps_sha256 for CAD needs reference resolution inside proprietary
+     formats: search paths, absolute paths, virtual and toolbox parts. PDM
+     vendors solve this with CAD APIs [Q10]. A Merkle hash over an unresolved
+     reference set gives false confidence.
+  d) Opportunity cost. The "no external DB" constraint is self-imposed. A
+     veteran will point out that M-Files' connector [Q17], or an ACL-syncing
+     search connector [Q07][Q15], already provides in-place indexing,
+     per-user trimming, transactional metadata, and audit, and then hand an
+     agent an MCP/search tool. The sidecar approach gives up security
+     trimming, transactions, ranking, and auditability to avoid running one
+     service.
+
+================================================================================
+5. ADDITIONAL SPEC-LEVEL DEFECTS (secondary, but each would surface in review)
+================================================================================
+D1 Token-efficiency claim is unsupported. A 50-file directory is a toy, and
+   "naive traversal" is a straw-man baseline. Parity with vector RAG is
+   asserted, not measured. The arithmetic adds up (1,000 L0 + 3,250 L1 + ~3.4k
+   L2/L3 = ~7,650 tokens), but it says nothing about recall. Needs a real
+   benchmark (e.g., FinanceBench-style QA [Q01], or a held-out enterprise QA
+   set) reporting recall@k, answer accuracy, and authority-error rate (cases
+   where a superseded document was used).
+D2 The grounding gate is too lax and biased toward OCR errors:
+   - Normalized substring matching lets short numerics ("5", "10", "2.0")
+     match almost anywhere.
+   - Stripping commas merges European decimals with thousands separators
+     ("1,5" -> "15").
+   - There is no locality constraint, so a value from the wrong row or page
+     still passes.
+   - Most importantly, it checks faithfulness to the OCR, not truth. If OCR
+     misreads 8 as B or 1.25 as 125 [Q26], a model that copies the OCR passes,
+     while a correct VLM reading that disagrees gets flagged
+     [UNVERIFIED_OCR].
+   Fixes: coordinate-scoped matching (Docling bbox/page [Q16]), alignment
+   with offsets (LangExtract [Q06]), token-boundary and unit-aware
+   normalization, and dual-engine OCR consensus for numerics.
+D3 Lazy L2 on first query means minutes of latency on cold, large scanned
+   PDFs. It also turns read paths into write paths (see 1e).
+D4 Capping at M <= 50 with jq/ripgrep over 30-token summaries makes lexical
+   recall the bottleneck. No ranking function is specified, and grepping a
+   multi-hundred-MB JSONL over SMB on every query is slow. This is exactly
+   where BM25 or embeddings earn their keep.
+D5 Path canonicalization is unspecified:
+   - NFC vs NFD (macOS SMB clients write NFD).
+   - Case-insensitive NTFS vs case-sensitive NFS collisions in one
+     multiprotocol volume.
+   - MAX_PATH, characters illegal across protocols.
+   - Which byte order "lexicographic" means.
+   (BagIt at least specifies percent-encoding [Q18].)
+D6 mtime granularity varies across filesystems and protocols (FAT 2 s,
+   NFSv3 server-dependent, SMB 100 ns). The sweep needs explicit tolerance
+   rules. [MED, domain knowledge]
+D7 No schema versioning, no tombstones for deleted files, and no defined
+   recovery for a partially written or corrupt index.jsonl. A signed or
+   hashed tagmanifest (BagIt-style) would cover integrity.
+
+================================================================================
+6. WHAT WOULD MAKE A VETERAN RECONSIDER (minimum viable hardening)
+================================================================================
+1. Run the indexer as a server-side service with read-only sidecars for
+   users. Sign every L1/L2 record (HMAC or signature by the indexer
+   identity). Agents reject unsigned or invalid cards.
+2. Store each file's security descriptor (or SID set) in its L1 record. Trim
+   per end-user with AccessCheck or impersonation. Drop open() probes.
+   Re-crawl ACLs on their own schedule (watch ChangeTime / USN SECURITY_CHANGE
+   reasons) [Q25][Q07].
+3. Key L2 by the full SHA-256. Give documents stable IDs (permanode-like
+   [Q04]) and point SUPERSEDED_BY at IDs, not hashes.
+4. Separate status_source ∈ {HUMAN_ATTESTED, SYSTEM_IMPORTED(PDM/ECM),
+   MODEL_INFERRED} and let only HUMAN_ATTESTED or SYSTEM_IMPORTED produce
+   AUTHORITATIVE.
+5. Shard index.jsonl per directory (or per N entries) with a tagmanifest
+   rollup. Use a single-writer service instead of client-side lockfiles. Never
+   rely on cross-member locking under DFSR.
+6. Skip offline/tiered files unless explicitly allowed. Use USN or NAS change
+   notifications instead of full sweeps. Add git's racy-clean rule.
+7. Replace the substring gate with offset alignment plus bbox locality plus
+   unit-aware numeric matching.
+8. Publish a benchmark that reports authority-error rate, not just tokens.
+
+================================================================================
+7. VERDICT
+================================================================================
+Prior art   : Dense. Every mechanism is established (BagIt, DVC, git-annex,
+              Perkeep, Docling, LangExtract, PageIndex, Agent Skills,
+              llms.txt, PDM, FCI, ACL-syncing connectors).
+Novelty     : Combination-level only. Worth keeping: (i) a negative-scope
+              assertion, (ii) lifecycle authority as a mandatory agent-facing
+              retrieval filter, (iii) a prose-forbidden extractive coordinate
+              digest as a portable artifact.
+Deployability on real corporate SMB/NFS as written: NOT RECOMMENDED. The
+              access-control design checks the wrong principal and leaks via
+              per-directory indexes. Sidecar integrity is unprotected
+              (persistent prompt-injection surface). Full-content hashing and
+              open() probing collide with tiering, AV, locking, and
+              replication realities. The governance burden that gives the
+              labels their value is unaddressed.
+Fit         : Reasonable for a single-team, single-protocol, non-tiered,
+              non-replicated share where the indexer is the only writer and
+              all readers share one ACL. That is a much smaller claim than the
+              proposal makes.
+================================================================================
+END AUDIT-006
+================================================================================

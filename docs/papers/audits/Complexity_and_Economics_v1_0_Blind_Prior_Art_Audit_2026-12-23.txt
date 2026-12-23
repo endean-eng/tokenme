@@ -1,0 +1,683 @@
+================================================================================
+PROVENANCE HEADER: BLIND PRIOR-ART & ADVERSARIAL REVIEW
+================================================================================
+Target Paper  : The Complexity and Economics of Enterprise Agentic Retrieval
+                (v1.0)
+Parent Record : https://doi.org/10.5281/zenodo.24117917 (TOKENME Archive)
+Audit Date    : 2026-12-23
+Auditor Model : Claude Opus 5.5 (High), web search enabled
+Environment   : Google Antigravity (isolated empty scratch workspace;
+                zero repository files, prior chat history, or project
+                context loaded)
+Blinding      : Zero-branding prompt. All project names (TOKENME,
+                tokenme-sync), repository URLs, DOIs, and author
+                attribution were stripped before running while preserving
+                the exact theorem formulations, asymptotic claims, and
+                EV model parameters.
+Scope Note    : Evaluated strictly as a standalone mathematical and
+                economic white paper. Everything below the "VERBATIM
+                AUDITOR OUTPUT" divider is unedited output from the cold
+                run.
+
+--------------------------------------------------------------------------------
+EXACT BLIND PROMPT SUBMITTED TO AUDITOR
+--------------------------------------------------------------------------------
+Perform a cold prior-art search, mathematical rigor audit, and skeptical engineering critique of the following technical white paper proposal. Evaluate it like a critical CS theorist, Information Retrieval (IR) researcher, and AI infrastructure economist. Do not flatter the proofs; hunt for hidden assumptions, asymptotic errors, and strawman baselines. Log all queries, sources, and results to audit-005.txt
+
+Proposal:
+An architectural white paper argues that traditional complexity analysis fails for LLM-driven enterprise specification retrieval across corpora of N = 10^2 to 10^6+ documents, and presents four "theorems" plus an Expected Value (EV) economic model contrasting unindexed agentic search, dense vector RAG, and multi-hop agentic RAG against a deterministic hierarchical plain-text router tree:
+
+1. Theorem I (Quadratic Context Accumulation): In stateless multi-turn agent loops of S turns with mean context increment Delta_C, cumulative billed input tokens scale as O(S^2 * Delta_C) = (1/2) * Delta_C * S^2 + O(S), retaining a quadratic (alpha/2) * Delta_C * S^2 term even under KV prefix caching discount alpha in (0, 1). For a specification spanning d interdependent documents with exploratory branching factor b per hop, steps scale as S = O(b^d), yielding O(b^(2d) * Delta_C) cumulative tokens.
+
+2. Theorem II (Vector RAG Version Collision): Across v historical revisions of a specification (RFP, draft, deprecated, canonical) that share >95% lexical/structural overlap, embedding perturbation norm ||epsilon||_2 << 1. Modeling near-duplicate crowding inside an epsilon-ball as M(N) proportional to v * log(N), the paper claims Top-k canonical recall is bounded by min(1, k / (c * v * log10(N))), so d-hop canonical resolution decays as (k / (c * v * log10(N)))^d -> 0 as N -> infinity.
+
+3. Theorem III (Attention Entropy & Softmax Dilution): Dumping C tokens containing M_col conflicting spec versions into a long-context transformer yields attention weight a_t* <= 1 / (1 + M_col) on the canonical token and inflates softmax Shannon entropy, turning the value projection into a convex combination of active and deprecated specs.
+
+4. Theorem IV (O(1) Corpus-Invariant Declarative Routing): Replacing online search with a pre-compiled plain-text router tree (Root Router <= 1,000 tokens -> Subsystem Shards <= 2,000 tokens declaring only live canonical file paths, exact [L_start:L_end] line slices, and explicit dependency pointers, with deprecated files pruned offline on commit in O(Delta_files) time). Even with tree depth H = ceil(log_B(N)) (H <= 3 for N = 10^6, B = 100), the paper bounds query tokens as T <= L_root + d * L_shard + d * L_target, takes partial derivatives dT/dN = 0 and dT/dv = 0, and claims strict O(1) corpus-size and version-noise invariance plus O(d) multi-hop scaling.
+
+5. Operational EV Model: Models monthly cost over Q = 500 queries (d = 2 to 3 hops, $2.50/1M input, $10/1M output, $60/hr engineering rate, 0.5 hr rework = $30 per epistemic fault). Assigns modeled fault rates of 22%-42% (unindexed scan), 18%-34% (standard hybrid RAG), 9%-16.5% (multi-hop agentic RAG), and 1.5%-1.7% (deterministic router), concluding 6.6x to 27.4x lower total monthly cost at N = 10,000 to 500,000 documents.
+
+Please answer using web search where helpful (tag evidence confidence and flag any uncertain citations):
+1. Closest Prior Art: Map existing IR, RAG, and systems literature covering multi-turn LLM token/KV-cache scaling, temporal/version-aware RAG and metadata filtering, attention dilution / lost-in-the-middle theory, hierarchical index routing, and retrieval TCO/rework modeling.
+2. Mathematical & Modeling Rigor Audit: Audit Theorems I-IV and the EV model strictly. Identify any formal flaws, asymptotic contradictions (e.g., O(1)_N vs. log_B(N) tree height), strawman characterizations of production RAG, or unsupported parameter assumptions.
+3. Steelmanned Skepticism: What are the three strongest reasons a skeptical CS/IR reviewer or enterprise AI architect would reject this white paper?
+
+================================================================================
+VERBATIM AUDITOR OUTPUT
+================================================================================
+
+================================================================================
+AUDIT-005: Cold Prior-Art Search, Mathematical Rigor Audit, and Skeptical Critique
+Subject : White paper "Deterministic Hierarchical Plain-Text Router Tree vs.
+          Unindexed Agentic Search / Dense Vector RAG / Multi-hop Agentic RAG"
+          (Theorems I-IV + Operational EV Model)
+Date    : 2026-12-23
+Auditor : Antigravity (reviewer personas: CS theorist / IR researcher /
+          AI infrastructure economist)
+Method  : 23 web searches (logged verbatim in Section A, Q01-Q23), closed-form
+          re-derivation of each theorem, and an independent reconstruction of
+          the EV model with sensitivity / break-even analysis.
+================================================================================
+
+CONFIDENCE TAGS USED THROUGHOUT
+  [H]  High    - primary source (arXiv / ACL / OpenReview / vendor docs) surfaced
+                 in search AND consistent with auditor background knowledge.
+  [M]  Medium  - surfaced via secondary sources (blogs, podcasts, summaries), or
+                 bibliographic detail (venue / year / arXiv ID) not independently
+                 verified against the primary page.
+  [L]  Low     - vendor marketing / survey statistics of unclear provenance.
+  [U]  UNCERTAIN CITATION - auditor background knowledge, NOT surfaced in this
+                 session's searches; verify before re-citing.
+
+  NOTE: All search results arrived as Google grounding redirect URLs
+  (vertexaisearch.cloud.google.com/grounding-api-redirect/...). The resolved
+  domain is logged below; final landing URLs were NOT opened/verified.
+
+================================================================================
+SECTION A - QUERY LOG (queries, sources, results)
+================================================================================
+
+Q01 "multi-turn LLM agent quadratic token cost context accumulation prompt
+     caching analysis"
+  Sources: projectdiscovery.io, exe.dev, amazon.com, mastra.ai, aiagentskit.com,
+           openhelm.ai, daily.dev, arxiv.org (unresolved ID), youtube.com
+  Result : The sum_{i=1..N} i*k = k*N(N+1)/2 = O(N^2) argument is widely
+           published industry folklore ("agentic tax"). Caching reportedly cuts
+           agent API cost 59-80%. Pitfalls: cache breaks on any prefix byte
+           change, TTL expiry (Anthropic 5-min default), mid-context
+           summarization. Mitigations: sub-agent handoff, tool-output budgeting.
+  Bearing: Theorem I's arithmetic is not novel. [M]
+
+Q02 "temporal version-aware retrieval augmented generation benchmark outdated
+     documents"
+  Sources: ragaboutit.com, dev.to, towardsdatascience.com, langchain.com,
+           arxiv.org, themoonlight.io, daily.dev
+  Result : "Version conflation" and "stale-document poisoning" are named,
+           studied failure modes. Standard mitigations: validity-state metadata
+           (VALID/EXPIRED), version-lineage graphs, recency-aware rerankers.
+  Bearing: Theorem II's failure mode is known and has engineered mitigations
+           that the paper does not model. [M]
+
+Q03 "Lost in the Middle: How Language Models Use Long Contexts Liu et al 2023"
+  Sources: arxiv.org, github.io, stanford.edu
+  Result : Liu, Lin, Hewitt, Paranjape, Bevilacqua, Petroni, Liang (TACL 2024 /
+           arXiv 2023). U-shaped positional accuracy; degradation with length.
+  Bearing: Empirical (not theoretical) prior art for Theorem III. [H]
+
+Q04 "RAPTOR recursive abstractive processing tree-organized retrieval
+     hierarchical index"
+  Sources: arxiv.org, medium.com, meilisearch.com
+  Result : RAPTOR (Sarthi et al.; ICLR 2024 [M on venue]) builds a recursive
+           summary tree (GMM clustering + LLM summaries) for retrieval.
+  Bearing: Direct prior art for hierarchical LLM-readable index trees. [H]
+
+Q05 "attention dilution softmax entropy long context theory "attention sink"
+     OR "scalable softmax""
+  Sources: arxiv.org, mit.edu (StreamingLLM), openreview.net, huggingface.co,
+           emergentmind.com, moltbook.com, gitconnected.com, reddit.com
+  Result : Softmax max-weight fades as n grows; attention sinks (Xiao et al.,
+           StreamingLLM) absorb excess mass; fixes: SSMax, alpha-entmax,
+           softpick, hybrid SSM/linear attention.
+  Bearing: Theorem III's mechanism is well-trodden. [H for StreamingLLM/SSMax]
+
+Q06 "VersionRAG version-aware retrieval augmented generation evolving documents
+     arxiv"
+  Sources: arxiv.org (arXiv:2510.08109), alphaxiv.org, themoonlight.io
+  Result : VersionRAG: hierarchical version-lineage graph + intent routing +
+           version-scoped filtering; VersionQA benchmark; reported ~90%+ vs
+           naive RAG ~58% and GraphRAG ~64%.
+  Bearing: CLOSEST prior art to the paper's core claim (version-collision is
+           solvable by structure + routing). Also supplies a public benchmark
+           the paper should have used. [H existence; M exact numbers]
+
+Q07 "PageIndex vectorless reasoning-based RAG tree search table of contents"
+  Sources: github.com, pageindex.ai, datacamp.com, medium.com,
+           geeksforgeeks.org, microsoft.com
+  Result : PageIndex: vectorless RAG; LLM reasons over a JSON ToC tree (titles,
+           node IDs, page ranges, summaries) then fetches exact sections.
+  Bearing: Near-identical to Theorem IV's mechanism (tree of pointers + exact
+           ranges + LLM navigation). [M - vendor/open-source, not peer-reviewed]
+
+Q08 "llms.txt proposal Jeremy Howard markdown index for LLMs"
+  Sources: llmstxt.org, answer.ai, hvseo.co, thepromptbench.com, others
+  Result : llms.txt (Howard / Answer.AI, Sept 2024): plain-text Markdown root
+           index of curated links + descriptions, "Optional" section for
+           token-budget pruning; widely adopted by doc platforms and AI labs.
+  Bearing: Direct prior art for the "Root Router <= 1,000 tokens" plain-text
+           layer. [H]
+
+Q09 ""On the Theoretical Limitations of Embedding-Based Retrieval" LIMIT
+     Weller 2025"
+  Sources: arxiv.org, github.com, medium.com
+  Result : Weller, Boratko, Naim, Lee (Google DeepMind, Aug 2025): sign-rank
+           bound on number of top-k subsets representable at dimension d; LIMIT
+           benchmark breaks SOTA embedders.
+  Bearing: This is what a RIGOROUS embedding-limitation theorem looks like;
+           Theorem II does not meet this bar. [H]
+
+Q10 "Scalable-Softmax Is Superior for Attention Nakanishi 2025 max attention
+     decays with context length"
+  Sources: arxiv.org, themoonlight.io, scribd.com
+  Result : Nakanishi (Jan 2025): max softmax output -> 0 as n grows ("attention
+           fading"); SSMax scales logits by s*log(n).
+  Bearing: Prior art for Theorem III; shows the effect is length-driven and
+           architecturally mitigable. [H]
+
+Q11 "knowledge conflicts for LLMs survey context-memory inter-context conflict
+     Xu 2024"
+  Sources: aclanthology.org, github.com, arxiv.org
+  Result : Xu et al., EMNLP 2024 survey: context-memory, inter-context,
+           intra-memory conflicts; positional bias in inter-context conflicts.
+  Bearing: "Inter-context conflict" is exactly the Theorem III scenario;
+           treated empirically in a large literature. [H]
+
+Q12 "Retrieval Augmented Generation or Long-Context LLMs? Comprehensive Study
+     and Hybrid Approach Self-Route cost"
+  Sources: aclanthology.org, arxiv.org, semanticscholar.org
+  Result : Li et al. (Google DeepMind / UMich; EMNLP 2024 industry [M venue]):
+           LC beats RAG on accuracy when resourced; Self-Route routes most
+           queries to RAG for large cost savings at near-LC quality.
+  Bearing: Prior art for cost-vs-accuracy routing economics. [H]
+
+Q13 "Chroma "context rot" report increasing input tokens degrades LLM
+     performance distractors"
+  Sources: trychroma.com, github.com, coreweave.com, hamel.dev, tinyfish.ai
+  Result : Hong, Troynikov, Huber (Chroma, 2025): 18 LLMs degrade with input
+           length; semantically similar distractors amplify failure.
+  Bearing: Best empirical support for the paper's Theorem III intuition (and
+           would serve the paper better than the "theorem"). [H]
+
+Q14 "Anthropic Agent Skills progressive disclosure SKILL.md metadata loaded on
+     demand context"
+  Sources: agentskills.io, anthropic.com, claude.com, others
+  Result : Three-stage progressive disclosure: ~100-token metadata always
+           loaded -> SKILL.md on match -> referenced files on demand.
+  Bearing: Production prior art for bounded-token, hierarchical, plain-text
+           routing to on-demand content (Theorem IV's architecture). [H]
+
+Q15 "LLM-guided hierarchical retrieval semantic tree LATTICE corpus
+     logarithmic search"
+  Sources: arxiv.org, huggingface.co, alphaxiv.org, openreview.net, github.com
+  Result : LATTICE (late 2025): offline semantic tree + online LLM traversal,
+           explicitly O(log N) in corpus size; needs CALIBRATED path relevance
+           because LLM node judgments are noisy; evaluated on BRIGHT up to
+           ~420K docs.
+  Bearing: (a) Direct prior art. (b) Prior art states log N honestly where the
+           paper claims O(1). (c) Prior art documents per-node LLM routing noise
+           - contradicts "deterministic" router fault rate of 1.5%.
+           [H existence; arXiv ID not captured - U]
+
+Q16 "vector database metadata filtering filtered HNSW pre-filter "is_latest"
+     version deduplication MinHash near-duplicate RAG"
+  Sources: aboutvectordatabase.com, daft.ai, milvus.io, medium.com, reddit.com,
+           agentengineeringdigest.com
+  Result : Standard production pattern: is_latest / version_id metadata +
+           pre-filter allow-lists + filtered HNSW (e.g., ACORN); MinHash-LSH
+           ingestion dedup; canonical selection before embedding.
+  Bearing: The paper's RAG baseline omits these standard controls -> strawman.
+           [M - practitioner sources; ACORN venue U]
+
+Q17 "GPT-4o API pricing $2.50 per million input $10 output cached input
+     discount OpenAI Anthropic prompt caching 90% discount"
+  Sources: aipricing.guru, pecollective.com, technspire.com, tensormesh.ai
+  Result : $2.50 / $10.00 per 1M = GPT-4o list price; OpenAI cached input 50%
+           off (alpha = 0.5); Anthropic cache read 0.1x (alpha = 0.1), write
+           1.25x (5-min) or 2x (1-hr).
+  Bearing: EV prices correspond to a 2024-era model; likely stale by Dec 2026.
+           EV model ignores caching that Theorem I itself invokes. [M]
+
+Q18 "Claude Code agentic search grep instead of vector embeddings RAG Boris
+     Cherny outperformed"
+  Sources: medium.com, github.com, substack.com, generativeai.pub, youtube.com
+  Result : Claude Code team reportedly dropped RAG + local vector DB for
+           agentic grep/glob search, citing staleness, security, reliability;
+           "outperformed everything. By a lot."
+  Bearing: Real-world counter-evidence to the paper's 22-42% fault rate for
+           "unindexed agentic search" (code domain; not enterprise specs).
+           Also: the staleness critique applies equally to a precompiled router.
+           [M - secondary reporting of podcast/social quote]
+
+Q19 "IRCoT interleaving retrieval chain-of-thought multi-hop HippoRAG multi-hop
+     retrieval token cost"
+  Sources: arxiv.org, amazon.com, microsoft.com, medium.com, dev.to
+  Result : IRCoT (Trivedi et al., ACL 2023 [M venue]) iterative retrieval; HippoRAG
+           (Gutierrez et al., NeurIPS 2024 [M venue]) single-step KG + PPR,
+           reported 10-30x cheaper and 6-13x faster than IRCoT.
+  Bearing: Multi-hop RAG cost is not intrinsically O(b^d); graph-indexed
+           retrieval is the obvious stronger baseline. [H]
+
+Q20 "RAG total cost of ownership model hallucination error cost human review
+     enterprise economics study"
+  Sources: meritshot.com, seekr.com, thedataguy.pro, forbes.com, tendem.ai,
+           navtech.io, webcite.co
+  Result : Vendor/consultant TCO frameworks: True TCO = infra & tokens + data
+           maintenance + reviewer labor x error rate + liability. Claims that
+           direct technical costs are 30-40% of TCO.
+  Bearing: No rigorous, peer-reviewed RAG rework-cost model surfaced. The
+           paper's EV structure is conventional; its PARAMETERS are the issue.
+           [L - statistics of unclear provenance]
+
+Q21 "Malkov Yashunin HNSW logarithmic complexity scaling approximate nearest
+     neighbor search"
+  Sources: arxiv.org, northeastern.edu, computer.org, redis.io, keenable.ai
+  Result : HNSW (Malkov & Yashunin, TPAMI 2018 / arXiv 2016): O(log N) search.
+  Bearing: The vector index the paper criticizes has the SAME O(log N)
+           asymptotics as the router tree height H = ceil(log_B N). [H]
+
+Q22 ""Softmax is not Enough" sharp out-of-distribution Velickovic 2024
+     attention dispersion"
+  Sources: openreview.net, arxiv.org, alphaxiv.org, githubusercontent.com
+  Result : Velickovic, Perivolaropoulos, Barbero, Pascanu: with bounded logits,
+           softmax attention must disperse as n grows; peak weight Theta(1/n);
+           Theorem 2.2 extends to Transformers over finite vocab.
+  Bearing: This is the rigorous version of Theorem III. Its conditions (bounded
+           logits; growth in n) differ from the paper's (equal logits; M_col). [H]
+
+Q23 "arxiv prompt caching long-horizon agentic tasks evaluation cost reduction
+     "Don't Break the Cache""
+  Sources: arxiv.org (arXiv:2601.06007), openresearch.sh, tensormesh.ai
+  Result : PwC authors, Jan 2026: on DeepResearchBench, caching cuts agent API
+           cost 41-80% and TTFT 13-31% across OpenAI/Anthropic/Google; naive
+           full-context caching can backfire.
+  Bearing: Empirical quantification of Theorem I's alpha; shows engineering,
+           not architecture replacement, captures most of the savings. [H/M]
+
+Background-only references (NOT searched this session) - all tagged [U]:
+  - Broder 1997 (MinHash resemblance); Charikar 2002 (SimHash) - near-dup
+    detection that makes v -> 1 at ingest.
+  - Radovanovic, Nanopoulos, Ivanovic 2010 (JMLR) "Hubs in Space" - hubness /
+    crowding in high-dimensional kNN; the proper literature for Theorem II's
+    "epsilon-ball crowding".
+  - Kwon et al. SOSP 2023 (vLLM / PagedAttention); Zheng et al. 2024 (SGLang
+    RadixAttention) - prefix KV reuse.
+  - Patel et al. SIGMOD 2024 (ACORN) - predicate-agnostic filtered ANN.
+  - Bayer & McCreight 1972 (B-trees) - fanout-B tree, height log_B N.
+  - OASIS DITA maps / keyref + conditional processing; requirements baselining
+    in DOORS/Jama - enterprise "canonical spec" management predating LLMs.
+  - Exuberant/Universal ctags, LSP workspace symbols - exact file:line
+    pointers compiled offline (the [L_start:L_end] idea).
+  - Microsoft GraphRAG (Edge et al. 2024).
+  - Trivedi et al. 2022 MuSiQue; Yang et al. 2018 HotpotQA; BRIGHT (2024)
+    - standard multi-hop / reasoning-retrieval benchmarks.
+
+================================================================================
+SECTION B - CLOSEST PRIOR ART MAP
+================================================================================
+
+B1. Multi-turn token / KV-cache scaling (Theorem I)
+    - Folklore "agentic tax" O(S^2) derivation (Q01) [M]
+    - Provider prompt caching: OpenAI alpha=0.5, Anthropic alpha=0.1 (Q17) [M]
+    - "Don't Break the Cache", arXiv:2601.06007 (Q23) [H/M]
+    - vLLM PagedAttention, SGLang RadixAttention [U]
+    Novelty verdict: NONE. The closed form is an arithmetic series.
+
+B2. Temporal / version-aware RAG + metadata filtering (Theorem II)
+    - VersionRAG + VersionQA, arXiv:2510.08109 (Q06) [H]  <-- closest
+    - Temporal-RAG practice: validity states, recency decay rerankers (Q02) [M]
+    - is_latest pre-filters, filtered HNSW / ACORN, MinHash-LSH dedup (Q16) [M]
+    - Weller et al. 2025 LIMIT - rigorous embedding limits (Q09) [H]
+    - Hubness literature [U]
+    Novelty verdict: Failure mode well known; the paper's formal bound is
+    weaker and less rigorous than existing work.
+
+B3. Attention dilution / lost-in-the-middle theory (Theorem III)
+    - Liu et al. "Lost in the Middle" (Q03) [H]
+    - Velickovic et al. "Softmax is not Enough" - formal dispersion (Q22) [H]
+    - Nakanishi 2025 Scalable-Softmax (Q10) [H]
+    - StreamingLLM attention sinks (Q05) [H]
+    - Chroma "Context Rot" 2025 - similar-distractor amplification (Q13) [H]
+    - Xu et al. 2024 knowledge-conflict survey (Q11) [H]
+    Novelty verdict: NONE formally; Theorem III is a special case of Q22 under
+    stronger (less realistic) assumptions.
+
+B4. Hierarchical index routing (Theorem IV)
+    - llms.txt (Sept 2024) (Q08) [H]
+    - Anthropic Agent Skills progressive disclosure (Q14) [H]
+    - PageIndex vectorless ToC-tree RAG (Q07) [M]
+    - RAPTOR (Q04) [H]; LATTICE O(log N) LLM tree traversal (Q15) [H]
+    - VersionRAG intent routing (Q06) [H]
+    - B-trees, ctags/LSP, DITA maps, requirements baselining [U]
+    Novelty verdict: The combination "offline-pruned canonical-only tree +
+    exact line slices + explicit dependency pointers" is an engineering
+    composition of known parts. Only the line-slice + commit-time pruning
+    detail is mildly distinctive, and it is also the most fragile part.
+
+B5. Retrieval TCO / rework modeling (EV model)
+    - Self-Route cost/accuracy routing (Q12) [H]
+    - HippoRAG vs IRCoT cost ratios (Q19) [H]
+    - Vendor TCO frameworks with reviewer-labor x error-rate (Q20) [L]
+    - Cost-of-quality (PAF) / defect-cost escalation literature [U]
+    Novelty verdict: Model structure is standard; parameterization unsupported.
+
+================================================================================
+SECTION C - MATHEMATICAL & MODELING RIGOR AUDIT
+================================================================================
+
+General: The four "theorems" are modeling propositions under stated or hidden
+assumptions. Two are textbook identities (I, the softmax part of III); one is
+an unmotivated ansatz (II); one is internally contradictory (IV). The framing
+"traditional complexity analysis fails" is also self-refuting: every result is
+traditional Big-O / closed-form analysis.
+
+----------------------------------------------------------------------
+C1. THEOREM I - Quadratic Context Accumulation
+----------------------------------------------------------------------
+Re-derivation. Turn i input = C0 + i*dC (C0 = system prompt + tool schemas).
+  Total = S*C0 + dC*S(S+1)/2 = (1/2)dC*S^2 + O(S).                     CORRECT.
+With caching: cached prefix at turn i = C0 + (i-1)dC billed at alpha; fresh
+  dC billed at 1:
+  Total = alpha*[S*C0 + dC*S(S-1)/2] + S*dC  -> quadratic coeff alpha*dC/2.
+                                                                        CORRECT.
+Flaws:
+ (a) Notation abuse: "O(S^2 dC) = (1/2)dC S^2 + O(S)". Big-O is a class, not an
+     equality with an exact expression. Cosmetic but signals rigor level.
+ (b) Linear term is not negligible in practice. Quadratic dominates the C0
+     term only when S > 2*C0/dC. With C0 = 20k, dC = 2k: S > 20. Under caching,
+     the cached-quadratic term dominates the full-price fresh term only when
+     S > 2/alpha (S > 20 at alpha = 0.1; S > 4 at alpha = 0.5). For the paper's
+     own d = 2-3 hop queries, S is typically < 20, so the "quadratic regime" is
+     largely irrelevant at Anthropic-style alpha.
+ (c) Context-window ceiling W is ignored. S <= (W - C0)/dC, so cumulative
+     tokens <= S*W, i.e., the quadratic regime is CAPPED. Example W = 200k,
+     C0 = 20k, dC = 3k -> S_max = 60. Beyond that, agents must compact, which
+     resets the series (and breaks the cache). The asymptotic S -> infinity
+     regime the theorem invokes does not exist in a single context.
+ (d) S = O(b^d) is a worst-case exhaustive-search assumption. It treats each
+     explored branch as a sequential turn and forbids pruning, backtracking,
+     or parallel tool calls. A goal-directed agent following discovered
+     dependency references does O(b*d) turns, not O(b^d). The derived
+     O(b^(2d) dC) is therefore an upper bound for a strawman search policy.
+     Moreover b^d with b = 5, d = 4 -> 625 turns, which violates (c).
+ (e) THEOREM I HAS NO N IN IT. The paper's thesis is scaling across N = 10^2
+     to 10^6+, yet Theorem I's cost is a function of (S, dC, b, d) only. The
+     genuine N-dependence of unindexed search - tool outputs (grep hits,
+     directory listings) growing with N, i.e., dC = dC(N) - is never modeled.
+     The paper misses its own strongest legitimate argument.
+ (f) Apples-to-oranges with Theorem IV: the router gets b = 1 because its
+     dependency pointers are a precomputed oracle. Give the agent the same
+     pointer file and its S becomes O(d) too.
+
+----------------------------------------------------------------------
+C2. THEOREM II - Vector RAG Version Collision
+----------------------------------------------------------------------
+Flaws:
+ (a) Recall vs. precision confusion (fatal to the stated bound). If v
+     revisions are near-identical (||eps||_2 << 1), they are near-identical
+     in distance to the query, so they enter the top-k TOGETHER. For k >= v,
+     the canonical is retrieved with probability ~1. The real failure is
+     DISAMBIGUATION among retrieved items (a generation-time / precision
+     problem), not recall decay. The paper's own premise argues against its
+     own recall bound.
+ (b) M(N) proportional to v*log(N) is an unmotivated ansatz. The number of
+     revisions of one spec is v, independent of N. Unrelated documents landing
+     in a fixed epsilon-ball under any constant-density model scale ~LINEARLY
+     in N (N * vol(ball)), not logarithmically. log N appears chosen to grow
+     slowly yet unboundedly. (Extreme-value arguments give shrinking score
+     GAPS ~ sqrt(2 log N), which is a different quantity.) No derivation,
+     no empirical fit is given.
+ (c) Hidden "zero canonical signal" assumption. min(1, k/M) is the recall of
+     a UNIFORMLY RANDOM ordering inside the ball. That assumes the ranker has
+     no recency feature, no metadata pre-filter, no reranker, no BM25 signal
+     on version identifiers. Production hybrid RAG has all four (Q02, Q16).
+ (d) Asymmetric oracle. The router gets "deprecated files pruned offline on
+     commit." The identical operation on the vector index (delete or
+     is_latest=false-filter deprecated embeddings) sets v = 1 for RAG and
+     collapses the bound to min(1, k/(c*log10 N)) -> 1 for any practical k.
+     Theorem II only holds against a RAG system denied information the router
+     is given for free.
+ (e) Asymptotic claim is practically vacuous. Recall < 1 requires
+     N > 10^(k/(c*v)). With k = 50 (typical pre-rerank depth), v = 4, c = 1:
+     N > 10^12.5 documents. With k = 10: N=10^4 -> 0.625; N=5x10^5 -> 0.439;
+     d = 3 -> 0.244 vs 0.084 - but the value is entirely set by the free
+     constant c, which is never estimated.
+ (f) d-hop exponentiation assumes independent hops. Real multi-hop retrieval
+     conditions hop t+1 on hop t's retrieved text (IRCoT) or traverses a
+     graph (HippoRAG), so failures are correlated, not multiplicative.
+ (g) log(N) vs log10(N) used interchangeably (constant absorbed in c; sloppy
+     but harmless).
+ (h) "||eps||_2 << 1 from >95% lexical overlap" is asserted, not shown. It is
+     plausibly true (embedders are notoriously insensitive to negation and
+     numeric edits), but that is an empirical claim that needs measurement,
+     e.g., on VersionQA (Q06).
+
+----------------------------------------------------------------------
+C3. THEOREM III - Attention Entropy & Softmax Dilution
+----------------------------------------------------------------------
+ (a) a* <= 1/(1+M_col) holds ONLY if all M_col conflicting tokens have logits
+     >= the canonical token's logit. That requires identical keys, which RoPE
+     positional encoding, surrounding context, and explicit markers
+     ("DEPRECATED", dates, version headers) break. Velickovic et al. (Q22)
+     prove dispersion under the much weaker "bounded logits" condition, as a
+     function of total length n - the paper restates a special case under a
+     stronger assumption and attributes it to the wrong variable.
+ (b) Category error: M_col counts spec VERSIONS, but the bound is per TOKEN.
+     A version spans thousands of tokens with heterogeneous logits.
+ (c) Single-head, single-layer argument. Multi-head, multi-layer models can
+     dedicate heads to version markers / recency and compose results through
+     the residual stream and MLPs. No bound on model OUTPUT follows from a
+     bound on one head's weight on one token.
+ (d) "Value projection becomes a convex combination of active and deprecated
+     specs" is definitional - every attention output is a convex combination
+     of values. It is not evidence of failure.
+ (e) Entropy inflation by ~log(1 + M_col) under equal logits is a trivial
+     identity, not a theorem.
+ (f) Verdict: the PHENOMENON is real and empirically supported (Q03, Q11, Q13),
+     but Theorem III is not a proof of it. The paper should cite empirical
+     evidence plus Q22 instead of a weak proof.
+ (g) The same argument applies to the router whenever its target slices
+     include any stale or conflicting text, so its protection depends entirely
+     on curation quality, not on architecture.
+
+----------------------------------------------------------------------
+C4. THEOREM IV - "O(1) Corpus-Invariant Declarative Routing"
+----------------------------------------------------------------------
+ (a) ASYMPTOTIC CONTRADICTION (central flaw). The paper concedes
+     H = ceil(log_B N) and then writes T <= L_root + d*L_shard + d*L_target with
+     no H. A correct traversal bound is
+         T <= L_root + (H-1)*L_shard + (d-1)*L_shard_or_target + d*L_target
+     (first hop descends H levels; later hops at best jump via pointers), i.e.,
+         T = Theta(H + d) = Theta(log_B N + d).
+     "O(1) in N" holds only by bounding N (N <= B^3). By that logic binary
+     search is O(1) on 32-bit keys. It is O(log N), the SAME class as HNSW
+     (Q21) and LATTICE (Q15).
+ (b) dT/dN = 0 is a misuse of calculus. T(N) is a step function of an integer
+     variable; its "derivative" is 0 almost everywhere and undefined at the
+     jumps N = B^h, where T increases by L_shard. Zero derivative a.e. does
+     not imply boundedness (log_B N is also piecewise-constant after ceil).
+ (c) Token invariance in N is NOT a differentiator. Vector RAG's prompt is
+     top-k chunks, which is also independent of N. The real claim is about
+     ACCURACY invariance, and that is asserted, not derived.
+ (d) Routing error compounds - the same (.)^d logic used against RAG in
+     Theorem II. With per-decision LLM routing accuracy p, end-to-end success
+     ~ p^(H + d - 1) (pointer jumps) or p^(H*d) (re-descend per hop). To hit
+     the claimed ~1.6% fault rate:
+         9 decisions (H=3, d=3, re-descend): p >= 0.984^(1/9) = 0.9982
+         5 decisions (pointer jumps):        p >= 0.984^(1/5) = 0.9968
+     This is an extraordinary per-node accuracy assumption; LATTICE (Q15) had
+     to introduce calibrated path relevance precisely because LLM node
+     judgments are noisy. Since H grows with N, the router's fault rate is
+     NOT N-invariant either. (Telling detail: the paper's own router fault
+     range 1.5% -> 1.7% across N = 10k -> 500k quietly concedes N-dependence.)
+ (e) "Deterministic" is a misnomer. Index CONTENT is deterministic; child
+     SELECTION is an LLM judgment (stochastic decoding, semantic ambiguity).
+     If selection were truly deterministic (exact keys), no LLM is needed: it
+     is a B-tree / lookup table.
+ (f) Fanout vs. shard budget. B = 100 children in <= 2,000 tokens leaves
+     ~20 tokens per child. A path plus [L_start:L_end] (e.g.,
+     "specs/payments/settlement/iso20022-map.md [L120:L340]") alone consumes
+     ~20-25 tokens, leaving no room for the semantic description the LLM needs
+     to route. B, L_shard, and routing accuracy are coupled; the paper treats
+     them as independent.
+ (g) O(Delta_files) maintenance is understated:
+       - Line slices drift on ANY edit above the slice, so every edit to a
+         file invalidates all slices into it (O(edits x slices-per-file)).
+       - Pruning a file requires updating every shard holding an inbound
+         dependency pointer (O(Delta_files x in-degree)).
+       - Deciding "canonical" is a governance / human labeling problem; the
+         tree presupposes it is solved. This is the hidden oracle.
+       - Building 10^4 leaf shards for N = 10^6 requires O(N) offline LLM
+         summarization (= RAPTOR/LATTICE build cost), absent from the EV model.
+ (h) dT/dv = 0 is true by construction (versions pruned offline). Circular:
+     the same pruning gives RAG dT/dv = 0 (see C2-d).
+ (i) Coverage. Single-path tree traversal cannot recover from a wrong branch
+     without beam search (cost x beam width), and cross-cutting queries that
+     do not align with the taxonomy or the declared dependency graph are
+     unaddressed. O(d) assumes the dependency closure is fully declared.
+ (j) Staleness irony: a precompiled router is an index, with the same
+     between-commit staleness critique the Claude Code team used to reject
+     vector indices in favor of live agentic search (Q18) [M].
+
+----------------------------------------------------------------------
+C5. OPERATIONAL EV MODEL
+----------------------------------------------------------------------
+Independent reconstruction (Q = 500, $2.50/1M in, $10/1M out, $30/fault;
+midpoint fault rates; token assumptions stated):
+
+ Architecture        Tokens/query (in/out)         Token$/mo  Fault  Fault$/mo  Total    Ratio
+ ------------------  ----------------------------  ---------  -----  ---------  -------  -----
+ Router              11.5k / 0.8k                    $18.4    1.6%     $240      $258    1.0x
+ Hybrid RAG          8k / 0.8k                       $14.0    26%    $3,900    $3,914   15.2x
+ Multi-hop agentic   48k (8k+16k+24k) / 2k           $70.0    12.75% $1,912    $1,982    7.7x
+ Unindexed agent     S=15, C0=4k, dC=3k: 420k/4.5k  ~$547     32%    $4,800    $5,347   20.7x
+
+ (Router input = 1000 + 3x2000 + 3x1500. Unindexed: 15x4k + 3k x 120 = 420k.)
+
+Findings:
+ (a) CIRCULARITY. Total cost is dominated by Fault$ = 15,000 x f. The claimed
+     6.6x-27.4x ratios are essentially the ratios of the ASSUMED fault rates
+     (e.g., 9%/1.7% = 5.3x; 42%/1.5% = 28x) with small token adjustments. The
+     conclusion is an echo of the inputs.
+ (b) THE THEOREMS BARELY MATTER TO THE EV RESULT. At 500 queries/month,
+     router vs. RAG token spend differs by single-digit dollars. Theorems I-IV
+     (token scaling) contribute almost nothing to the headline economics;
+     only the unindexed agent's token bill is material, and caching
+     (alpha = 0.1-0.5) cuts it 41-80% (Q23) - a discount the EV omits despite
+     Theorem I invoking it.
+ (c) FAULT RATES ARE "MODELED", NOT MEASURED. No benchmark, no corpus, no
+     confidence intervals, no definition of "epistemic fault" vs. detected
+     error. Public benchmarks exist (VersionQA, BRIGHT, MuSiQue/HotpotQA).
+ (d) OMITTED COSTS, ALL ASYMMETRIC IN THE ROUTER'S FAVOR:
+       - Router build (O(N) LLM summarization) and maintenance (line-slice
+         repair, pointer updates, canonical-labeling governance).
+       - Symmetric RAG infra (embedding, vector DB) is also absent, so neither
+         side's fixed costs are modeled.
+     Break-even illustration: add 10 hr/mo router curation at $60/hr = $600 ->
+     router total ~ $858. A version-filtered + reranked hybrid RAG wins if its
+     fault rate f satisfies 15,000 f + 14 < 858 -> f < 5.6%. The paper never
+     benchmarks a RAG baseline with metadata filtering, so it cannot rule this
+     out.
+ (e) Rework model is naive: 0.5 hr per fault assumes every fault is detected
+     and cheap. Undetected faults (silent use of a deprecated spec) carry
+     tail costs orders of magnitude larger, and a detection-rate parameter is
+     missing. Faults are counted per query, but multi-hop answers can carry
+     multiple faults.
+ (f) $60/hr loaded engineering rate is low for enterprise (often $100-200/hr
+     fully loaded [U]). Raising it inflates fault costs (helps the router) but
+     equally inflates the omitted router maintenance (hurts it). Sensitivity
+     analysis is absent.
+ (g) Prices ($2.50/$10) match GPT-4o 2024 list pricing (Q17); likely stale
+     for a Dec-2026 paper. Ratios are price-insensitive anyway (see a).
+ (h) Ratio reporting pairs different baselines with different N ("6.6x to
+     27.4x at N = 10,000 to 500,000"), which invites cherry-picking. Report a
+     full baseline x N matrix.
+
+----------------------------------------------------------------------
+C6. STRAWMAN CHARACTERIZATIONS OF PRODUCTION RAG (summary)
+----------------------------------------------------------------------
+ - No metadata pre-filtering (is_latest, status=canonical, effective_date) (Q16)
+ - No ingest-time near-duplicate collapse (MinHash/SimHash) [U]
+ - No cross-encoder reranking or recency decay (Q02)
+ - No BM25 exact matching on version identifiers in "hybrid" RAG
+ - No graph / lineage index (VersionRAG, HippoRAG, GraphRAG) (Q06, Q19)
+ - Unindexed agent modeled as exhaustive b^d search without pruning, caching,
+   compaction, or parallel tool calls (Q01, Q23)
+ - Router granted an offline canonical oracle + dependency graph; baselines
+   denied the same information (C2-d, C1-f)
+
+================================================================================
+SECTION D - STEELMANNED SKEPTICISM: THREE STRONGEST REASONS TO REJECT
+================================================================================
+
+R1. ASYMMETRIC ORACLE + CIRCULAR ECONOMICS (the fatal one).
+    The router's advantage comes entirely from offline information - a
+    curated canonical/deprecated labeling and an explicit dependency graph -
+    that is denied to every baseline. Feed the same labels to vector RAG
+    (delete or filter deprecated vectors) and Theorem II's v -> 1; feed the
+    same dependency file to the agent and Theorem I's b -> 1. What remains is
+    an EV model whose headline 6.6x-27.4x ratios are reproduced almost
+    exactly by dividing the assumed fault rates, with no measurement on any
+    corpus or benchmark. The paper compares "governed corpus + index" against
+    "ungoverned corpus + index" and credits the index.
+
+R2. THE MATHEMATICS DOES NOT SUPPORT THE CLAIMS IT IS CITED FOR.
+    - Theorem IV's O(1) contradicts its own H = ceil(log_B N); it is
+      Theta(log_B N + d), the same class as HNSW. "dT/dN = 0" misapplies
+      calculus to a step function. Routing errors compound as p^(H+d-1),
+      requiring >= 99.7% per-decision LLM accuracy for the claimed fault rate,
+      and making accuracy N-dependent.
+    - Theorem II's M(N) ~ v log N is an unmotivated ansatz, confuses recall
+      with disambiguation, and becomes non-vacuous only beyond ~10^12 docs at
+      realistic k.
+    - Theorem III is a weaker special case of Velickovic et al. under
+      equal-logit, single-head assumptions, with a version/token category
+      error.
+    - Theorem I is a correct arithmetic series that contains no N, ignores the
+      context-window ceiling, and inflates S via an exhaustive-search b^d
+      assumption.
+    A theory reviewer would downgrade all four to "propositions under
+    assumptions" and reject the claim that traditional complexity analysis
+    "fails". The paper applies it, sometimes incorrectly.
+
+R3. NOT NOVEL, AND THE HARD PART IS ASSUMED AWAY.
+    The architecture is a composition of llms.txt (2024), Agent Skills
+    progressive disclosure (2025), PageIndex, RAPTOR, LATTICE, VersionRAG's
+    version-scoped routing, and decades-old B-tree / ctags / DITA-map /
+    requirements-baselining practice. The genuinely hard enterprise problem -
+    deciding which spec is canonical, keeping exact line slices and
+    dependency pointers correct under continuous edits, and covering queries
+    that cut across the taxonomy - is presupposed ("pruned offline on commit
+    in O(Delta_files)"), and its cost is excluded from the EV model. An
+    enterprise architect would also note that the precompiled router reintroduces
+    the index-staleness problem that pushed at least one major coding-agent
+    team toward live agentic search (Q18, [M]).
+
+================================================================================
+SECTION E - WHAT WOULD MAKE THE PAPER DEFENSIBLE
+================================================================================
+ 1. Retitle theorems as propositions; state every assumption (equal logits,
+    zero canonical signal, exhaustive search, independence across hops).
+ 2. Replace "O(1) in N" with "Theta(log_B N + d) tokens with small constants;
+    H <= 3 for N <= 10^6 at B = 100", and model routing accuracy p^(H+d-1).
+ 3. Model dC = dC(N) for unindexed search; this is the real N-scaling argument.
+ 4. Evaluate on VersionQA + BRIGHT + a synthetic enterprise corpus with
+    controlled v and N; report per-level routing accuracy.
+ 5. Strong baselines: hybrid BM25+dense with is_latest pre-filter + MinHash
+    dedup + cross-encoder rerank; VersionRAG; HippoRAG/GraphRAG; agentic grep
+    with prompt caching and compaction. Give every system the same canonical
+    labels, or none of them.
+ 6. EV: include build + maintenance + governance labor, a fault-detection rate,
+    tail-cost faults, caching discounts, current prices, and a tornado /
+    break-even sensitivity analysis on fault rates.
+ 7. Reframe the contribution honestly: "If you already govern canonicality and
+    dependencies, compiling them into a small LLM-readable pointer tree is a
+    cheap, auditable retrieval layer." That claim is plausible, useful, and
+    defensible - and requires none of the overreaching theorems.
+
+================================================================================
+UNCERTAIN / UNVERIFIED CITATION FLAGS (consolidated)
+================================================================================
+ - All URLs are grounding redirects; landing pages not opened.
+ - LATTICE arXiv ID not captured.                                         [U]
+ - VersionRAG accuracy figures (~90-94% vs ~58% / ~64%) via summaries.     [M]
+ - Claude Code "agentic search outperformed" quote: secondary reporting.   [M]
+ - Venues for RAPTOR (ICLR 2024), IRCoT (ACL 2023), HippoRAG (NeurIPS 2024),
+   Self-Route (EMNLP 2024 industry) are from memory / summaries.          [M]
+ - Hubness (Radovanovic 2010), ACORN (SIGMOD 2024), MinHash/SimHash, vLLM,
+   SGLang, B-trees, DITA, ctags, MuSiQue/HotpotQA/BRIGHT, GraphRAG:
+   background knowledge, not searched.                                    [U]
+ - Q20 TCO statistics (e.g., "technical costs = 30-40% of TCO"): vendor
+   sources of unclear provenance; do not cite.                           [L]
+ - Enterprise loaded labor rate $100-200/hr: auditor estimate.            [U]
+================================================================================
+END AUDIT-005
+================================================================================

@@ -425,8 +425,8 @@ All normative specifications, complexity proofs, contributor contracts, and the 
 | [TOKENME v2.2 Spec](docs/papers/TOKENME_v2_2_Specification.md) | Foundational v2.2 spec + `ADR-019`..`025` for v3.0: Triad, sharding, Profile B. |
 | [AADR v1.0.1 Standard](docs/papers/Agent_Hardened_ADR_v1_0_1_Standard.md) | DOI `10.5281/zenodo.25050917`; 3-tuple names, 6-bullet header, Tombstones. |
 | [RSDD Paper (PDF)](docs/papers/Dean_2026_Recursive_Spec_Driven_Development.pdf) | v1.0.0 (19 pp), DOI `10.5281/zenodo.25367516`; closed-loop AADRs. |
-| [Complexity & Economics](docs/papers/Complexity_and_Economics.md) | Formal `O(1)` vs `O(S^2)` billing and `O(b^(2d))` multi-hop amplification. |
-| [Enterprise Epistemics](docs/papers/Enterprise_Epistemics_v2_0_Whitepaper.md) | v2.0 SMB/NTFS/NFS shared-drive epistemics via `/.tokenme/index.jsonl`. |
+| [Mixed-Modality Epistemics (Note)](docs/papers/Mixed_Modality_Workspace_Epistemics.md) | Living design note (`v0.1-draft`); single-team `anti_scope`, lifecycle & `.skim.txt` bounds. |
+| [Blind Prior-Art Audits](docs/papers/audits/) | Unedited cross-model adversarial reviews (`audit-001`..`006`) + retired drafts in `archive/`. |
 | [Contributing Extractors](docs/CONTRIBUTING_EXTRACTORS.md) | Stdlib `SYMBOL_EXTRACTORS`, `SymbolSpan`/`NativeExtractionResult`, plugins. |
 | [Decision Ledger (ADR-001..025)](docs/decisions/) | 25 `Implemented` ADRs; `ADR-019`..`ADR-025` define v2.3-v3.0 (`CLI v3.3.0`). |
 

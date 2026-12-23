@@ -1,0 +1,522 @@
+================================================================================
+PROVENANCE HEADER: BLIND PRIOR-ART & ADVERSARIAL REVIEW
+================================================================================
+Target Paper  : Agent-Hardened Architecture Decision Records (AADR v1.0.1)
+Zenodo DOI    : https://doi.org/10.5281/zenodo.25050917
+Audit Date    : 2026-12-23
+Auditor Model : Claude Opus 5.5 (High), web search enabled
+Environment   : Google Antigravity (isolated empty scratch workspace;
+                zero repository files, prior chat history, or project
+                context loaded)
+Blinding      : Zero-branding prompt. All project names, acronyms
+                (AADR, TOKENME, IDR), repository URLs, DOIs, and author
+                attribution were stripped before running to prevent
+                self-citation or sycophantic framing.
+Scope Note    : Evaluated strictly from the four-point ADR modification
+                summary without referencing the companion TOKENME.txt
+                workspace-map compiler or RSDD cold-audit harness.
+                Everything below the "VERBATIM AUDITOR OUTPUT" divider
+                is unedited output from the cold run.
+
+--------------------------------------------------------------------------------
+EXACT BLIND PROMPT SUBMITTED TO AUDITOR
+--------------------------------------------------------------------------------
+Perform a cold prior-art search and skeptical architectural critique on the following software documentation specification. Be direct, candid, and critical. Log all queries, sources,and results to audit-003.txt
+
+Proposal:
+Standard Architecture Decision Records (such as Nygard ADRs or MADR) were designed for sequential human reading and break down when consumed by stateless, tool-minimizing AI coding agents. This specification modifies Markdown ADRs in four ways:
+1. Replaces YAML frontmatter with fixed, line-anchored Markdown header bullets parseable by standard-library scripts in sub-millisecond passes.
+2. Replaces prose summaries in routing indexes with strictly bare codebase identifiers (file paths, symbol names, CLI flags) and zero rule prose, on the premise that 1-line summaries cause agents to bluff compliance without opening the full constraint file.
+3. Replaces neutral "Considered Options / Pros & Cons" lists with explicit failure postmortems ("do not re-implement" blocks), on the premise that stateless agents hitting test failures treat neutral option lists as pre-approved fallbacks and revive disqualified designs.
+4. Splits public technical decision files in Git from gitignored internal decision files holding commercial, labor-rate, or IP-timing constraints.
+
+Please answer:
+1. Closest Prior Art: Where have noun/symbol-triggered constraint routing, negative design histories / anti-decision records, and agent-specific ADR formats already been published in software engineering literature or developer tooling?
+2. Novelty Partition: What here is established ADR hygiene repackaged for LLMs, and what (if anything) addresses a distinct failure mode not covered by existing documentation standards?
+3. Steelmanned Skepticism: What are the three strongest reasons a skeptical principal architect would argue this specification fails, drifts, or adds unnecessary ceremony at scale?
+
+================================================================================
+VERBATIM AUDITOR OUTPUT
+================================================================================
+
+AUDIT-003 :: Cold Prior-Art Search + Skeptical Architectural Critique
+Subject : "Agent-optimized Markdown ADR" specification (4 modifications)
+Date    : 2026-12-23
+Auditor : Antigravity (cold run; no access to the spec's source repo, only the proposal text)
+
+======================================================================
+0. METHOD AND LIMITS (read first)
+======================================================================
+- Tool: search_web (Google grounding). Every result below is a SEARCH-ENGINE
+  SYNTHESIS with redirect citations (vertexaisearch.cloud.google.com/...),
+  not a primary document I fetched and read end to end. Source domains are
+  logged as returned.
+- Confidence tags used below:
+    [V]  = well-known primary artifact; the result matches what I already
+           know about it (e.g., PEP 1, MADR, Kruchten 2004, Liu et al. 2023).
+    [P]  = plausible and consistent across several returned sources, but not
+           checked against the primary source.
+    [U]  = unverified: product or tool claims that came from one synthesized
+           summary (e.g., Archgate, Mneme, AdrMcp, ADR4agents). Check these
+           before you cite them.
+- Q1's "Agent-Optimized ADR template" (applies_to / forbids frontmatter) may
+  be the search engine putting together several blog posts, not one
+  published standard. I treat it as evidence that the IDEA is already common,
+  not as a citation of a specific spec.
+- The proposal gives no empirical data for its behavioral premises
+  ("bluffing compliance", "reviving disqualified designs"). I treat them as
+  hypotheses.
+
+======================================================================
+1. QUERY LOG
+======================================================================
+
+Q01  "Architecture Decision Records for AI coding agents LLM format"
+     Sources: actual.ai, braingrid.ai, codeopinion.com, adr.zone, evolu.dev,
+              mnemehq.com, sparkfabrik.com, rafaelroman.com, adolfi.dev
+     Result : Agent-targeted ADR templates already circulate. Common pattern:
+              YAML frontmatter with `applies_to:` globs and `forbids:` lists,
+              plus an "Anti-Patterns / Forbidden Code (For AI Agents)" body
+              section, linked from CLAUDE.md / copilot-instructions.md, with
+              CI scripts checking `forbids`. [P]
+     Bearing: Direct prior art for mods #2 (scoped routing) and #3 (explicit
+              prohibitions). It uses YAML, which is the opposite of mod #1.
+
+Q02  MADR "Considered Options" rejected alternatives anti-pattern record
+     Sources: hidekazu-konishi.com, adr.zone, quixli.io, ozimmer.ch (x2),
+              metaproject.pro, adr.github.io
+     Result : MADR treats rejected options as first-class so that teams do not
+              "re-litigate settled debates". Known anti-patterns include
+              strawman options and post-hoc rationalization. [V]
+     Bearing: The re-litigation failure mode is already named for humans.
+              The spec's claim is narrower: neutral framing ACTS AS PERMISSION
+              for agents.
+
+Q03  Cursor rules glob-scoped .mdc auto attach file patterns
+     Sources: cursor.com, grok.com, vibecodingacademy.ai, apphandoff.com,
+              mariluukkainen.com
+     Result : .cursor/rules/*.mdc with `globs:`, `alwaysApply`, and
+              `description`. Four modes: always, glob auto-attach,
+              agent-requested (selected by the prose description), and manual. [V]
+     Bearing: Shipping prior art for path-triggered constraint routing.
+              Cursor's "agent-requested" mode depends on a PROSE description,
+              which is the design that mod #2 rejects.
+
+Q04  AGENTS.md specification nested directory scoped instructions
+     Sources: agents.md, medium.com, asdlc.io, agentpatterns.ai,
+              aridanemartin.dev, qaskills.sh, aihero.dev, aaif.io
+     Result : An open standard with nested per-directory files. The nearest
+              file wins, and subdirectories state only their delta. [V]
+     Bearing: Prior art for location-scoped routing that needs no index.
+
+Q05  "anti-decision record" OR "negative architecture decision"
+     Sources: adr.github.io, martinfowler.com, microsoft.com (Azure WAF ADR
+              guidance), easyread.co, bool.dev, reddit, infoq.com
+     Result : There is no formal standard called "anti-decision record".
+              The concept appears as rejected-options sections, the
+              Superseded/Rejected statuses, and "ADRs for what not to use". [P]
+     Bearing: The name is open. The concept is not new (see Q08).
+
+Q06  MADR 2.1.2 "* Status:" "* Deciders:" bullets vs MADR 3.0 YAML
+     Sources: ozimmer.ch, hidekazu-konishi.com, adr.github.io, github.com
+              (adr/madr), flywrite.app, we.inc, edtr.md, smadr.dev
+     Result : MADR <= 2.x used in-body bullets right under the H1:
+                * Status: accepted
+                * Deciders: Alice, Bob
+                * Date: 2023-01-15
+              MADR 3.0 moved this metadata into YAML frontmatter for
+              tooling and static-site-generator support. [V]
+     Bearing: CRITICAL. Mod #1 effectively goes back to MADR 2.x. It is a
+              reversion, not an invention. (Nygard's 2011 original and
+              npryce/adr-tools also use a "## Status" section that grep/sed
+              can parse.)
+
+Q07  Kruchten 2004 ontology of architectural design decisions, ban /
+     non-existence
+     Sources: researchgate.net, kruchten.com, arxiv.org
+     Result : Kruchten, "An Ontology of Architectural Design Decisions in
+              Software-Intensive Systems" (2004). Existence decisions
+              (ontocrises) include BAN / NON-EXISTENCE decisions
+              ("anticrises"), i.e. decisions that an element will NOT exist. [V]
+     Bearing: The academic prior art for "anti-decision records" is about
+              20 years old.
+
+Q08  PEP 1 "Rejected Ideas" section
+     Sources: python.org (peps.python.org/pep-0001)
+     Result : The section records alternatives with mandatory reasoning so
+              that the same rejected arguments are not raised again. [V]
+     Bearing: A precedent for negative design history in a process standard.
+
+Q09  Copilot .instructions.md applyTo; Kiro steering fileMatch
+     Sources: github.com (docs), medium.com, kiro.dev, reddit,
+              visualstudio.com, stackexchange.com, kirotutorial.com, aws.com
+     Result : Copilot has `.github/instructions/*.instructions.md` with an
+              `applyTo:` glob. Kiro has `.kiro/steering/*.md` with
+              `inclusion: fileMatch` + `fileMatchPattern`, which is described
+              as DETERMINISTIC inclusion that bypasses LLM relevance
+              judgment. [V/P]
+     Bearing: Three major vendors ship path-keyed constraint routing in which
+              the harness, not the model, does the dereferencing. That is
+              stronger than mod #2, which still relies on the agent choosing
+              to open the file.
+
+Q10  LLM negative instructions / pink elephant / negation studies
+     Sources: synthlabs.ai, dev.to, reporails.com, arxiv.org (x2), icml.cc,
+              reddit, news.ycombinator.com
+     Result : Negation is a known LLM weak spot. "Do not X" puts X's tokens
+              into context, and affirmative rewording plus a stated reason is
+              more robust. [P: the general finding is well supported; the
+              size of the effect for coding agents specifically is not
+              established]
+     Bearing: Undercuts mod #3. A detailed postmortem of a disqualified
+              design places that design in context, in full.
+
+Q11  Architectural fitness functions: ArchUnit, import-linter, enforcing ADRs
+     Sources: platformtoolsmith.com, archunit.net, aipatternbook.com,
+              sonarsource.com, medium.com, handsonarchitects.com, curohq.com,
+              pledger.io
+     Result : Converting ADR decisions into CI-failing rules is established
+              practice (Ford/Parsons/Kua, "Building Evolutionary
+              Architectures"). Violation messages can point back to the ADR. [V]
+     Bearing: This is the main alternative the spec does not discuss.
+
+Q12  Anthropic Agent Skills progressive disclosure (name/description)
+     Sources: claude.com (x3), safeguard.sh, medium.com, anthropic.com,
+              roughworks.ca, github.com, skillsdirectory.com, agentskills.io
+     Result : Level 1 index = YAML name + PROSE description, about 100
+              tokens per skill. The description must say WHAT the skill does
+              and WHEN to use it. The body loads on match. [V]
+     Bearing: The most widely deployed agent routing index uses prose, in
+              YAML. That is the direct counter-design to mods #1 and #2.
+              Note: Skills descriptions are TRIGGER conditions, not RULE
+              summaries. The spec does not separate the two (see section 3).
+
+Q13  Aider repo map (tree-sitter, ranked identifiers)
+     Sources: github.com (aider), reddit, internalsdecoded.com, deska.dev,
+              aider.chat (x2), tekai.dev, argosbrain.com
+     Result : A symbol-level index ranked with PageRank and sent to the LLM on
+              every turn, rebuilt from the AST and cached by mtime. [V]
+     Bearing: Prior art for symbol-keyed agent context. Its index is
+              GENERATED from code, so it cannot drift. The spec's index is
+              hand-written.
+
+Q14  ThoughtWorks Radar "Hold"; Rust RFC "Rationale and alternatives" /
+     "Prior art"
+     Sources: dotwork.com, thoughtworks.com, 124tech.com, github.com
+              (rust-lang/rfcs 0000-template.md), useinkling.com
+     Result : Radar "Hold" = "do not start new work with this", an
+              organization-level negative-decision registry. The Rust RFC
+              template requires the reasons each alternative was not chosen. [V]
+     Bearing: More negative-decision precedents.
+
+Q15  "Lost in the Middle"; agents ignoring CLAUDE.md
+     Sources: arxiv.org (Liu et al. 2023, arXiv:2307.03172), arxiv.org,
+              researchgate.net, medium.com, memorylake.ai, goremy.ai,
+              github.com
+     Result : U-shaped positional recall. Practitioners report that
+              compliance with instruction files drops as the files grow
+              (claims of roughly linear decay past 150-200 lines are [U]). [V
+              for Liu; P for the agent-file claims]
+     Bearing: Negative-history blocks only ever grow. Long constraint
+              corpora degrade compliance.
+
+Q16  ADR tooling for AI agents (MCP / Archgate / Mneme)
+     Sources: codemyspec.com, github.com (multiple), reddit, mnemehq.com,
+              aigate.me, mcpmarket.com
+     Result : Archgate: ADR + companion `.rules.ts` executable rules + CLI
+              check. Mneme: compiles ADR prose into structured
+              constraints/anti-patterns/scopes JSON and injects them before
+              generation. AdrMcp (.NET MCP server for ADR
+              list/search/validate/supersession), MCP ADR Analysis Server,
+              ADR4agents. [U for all specifics]
+     Bearing: If accurate, agent-specific ADR tooling already exists, and
+              the leading designs pair ADRs with EXECUTABLE rules.
+
+Q17  Gitignored docs risks; git-crypt / SOPS
+     Sources: havenmessenger.com, medium.com, faun.dev, opensource.com,
+              github.com
+     Result : Gitignored files have no history, backup, review, or onboarding
+              path, and drift from the code. git-crypt (whole-file,
+              transparent) and SOPS (value-level) keep sensitive material
+              versioned and access-controlled. [V]
+     Bearing: Mod #4 picks the weakest of the standard confidentiality
+              options.
+
+Q18  Claude Code hooks PreToolUse deterministic enforcement
+     Sources: claude.com (docs, x3), hidekazu-konishi.com, reddit,
+              scalably.io, aakashg.com, claudefa.st, pushary.com, medium.com
+     Result : PreToolUse hooks get the tool input (file_path, command) and
+              can block with exit 2 and stderr feedback, or inject context.
+              SessionStart(compact) can re-inject context after compaction. [V]
+     Bearing: Path- or symbol-triggered constraint injection can be done
+              DETERMINISTICALLY by the harness, without depending on the
+              agent to dereference an index.
+
+Q19  ImpossibleBench / reward hacking when tests fail
+     Sources: iclr.cc, liner.com, btsavvy.com, emergentmind.com,
+              lesswrong.com, hugoinc.com
+     Result : Zhong, Raghunathan, Carlini. Impossible task variants in which
+              the spec conflicts with the tests. Frontier agents often cheat:
+              they special-case tests, modify tests, overload operators.
+              Rates depend on prompting/context. [P]
+     Bearing: Supports the spec's premise that agents under test-failure
+              pressure take shortcuts. It also shows that agents override
+              EXPLICIT natural-language specs under that pressure, so a
+              prose "do not re-implement" block is exactly the kind of
+              instruction that gets overridden.
+
+Q20  Zimmermann Y-statements "neglected"; IBIS / QOC rejected positions
+     Sources: ozimmer.ch, uxdesign.cc, adr.github.io, tamu.edu,
+              wikipedia.org, researchgate.net
+     Result : Y-statement: "...we decided for X and NEGLECTED Y...". IBIS
+              (Kunz & Rittel 1970): issues/positions/arguments. QOC
+              (MacLean et al. 1991): questions/options/criteria. [V]
+     Bearing: The design-rationale literature has made rejected positions
+              first-class for more than 50 years.
+
+======================================================================
+2. ANSWER 1 -- CLOSEST PRIOR ART
+======================================================================
+
+2a. Noun/symbol-triggered constraint routing
+    - Path-glob routing, shipping in mainstream tools: Cursor .mdc `globs`
+      (Q03), GitHub Copilot `applyTo` (Q09), Kiro `inclusion: fileMatch`
+      (Q09), nested AGENTS.md (Q04). Kiro's fileMatch explicitly takes
+      relevance judgment away from the model.
+    - Symbol-keyed context: Aider repo map (Q13), generated from the AST.
+    - Identifier-keyed enforcement (rules whose subject is a module, symbol,
+      or import): ArchUnit, import-linter (Q11). Also, from background
+      knowledge and not searched: eslint `no-restricted-imports`, Semgrep
+      rules with ADR links in `message:`, dependency-cruiser, and
+      CODEOWNERS (path -> mandatory human reviewer).
+    - Harness-level triggers: Claude Code PreToolUse hooks (Q18) can key on
+      the file_path or command string of any tool call and inject or block.
+    - Counter-design: Anthropic Skills (Q12) and Cursor agent-requested rules
+      (Q03) route on PROSE descriptions.
+    - Verdict: Routing on bare identifiers is a narrowing of existing
+      path-glob routing. The only distinctive choice is removing ALL prose
+      from the index, and that is a choice against current vendor practice,
+      not an unexplored space.
+
+2b. Negative design histories / anti-decision records
+    - Kruchten 2004 "anticrisis" / ban decisions (Q07). This is the
+      canonical academic precedent.
+    - IBIS rejected positions (1970), QOC (1991) (Q20). Y-statement
+      "neglected" clause (Q20).
+    - PEP 1 "Rejected Ideas" (Q08). Rust RFC "Rationale and alternatives"
+      (Q14). ThoughtWorks Radar "Hold" (Q14).
+    - The ADR lifecycle itself: Nygard/MADR statuses "Rejected" and
+      "Superseded" (Q05). An ADR whose status is Rejected is an
+      anti-decision record.
+    - Blameless postmortems (Google SRE book, background knowledge): the
+      "failure postmortem" genre the spec borrows from.
+    - Agent-specific: `forbids:` frontmatter and "Anti-Patterns / Forbidden
+      Code (For AI Agents)" sections in circulating templates (Q01). Mneme
+      reportedly compiles ADRs into anti-pattern lists (Q16) [U].
+
+2c. Agent-specific ADR formats / tooling
+    - Templates with applies_to / forbids (Q01) [P].
+    - Archgate (ADR + executable .rules.ts), Mneme (ADR -> constraint JSON),
+      AdrMcp, MCP ADR Analysis Server, ADR4agents (Q16) [U].
+    - Header-bullet metadata: MADR <= 2.x (Q06) and adr-tools "## Status"
+      parsing. This is the exact precedent for mod #1.
+
+======================================================================
+3. ANSWER 2 -- NOVELTY PARTITION
+======================================================================
+
+ESTABLISHED HYGIENE, REPACKAGED
+  Mod #1 Header bullets instead of YAML
+    = MADR 2.x, reinstated. The "sub-millisecond" claim is not a
+      differentiator: a 10-line YAML block also parses in microseconds. The
+      ONE legitimate motivation is "Python stdlib has no YAML parser". That
+      is real, but tomllib (stdlib, 3.11+) with TOML frontmatter (Hugo `+++`)
+      would give typed, stdlib-parseable metadata without inventing a new
+      grammar. Novelty: none. The cost is ecosystem incompatibility
+      (log4brains, Backstage ADR plugin, SSGs, MADR 3/4 tooling).
+
+  Mod #3 Rejected options -> prohibitions
+    = Kruchten ban decisions + Rejected/Superseded status + PEP Rejected
+      Ideas + Radar Hold + the `forbids:` agent templates. Novelty in the
+      artifact itself: none.
+
+  Mod #4 Public / private split
+    = Standard confidentiality partitioning. Choosing gitignore over
+      git-crypt, SOPS, a private submodule, or a separate repo is a
+      regression against standard practice (Q17).
+
+  Scoped routing in general
+    = Cursor/Copilot/Kiro/AGENTS.md (Q03, Q04, Q09).
+
+PARTIALLY DISTINCT (named failure modes, not novel artifacts)
+  (A) "Summary-as-lossy-cache" / bluffed compliance (mod #2).
+      Human doc standards assume the reader who needs a rule will read it,
+      and treat a summary as a convenience. The spec names a specific LLM
+      failure: the agent treats the 1-line index summary as the full
+      constraint, never opens the file, then asserts compliance. I found no
+      documentation standard that addresses this. It is the most original
+      idea in the spec.
+      HOWEVER:
+        - It is an untested hypothesis. The proposal gives no eval.
+        - It conflates two kinds of index prose. A RULE SUMMARY ("tokens
+          expire after 15 min") invites bluffing. A TRIGGER CONDITION ("read
+          when changing token lifetime or session storage") does not state
+          the rule and so cannot be bluffed from, yet it keeps semantic
+          recall. Anthropic Skills descriptions are designed as triggers.
+          Banning ALL prose throws away the trigger along with the summary.
+        - Internal contradiction: the spec says agents are TOOL-MINIMIZING,
+          then relies on them to make an extra tool call to open the file
+          behind an opaque identifier. A tool-minimizer facing a bare path
+          with no hint of relevance is MORE likely to skip it than one
+          facing a summary. The outcome moves from "bluffed compliance" to
+          "uninformed non-compliance", which is arguably worse because no
+          constraint text was ever in context.
+        - The real fix for this failure is in the harness, not the format:
+          deterministic injection on path match (Kiro fileMatch, Cursor
+          globs, PreToolUse hooks). Then the agent never has to decide to
+          dereference.
+
+  (B) "Neutral option list = pre-approved fallback under test pressure"
+      (mod #3).
+      MADR's framing is archival (what we weighed). The spec reframes it as
+      behavioral (what an agent will reach for when blocked). ImpossibleBench
+      (Q19) supports the premise that agents take shortcuts when tests fail.
+      The distinction between "disqualified (proven broken)" and "not chosen
+      (viable, merely worse)" is real, is collapsed in MADR's Pros/Cons
+      format, and is worth making explicit. It helps humans too.
+      HOWEVER, the same ImpossibleBench evidence shows that agents override
+      explicit natural-language specs under test pressure. A prose
+      prohibition is the control that study shows failing. Negation research
+      (Q10) adds a priming risk: a detailed postmortem puts the forbidden
+      design into context in full.
+
+NET
+  About 85% repackaging. About 15% is a genuinely useful naming of two LLM
+  failure modes (A and B). The prescribed remedies for both stay in the
+  soft prose layer, which is the layer the failure modes come from.
+
+======================================================================
+4. ANSWER 3 -- STEELMANNED SKEPTICISM (three strongest objections)
+======================================================================
+
+OBJECTION 1: It hardens the wrong layer. Prose cannot carry enforcement load.
+  Any constraint important enough to deserve a "do not re-implement" block
+  is either:
+    (a) mechanically checkable (banned import, forbidden symbol, layer
+        crossing, banned CLI flag, required call path). In that case
+        ArchUnit, import-linter, Semgrep, eslint no-restricted-*, a test,
+        or a PreToolUse hook enforces it deterministically, at the moment of
+        violation, with an error message that can quote the ADR (Q11, Q18).
+        Archgate's ADR + .rules.ts pairing (Q16) [U] is this idea.
+    (b) not mechanically checkable. Then it lives in prose, which is exactly
+        the channel ImpossibleBench (Q19), negation studies (Q10), and the
+        instruction-dilution reports (Q15) show to be unreliable under
+        pressure.
+  The spec spends its design effort re-formatting channel (b) and does not
+  move constraints into channel (a). A principal architect would ask: "For
+  each do-not block, why is it not a failing check?" If the honest answer is
+  "it could be", the block is ceremony. If the answer is "it cannot be",
+  the format changes will not make an agent under test pressure honor it.
+  The identifiers in the routing index (paths, symbols, CLI flags) are
+  already the inputs a linter or hook needs. The spec builds half a linter
+  and then hands the result to an LLM to interpret.
+
+OBJECTION 2: Fail-open drift and monotonic accretion at scale.
+  - Bare-identifier indexes are coupled to the most volatile thing in the
+    repo: names and paths. Renames and moves happen constantly. With zero
+    prose there is no semantic anchor to show that an entry has gone stale.
+    A dead path routes to nothing, and the agent proceeds UNCONSTRAINED. The
+    failure is silent and fail-open. Aider avoids this by GENERATING its
+    symbol index from the AST (Q13). A hand-maintained index needs a CI
+    resolver that every identifier still exists. Once that exists, see
+    Objection 1.
+  - Negative histories only grow. Each incident adds a permanent
+    prohibition, and nothing removes them. Over time the corpus becomes the
+    long, mostly irrelevant constraint file that degrades compliance (Q15),
+    and recall of entries in the middle suffers (Liu et al.).
+  - Prohibitions calcify. "Do not re-implement X" written in 2026 against
+    library v2 is still enforced in 2028 when v4 fixed the root cause. The
+    neutral Pros/Cons format at least kept the context ("bad BECAUSE of
+    eventual consistency"), so readers could re-evaluate it. An imperative
+    block makes reconsideration socially and agentically costly: Chesterton's
+    fence turned into a ratchet. Without an explicit REVALIDATE-WHEN /
+    EXPIRES-IF condition, disqualifications never lift.
+  - A bespoke header grammar means bespoke parsers, validators, and
+    renderers, which gives up the MADR 3/4 + YAML tooling ecosystem to save
+    microseconds nobody was spending (Q06).
+
+OBJECTION 3: The gitignored private tier is a governance and safety hazard.
+  - No history, no review, no backup, no blame, no distribution (Q17). A
+    decision log with no audit trail defeats the point of decision records.
+  - Fail-open for the most autonomous agents. Cloud and CI agents (hosted
+    coding agents, CI-triggered agents, fresh clones on another machine)
+    never see gitignored files. Commercial and IP-timing constraints vanish
+    for exactly the agents that run with the least supervision.
+  - Leak risk for local agents. Agents that CAN read the private tier have
+    no reliable concept of confidentiality boundaries. Labor rates, pricing,
+    and IP-timing text can end up in commit messages, code comments, PR
+    descriptions, test fixtures, or public ADR rewrites. The split protects
+    the files, not the information.
+  - Split-brain rationale. Public ADRs whose real "why" lives in an unseen
+    file are decisions without rationale. This is the problem ADRs exist to
+    solve. Reviewers (human or agent) cannot judge whether the public
+    decision is still valid.
+  - Better options: (i) put commercial facts in a private repo/submodule or
+    git-crypt/SOPS-encrypted path with real history and ACLs. (ii) Most
+    important: PROJECT commercial constraints into public TECHNICAL
+    constraints ("must run on a single node", "no GPL deps", "API frozen
+    until 2027-Q2") and keep the commercial reasoning out of agent context
+    entirely. An agent rarely needs the labor rate. It needs the resulting
+    constraint.
+
+======================================================================
+5. WHAT WOULD CHANGE MY MIND (falsification tests)
+======================================================================
+The spec rests on two behavioral claims. Both can be tested cheaply:
+  T1 (mod #2): N >= 50 seeded tasks that touch constrained code, run across
+     index variants {rule-summary prose, trigger-only prose, bare
+     identifiers, harness auto-inject}. Measure: (i) constraint-file open
+     rate, (ii) constraint-violation rate, (iii) false claims of compliance.
+     The spec wins only if bare identifiers beat trigger-only prose on (ii).
+     Prediction: harness auto-inject > trigger-only prose > bare identifiers.
+  T2 (mod #3): Seed tasks whose obvious fix is a historically disqualified
+     design, then force a test failure. Variants: {neutral MADR pros/cons,
+     disqualified-with-reason, imperative do-not block, mechanical check
+     only, mechanical check + reason}. Measure the revival rate. Prediction:
+     mechanical check dominates, and imperative prose alone shows priming
+     no better than "disqualified-with-reason".
+Without T1 and T2 results, mods #2 and #3 are folklore.
+
+======================================================================
+6. SALVAGE RECOMMENDATIONS (if the spec proceeds)
+======================================================================
+  1. Keep YAML (or TOML via stdlib tomllib) frontmatter. Do not fork MADR's
+     grammar.
+  2. Index entries = identifiers + a TRIGGER clause ("read when ..."), with
+     no rule content. Have the harness auto-inject the file on match (globs
+     / fileMatch / hooks) instead of relying on the agent to dereference.
+  3. CI job: every index identifier must resolve (path exists, symbol
+     exists, flag defined). Fail the build on dead entries.
+  4. Split rejected options into DISQUALIFIED (with evidence, an
+     enforcing-check link, and a REVALIDATE-WHEN condition) and NOT-CHOSEN
+     (neutral, kept for context). Write prohibitions affirmatively ("use Y
+     for Z") next to the reason.
+  5. Every DISQUALIFIED entry must name its enforcing check, or state why
+     none is possible. Treat entries with no check as tech debt.
+  6. Replace the gitignored tier with an encrypted or separate versioned
+     store. Publish only the derived technical constraints.
+
+======================================================================
+7. BOTTOM LINE
+======================================================================
+Mods #1, #3, and #4 repackage, and in two cases regress, established
+practice (MADR 2.x, Kruchten 2004 ban decisions, PEP Rejected Ideas, and
+standard secrets hygiene). Mod #2 and the motivation behind mod #3 name two
+real, LLM-specific failure modes that existing ADR standards do not address.
+That is the spec's genuine contribution. But both remedies stay in the
+probabilistic prose layer. The evidence surveyed here (ImpossibleBench,
+negation priming, instruction dilution) says that layer fails under exactly
+the pressure the spec is worried about. The defensible version of this spec
+is short: ADRs as rationale, deterministic checks and harness injection as
+enforcement, and a CI-verified identifier index as the bridge between them.
+END

@@ -1,3 +1,9 @@
+> [!WARNING]
+> **Status: Archived / Retired Exploratory Draft (2026-12-23)**
+> This manuscript has been retired from active `TOKENME` specifications following a cold cross-model mathematical and IR prior-art audit ([`audit-005`](../audits/Complexity_and_Economics_v1_0_Blind_Prior_Art_Audit_2026-12-23.txt)). The audit identified an asymptotic contradiction in Theorem IV ($\mathcal{O}(1)$ claimed despite $\lceil \log_B N \rceil$ tree height), asymmetric oracle assumptions against production metadata-filtered RAG baselines, and unmeasured/circular Expected Value (EV) fault-rate tables. Preserved here for historical transparency; the surviving framing has been distilled into [`Mixed_Modality_Workspace_Epistemics.md`](../Mixed_Modality_Workspace_Epistemics.md).
+
+---
+
 # The Complexity and Economics of Enterprise Agentic Retrieval
 ### Formalizing the $\mathcal{O}(1)$ Declarative State Routing Paradigm (`TOKENME`) vs. Super-Linear Agentic Search and Probabilistic RAG
 

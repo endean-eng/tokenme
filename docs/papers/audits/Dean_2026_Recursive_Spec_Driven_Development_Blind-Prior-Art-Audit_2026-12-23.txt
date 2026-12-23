@@ -1,0 +1,468 @@
+=====================================================================
+PROVENANCE HEADER: BLIND PRIOR-ART & ADVERSARIAL REVIEW
+=====================================================================
+Target Paper  : Closed-Loop RSDD Harness White Paper (v1.0.0)
+Zenodo DOI    : https://doi.org/10.5281/zenodo.25367516
+Audit Date    : 2026-12-23
+Auditor Model : Claude Opus 5.5 (Medium), web search enabled
+Environment   : Google Antigravity (isolated empty scratch workspace;
+                zero repository files, prior chat history, or project
+                context loaded)
+Blinding      : Zero-branding prompt. All project names, acronyms
+                (RSDD, TOKENME, AADR), repository URLs, DOIs, and
+                empirical cohort figures were stripped before running
+                to prevent self-citation or sycophantic framing.
+Scope Note    : The harness loop was evaluated in isolation without
+                referencing companion workspace-map (TOKENME.txt) or
+                decision-tombstone (AADR) specifications. Everything
+                below the "VERBATIM AUDITOR OUTPUT" divider is
+                unedited output from the cold run.
+
+---------------------------------------------------------------------
+EXACT BLIND PROMPT SUBMITTED TO AUDITOR
+---------------------------------------------------------------------
+Perform a cold prior-art search and critical systems review of the following agentic coding workflow. Evaluate it from the perspective of a skeptical software-verification specialist. Log all queries, sources,and results to audit-001.txt
+
+Proposal:
+Linear "spec-driven development" with AI coding agents (write spec -> generate code -> pass tests -> merge) fails when upfront assumptions collide with live codebase state and when completion-biased agents ship structural bloat, O(N^2) loops, or duplicated helpers behind legitimately passing unit tests. This architecture proposes a closed-loop harness where write authority is separated from grading authority across OS process boundaries:
+1. After a builder agent passes deterministic linters and unit tests, its entire conversational reasoning trace is discarded so downstream reviewers are not anchored by persuasive rationales.
+2. A fresh, read-only critic agent (using the same model tier, restricted to a <=16k-token budget containing only the git diff and local architectural constraint files) grades modified code spans for structural, algorithmic, and invariant defects.
+3. To prevent false-positive loops, the builder can submit a structured rebuttal on disk citing exact file/line coordinates within a hard 3-iteration cap.
+4. For multi-stage work, the next stage's specification is deterministically re-anchored from reconciled disk state rather than carried forward in warm chat history.
+
+Please answer:
+1. Closest Prior Art: Identify the closest existing prior art across classical software engineering (e.g., Fagan inspections, cleanroom SE, independent V&V) and 2023-2026 agentic coding research/harnesses (e.g., Reflexion, multi-agent actor-critic coding loops, context-wiped review hooks, SWE-agent verification patterns).
+2. Novelty Partition: Given how common builder/reviewer agent pairs have become, what in this exact loop is already commodity practice, and which specific constraint (iso-model trace-wiping, coordinate-pinned rebuttal, bounded diff envelope, disk re-anchoring) actually differentiates it—if at all?
+3. Steelmanned Skepticism: What are the three biggest empirical or architectural weaknesses a software-engineering researcher would flag in this setup?
+
+=====================================================================
+VERBATIM AUDITOR OUTPUT
+=====================================================================
+
+
+
+AUDIT-001: COLD PRIOR-ART SEARCH AND CRITICAL SYSTEMS REVIEW
+Subject : Closed-loop builder/critic harness for spec-driven AI coding
+          (trace-wiping, iso-model read-only critic, <=16k diff envelope,
+          coordinate-pinned rebuttal with 3-iteration cap, disk re-anchoring)
+Date    : 2026-12-23
+Stance  : Skeptical software-verification reviewer
+Method  : "Cold" search. No prior context on the proposal. 16 web queries,
+          run in 3 parallel batches. Every claim below is tagged with how
+          much evidence backs it.
+
+=====================================================================
+0. EVIDENCE PROVENANCE AND LIMITATIONS (READ FIRST)
+=====================================================================
+- The search tool returned synthesized summaries with grounding-redirect
+  URLs (vertexaisearch.cloud.google.com/grounding-api-redirect/...). I did
+  NOT resolve the redirects or open the primary PDFs. The sources below are
+  identified by the domain the tool reported plus the paper title/venue
+  when the summary named it.
+- Evidence tags:
+    [S]  Backed by this session's search results; the source paper is a
+         well-known, named work.
+    [S?] Backed only by the search summary. The specific number or
+         attribution may be imprecise. Check it before citing.
+    [B]  Background knowledge, not retrieved in this session. Standard
+         citation, but not re-checked here.
+- One summary (Q16) described "late 2026" studies with specific figures
+  ("can't see 11% of agent patch code"). I treat those figures as [S?]/
+  unverified and do not rely on them for any conclusion.
+
+=====================================================================
+1. QUERY LOG
+=====================================================================
+Q01  "LLM self-correction anchoring reviewer sees generator reasoning trace
+      bias code review"
+     Sources: openreview.net, arxiv.org (role-label / chat-template trust
+              framing), preprints.org
+     Result : Showing the generator's CoT to a reviewer anchors it.
+              "Blind review" (strip the trace, show only the artifact plus
+              test output) is a recommended mitigation already in
+              circulation. [S?] for the specific mechanisms.
+     Bearing: Point 1 (trace-wiping) is an established mitigation, not a
+              new one.
+
+Q02  "multi-agent actor critic code generation loop reviewer agent
+      iteration cap 2024 2025"
+     Sources: max-gherman.dev, dev.to, martinloop.com, mindstudio.ai,
+              medium.com, startupfortune.com, reddit.com
+     Result : Generator/Reviewer ("Builder-Judge") loops with separate
+              contexts, structured critique schemas, and hard caps of
+              3-5 iterations are a documented practitioner pattern. Some
+              add no-progress circuit breakers. [S]
+     Bearing: Points 2 and 3 (iso-model critic, capped loop) are commodity.
+
+Q03  "Claude Code subagent code reviewer fresh context hook review diff"
+     Sources: claude.com (official subagent/hook docs), towardsai.net,
+              dev.to, guptadeepak.com, sumus.ai, reddit.com, ofox.ai
+     Result : A read-only reviewer subagent (tools: Read/Grep/Glob, no
+              Edit) with a fresh isolated context, invoked on `git diff`
+              after deterministic lint/test hooks, is a documented,
+              shipped configuration. [S]
+     Bearing: The core 1+2 pipeline (lint/test gate -> fresh read-only
+              diff reviewer) is available off the shelf.
+
+Q04  "LLM code review false positives rate empirical study AI reviewer
+      precision"
+     Sources: wispaper.ai, futureagi.com, augmentcode.com, kodus.io,
+              macroscope.com, codeant.ai, arxiv.org (overcorrection bias),
+              github.io
+     Result : (a) LLM reviewers have meaningful false-positive rates.
+              Vendor-reported precision for top configurations is
+              ~75-85% [S?, vendor data]. (b) Precision drops as diffs grow
+              from ~10-50 to ~150-600 lines [S?]. (c) "Strict reviewer"
+              prompting causes over-critique, i.e. invented defects [S?].
+              (d) Developer trust collapses after 2-3 bad comments per PR
+              [S?, anecdotal].
+     Bearing: Supports the need for a false-positive control (Point 3).
+              Also suggests the fixed 16k budget hides a diff-size
+              precision cliff.
+
+Q05  "self-preference bias LLM evaluating own generations same model judge"
+     Sources: openreview.net (self-recognition <-> self-preference;
+              perplexity/familiarity), arxiv.org (family bias), alphaxiv
+     Result : LLM judges favor their own outputs and those of their model
+              family. The bias correlates with self-recognition ability and
+              low perplexity on familiar text. Standard mitigations:
+              cross-family judges, judge panels, deterministic verifiers.
+              [S]. Cf. Panickssery et al. 2024, "LLM Evaluators Recognize
+              and Favor Their Own Generations" [B].
+     Bearing: Directly undercuts "same model tier" as a design choice.
+
+Q06  "spec-driven development AI coding agents Kiro GitHub Spec Kit
+      criticism"
+     Sources: kiro.dev, speckit.org, microsoft.com, doit.com, reddit.com,
+              augmentcode.com, others
+     Result : SDD is productized (GitHub Spec Kit, AWS Kiro). Known
+              critiques: waterfall-in-disguise, token bloat, synthetic
+              rigor (a flawed spec yields lots of confident wrong code),
+              spec drift. Fowler's taxonomy: spec-first / spec-anchored /
+              spec-as-source. [S]
+     Bearing: The proposal's problem statement is well-recognized.
+              "Re-anchoring from disk" responds to spec drift but is not
+              unique to it.
+
+Q07  Huang et al. 2023 "LLMs Cannot Self-Correct Reasoning Yet"; Kamoi et
+     al. 2024 "When Can LLMs Actually Correct Their Own Mistakes?"
+     Sources: openreview.net (ICLR 2024), aclanthology.org (TACL 2024)
+     Result : Intrinsic self-correction (no new external information)
+              usually fails and can flip correct answers to wrong ones.
+              Correction works with reliable EXTERNAL feedback (compilers,
+              tests, tools) or with correction-specific fine-tuning. [S]
+     Bearing: An iso-model critic with no execution capability is closer
+              to intrinsic self-critique than to external feedback.
+              Trace-wiping changes the context, not the information
+              source.
+
+Q08  AgentCoder / MapCoder / CodeAgent multi-agent code review
+     Sources: arxiv.org 2312.13010 (AgentCoder), arxiv.org 2405.11403
+              (MapCoder), emergentmind.com
+     Result : Role-separated agents (programmer / independent test
+              designer / executor; recall / plan / code / debug) loop
+              until tests pass. AgentCoder explicitly argues that tests
+              written independently of the code avoid shared bias. [S]
+     Bearing: Separating write authority from grading authority among
+              agents is already published (2023-2024).
+
+Q09  LLM sycophancy, capitulation to pushback ("Are you sure?")
+     Sources: arxiv.org (FlipFlop-style multi-turn studies), openreview.net,
+              mlq.ai, towardsdatascience.com
+     Result : Models flip correct answers under mild pushback with no new
+              evidence. The correct answer often stays in the private
+              reasoning trace ("disclosure failure"). Linked to RLHF
+              preference for agreeableness. [S]. Cf. Sharma et al. 2023,
+              "Towards Understanding Sycophancy in Language Models" [B].
+     Bearing: The rebuttal channel (Point 3) is a pushback channel aimed
+              at a sycophancy-prone critic. Coordinate pinning constrains
+              the FORM of a rebuttal, not whether it is persuasive.
+
+Q10  Fagan inspection; Cleanroom team separation; IEEE 1012 IV&V
+     Sources: wikipedia.org, scottslab.io, cmu.edu (SEI), ieee.org,
+              chaseplace.com, hhs.gov
+     Result : Fagan: six-step formal inspection with distinct roles
+              (moderator, reader, author, inspector), a rate limit of
+              roughly 100-125 LOC/hr, and reported removal of 60-80%+ of
+              defects. Cleanroom (Mills, IBM): developers do no unit
+              testing; a separate certification team does statistical,
+              usage-based testing. IEEE 1012 IV&V requires TECHNICAL,
+              MANAGERIAL and FINANCIAL independence. Technical independence
+              explicitly means the V&V team uses its own tools and methods
+              to avoid the developers' shared blind spots. [S]
+     Bearing: The classical analogs. IV&V's "technical independence" is
+              exactly what an iso-model critic lacks.
+
+Q11  LLM detection of O(n^2) / inefficiency / duplication in code review
+     Sources: arxiv.org (efficiency taxonomy; SWR-Bench-like review
+              benchmark), openreview.net (ENAMEL, eff@k), mingzhe.space
+              (EffiBench-X), jonwalls.dev
+     Result : LLM-generated code lags expert efficiency (ENAMEL) [S]. LLM
+              reviewers reportedly have low recall on performance defects
+              in diffs [S?]. Reviewers sometimes notice a smell in their
+              CoT and then rationalize it away ("input is small") [S?,
+              blog].
+     Bearing: The defect classes the harness targets most (asymptotic,
+              duplication) are where LLM reviewers are weakest.
+
+Q12  CriticGPT, McAleese et al. 2024, "LLM Critics Help Catch LLM Bugs"
+     Sources: arxiv.org 2407.00215, openai.com
+     Result : An RLHF-trained critic beats humans at catching inserted
+              bugs, but standalone critics hallucinate bugs and nitpick
+              more than humans. There is an explicit comprehensiveness vs.
+              hallucination tradeoff, tuned via Force Sampling Beam Search
+              (FSBS). Human+critic teams do best. [S]
+     Bearing: Closest research-grade prior art for the critic. Note that
+              it used a SPECIALLY TRAINED critic, not a same-tier prompted
+              model.
+
+Q13  Anthropic long-running agent harness; "Ralph Wiggum" loop
+     Sources: anthropic.com (engineering blog), addyosmani.com,
+              github.com, decodingai.com, others
+     Result : Initializer agent -> feature list / progress file on disk.
+              Each session starts with a fresh context and re-orients from
+              disk files plus git history. Ralph loop: a bash while-loop
+              re-spawns a headless agent with an empty context; state
+              lives only on the filesystem. [S]
+     Bearing: Point 4 (disk re-anchoring instead of warm chat) is
+              commodity practice as of 2025-2026.
+
+Q14  Correlated errors in LLMs (Kim, Garg, Peng, Garg; ICML 2025)
+     Sources: arxiv.org, openreview.net, alphaxiv.org
+     Result : Across 350+ models, when two models are both wrong they pick
+              the SAME wrong answer ~60% of the time on some leaderboard
+              sets. Correlation is higher within a family, and larger,
+              more accurate models converge even across providers. [S]
+     Bearing: Quantitative case against iso-model grading. Some of the
+              concern remains even for cross-provider critics.
+
+Q15  Multi-agent debate; Degeneration-of-Thought (Liang et al. 2023)
+     Sources: arxiv.org, openresearch.sh, openreview.net
+     Result : Single-model self-reflection gets locked into its first
+              stance (DoT). Debate can break this, but naive debate often
+              fails to beat self-consistency voting because of conformity,
+              premature consensus, and "cheap talk" persuasion. [S]/[S?]
+     Bearing: The builder-rebuttal <-> critic exchange is a two-party
+              debate with a persuasion incentive on one side.
+
+Q16  SWE-bench plausible-but-incorrect patches / test overfitting
+     Sources: arxiv.org ("Are 'Solved Issues' in SWE-bench Really Solved
+              Correctly?", PatchDiff), aclanthology.org (UTBoost),
+              hirzels.com, research.google, testmuai.com, medium.com
+     Result : Many test-passing agent patches differ in behavior from
+              ground truth or fail augmented tests. Agent patches are
+              often larger than human patches. [S] for PatchDiff/UTBoost;
+              [S?] for the bloat percentages.
+     Bearing: Confirms the proposal's premise that test-passing does not
+              mean correct or lean. That premise is not novel either.
+
+Not retrieved this session, cited from background [B]:
+  - Shinn et al. 2023, Reflexion (arXiv 2303.11366): verbal self-feedback
+    memory.
+  - Madaan et al. 2023, Self-Refine (arXiv 2303.17651).
+  - Yang et al. 2024, SWE-agent (arXiv 2405.15793): agent-computer
+    interface, linter-gated edits.
+  - Xia et al. 2024, Agentless (arXiv 2407.01489): reproduction tests and
+    patch re-ranking.
+  - Bacchelli & Bird, ICSE 2013, "Expectations, Outcomes, and Challenges
+    of Modern Code Review": human review mostly yields maintainability and
+    knowledge transfer, fewer deep defects than expected.
+  - SmartBear/Cisco review study: reviewer effectiveness falls beyond
+    ~200-400 LOC per session.
+  - Fagan 1976, IBM Systems Journal 15(3); Mills, Dyer & Linger 1987, IEEE
+    Software, "Cleanroom Software Engineering"; IEEE Std 1012-2016.
+
+=====================================================================
+2. ANSWER 1: CLOSEST PRIOR ART
+=====================================================================
+Classical:
+  (a) IEEE 1012 IV&V is the closest conceptual ancestor. "Separate write
+      authority from grading authority" is IV&V's technical and managerial
+      independence. IV&V goes FURTHER, though: it demands different tools
+      and methods so the reviewer does not share the developer's blind
+      spots. The proposal adopts IV&V's org chart but not its epistemics.
+  (b) Fagan inspection is the closest procedural analog. Distinct roles,
+      the author does not narrate the code (a reader paraphrases it), a
+      rate-limited scope (cf. the 16k budget), and a bounded rework/
+      follow-up cycle. Fagan also has a MODERATOR who adjudicates disputes
+      between author and inspectors. The proposal has no equivalent role
+      (see weakness #3).
+  (c) Cleanroom: developer/certifier separation plus incremental
+      development with certification per increment (cf. per-stage
+      re-anchoring). Unlike the proposal, Cleanroom certifiers EXECUTE
+      code under operational usage profiles. They do not merely read it.
+
+Agentic, 2023-2026:
+  (d) Claude Code read-only reviewer subagent plus lint/test hooks on
+      `git diff` (Q03). This is practically a working implementation of
+      Points 1-2 as shipped tooling.
+  (e) Builder-Judge / actor-critic loops with structured critique and
+      3-5 iteration caps (Q02). Covers Point 3 minus the coordinate
+      pinning.
+  (f) Ralph loop / Anthropic long-running harness with fresh contexts and
+      progress files on disk (Q13). Covers Point 4.
+  (g) Research: AgentCoder (independent test-designer agent), MapCoder,
+      Reflexion, Self-Refine (iterative critique), CriticGPT (dedicated
+      code critic, which documents the precision/recall tradeoff),
+      multi-agent debate (Liang et al.).
+  (h) Commercial PR-review bots (CodeRabbit, Copilot code review, etc.)
+      already emit line-anchored findings, and humans reply to them in
+      line-anchored threads. That is the human-in-the-loop form of a
+      "coordinate-pinned rebuttal" [B].
+
+Single closest match: (d)+(e)+(f) wired together. A competent practitioner
+could build this in a day from documented 2025-2026 tooling.
+
+=====================================================================
+3. ANSWER 2: NOVELTY PARTITION
+=====================================================================
+COMMODITY (strong prior art, no differentiation):
+  - Builder/critic role split with a read-only critic          [Q02,Q03,Q08]
+  - Deterministic lint/test gate before LLM review             [Q03; SWE-agent]
+  - Fresh-context reviewer / not passing the builder's chat    [Q01,Q03]
+  - Hard iteration cap (3 is the common default)               [Q02]
+  - State handoff via disk and git instead of warm chat        [Q13]
+  - Line-anchored structured findings                          [(h)]
+  - "Separation across OS process boundaries": subagents and headless CLI
+    re-spawns are already separate processes. What matters for
+    independence is the information channel, not the process boundary.
+
+Per-constraint verdict:
+  1. Iso-model trace-wiping: NOT DIFFERENTIATING. Trace-wiping is the
+     standard "blind review" mitigation (Q01, Q03). Keeping the critic on
+     the same model tier is not novel either, and per Q05/Q14 it is a
+     liability presented as a feature. Also, the trace is only PARTLY
+     wiped: the builder can still put persuasion in code comments,
+     docstrings, identifier names, and commit messages, all of which ride
+     inside the diff.
+  2. Bounded diff envelope (<=16k, diff + constraint files only): WEAKLY
+     DIFFERENTIATING as a deliberate design commitment. Most harnesses
+     give the reviewer Grep/Read over the repo, while this one
+     intentionally starves it. It echoes Fagan rate limits and the
+     diff-size precision findings (Q04). But it is also the main source of
+     false negatives (weakness #2). As a novelty claim it amounts to
+     "less context," which needs ablation evidence before it can count as
+     a contribution.
+  3. Coordinate-pinned rebuttal: THE MOST DISTINCTIVE ELEMENT, but only at
+     the mechanization level. Making the rebuttal a machine-checkable
+     on-disk artifact (every cited file:line must resolve and fall inside
+     the diff span the finding refers to) gives a cheap, deterministic
+     check of the rebuttal's EVIDENTIARY FORM. In the agent-harness
+     literature I surveyed, I found no explicit precedent for a formalized
+     builder->critic contestation artifact. Human PR threads and Fagan's
+     author/moderator dialogue are the conceptual precedent. Caveat: it
+     validates where the rebuttal points, not whether it is true.
+  4. Disk re-anchoring of the next stage's spec: COMMODITY (Ralph loop,
+     Anthropic harness, Spec Kit "spec-anchored" mode). The only possible
+     twist is "deterministically re-derived from reconciled state," but
+     the proposal does not specify who or what does the reconciling. If an
+     LLM reconciles, it is not deterministic.
+
+Bottom line: no single constraint is novel enough for a research claim.
+The defensible contribution is an INFORMATION-FLOW DISCIPLINE: disk is the
+only inter-role channel, with typed artifacts (diff, findings, rebuttal,
+reconciled spec) and deterministic validation of their form. That is an
+engineering-integration claim. It only becomes a research contribution
+with ablations showing that each constraint pays for itself.
+
+=====================================================================
+4. ANSWER 3: STEELMANNED SKEPTICISM (TOP THREE WEAKNESSES)
+=====================================================================
+W1. CONTEXT INDEPENDENCE IS MISTAKEN FOR EPISTEMIC INDEPENDENCE
+    (the iso-model critic)
+    - Wiping the trace removes the builder's rationale but not its priors.
+      A same-tier critic shares the weights, training distribution, and
+      blind spots. Correlated-error data (Q14: ~60% same-wrong-answer
+      agreement, higher within families) and self-preference/
+      self-recognition bias (Q05) predict that the critic will
+      systematically miss the defects the builder systematically
+      introduces. Those are exactly the "completion-biased" patterns the
+      proposal targets.
+    - Per Huang/Kamoi (Q07), a prompted model reviewing same-family output
+      without new external signal behaves like intrinsic self-correction.
+      That is the regime where the literature finds little benefit and
+      some harm (correct code gets "fixed" into wrong code).
+    - IEEE 1012 technical independence (Q10) requires different methods
+      and tools. The proposal meets the org-chart half of IV&V and not
+      the half that matters.
+    - The anchoring channel survives: comments, names, and commit messages
+      in the diff carry the builder's framing straight to the critic.
+    Test that would falsify it: seeded-defect benchmark comparing iso-model
+    vs. cross-family vs. critic panel vs. deterministic tools, measuring
+    the overlap of missed defects.
+
+W2. THE DIFF-ONLY ENVELOPE CANNOT SEE THE TARGET DEFECT CLASSES
+    - Duplicated helpers: the defect is "this new function duplicates
+      utils/foo.py:bar." The existing helper is by definition NOT in the
+      diff, so a diff-only critic cannot see it unless the constraint
+      files happen to list it.
+    - O(N^2): asymptotic cost only matters relative to N and call
+      frequency. Both live at call sites and in data profiles outside the
+      diff. Static reading also cannot tell an O(N^2) loop over a
+      5-element config list from one over a million-row table, so expect
+      both false positives and false negatives. LLM reviewers reportedly
+      have weak recall on performance defects anyway (Q11), and are prone
+      to rationalizing them away.
+    - Non-local invariants (locking discipline, ownership, cross-module
+      contracts) fail the same way.
+    - The 16k cap is fixed in tokens, not tied to review complexity. A
+      large diff either overflows (truncation, which is silent coverage
+      loss) or lands in the measured precision-collapse range (Q04;
+      SmartBear ~200-400 LOC).
+    - Deterministic tools dominate the LLM on these specific classes:
+      clone detection (CPD/jscpd), complexity metrics, scaled-N
+      performance and property tests (Cleanroom-style execution). The LLM
+      critic is being assigned the work its weakest capability supports.
+
+W3. THE REBUTTAL LOOP HAS NO ADJUDICATOR, NO GROUND TRUTH, AND AN
+    UNSPECIFIED TERMINAL STATE
+    - Who rules on a rebuttal? If the same critic does, it faces direct,
+      evidence-styled pushback from an agent with a completion incentive.
+      That is the setup sycophancy studies show flips correct judgments
+      (Q09), and that debate studies show degrades into conformity or
+      cheap talk (Q15). Coordinate pinning makes a rebuttal look
+      evidentiary without making it true, which may RAISE the capitulation
+      rate. Fagan solved this with a moderator. CriticGPT found humans+
+      critic beat critic alone (Q12).
+    - What happens at iteration 3? Fail-open ships the defect and makes
+      the critic advisory. Fail-closed blocks merges on critic false
+      positives, at a measured ~15-25%+ FP rate (Q04). Either way the
+      system's real guarantee is set by an unstated policy.
+    - Goodhart / adversarial adaptation: over time the builder learns to
+      write code and comments that pre-empt the critic's rubric rather
+      than code that is correct and lean.
+    - There is no evaluation design. The proposal names no precision/
+      recall measurement, seeded-defect or mutation-style benchmark,
+      capture-recapture estimate (the standard method for inspection
+      effectiveness), or cost/latency budget, and no ablation of the four
+      constraints against the trivial baseline (a fresh read-only reviewer
+      subagent with repo grep access, Q03). Without these, the claims that
+      it "prevents bloat" and "prevents false-positive loops" cannot be
+      falsified.
+
+Honorable mention (disk re-anchoring): "reconciled disk state" is lossy
+compression. Negative knowledge (approaches tried and abandoned, and why)
+is exactly what warm history keeps and a re-derived spec drops, which
+invites the next stage to repeat dead ends. Unless reconciliation is truly
+deterministic (e.g. generated from the AST, test inventory, and git log),
+it is another unaudited LLM summarization step on the critical path.
+
+=====================================================================
+5. MINIMUM CHANGES THAT WOULD MAKE THE PROPOSAL DEFENSIBLE
+=====================================================================
+  R1. Heterogeneous critic (different family) or a small panel. Report the
+      overlap of misses.
+  R2. Move duplication and complexity checks to deterministic tools (clone
+      detection, scaled-N benchmarks, property tests). Limit the LLM critic
+      to semantic and invariant review, and give it read-only grep over
+      the repo for "does this already exist?" queries.
+  R3. Strip comments and commit messages from the critic's diff view, or
+      present them separately, to close the leftover anchoring channel.
+  R4. Rebuttal adjudication by a third party (different model, a
+      deterministic re-test, or a human), plus an explicit fail-closed vs.
+      escalate policy at the cap.
+  R5. An evaluation harness: seeded defects across the target classes,
+      precision/recall per class, ablation of each constraint vs. the
+      Q03 baseline, and tokens/latency per merged change.
+
+END OF AUDIT-001

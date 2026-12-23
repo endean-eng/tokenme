@@ -1,3 +1,9 @@
+> [!WARNING]
+> **Status: Archived / Re-Scoped Exploratory Draft (2026-12-23)**
+> This manuscript has been retired as a corporate enterprise SMB/NFS protocol following a cold cross-model storage and security audit ([`audit-006`](../audits/Enterprise_Epistemics_v2_0_Blind_Prior_Art_Audit_2026-12-23.txt)). The audit identified unenforceable process-level `open()` ACL checks, sidecar integrity and prompt-injection exposure on shared-write file shares, SMB/NFS/DFSR locking and cloud-tiering recall hazards, and dangling hash-keyed `SUPERSEDED_BY` pointers. Preserved here for historical transparency; the surviving primitives—scoped strictly to single-team, shared-ACL workspaces—have been distilled into [`Mixed_Modality_Workspace_Epistemics.md`](../Mixed_Modality_Workspace_Epistemics.md).
+
+---
+
 # TOKENME (.txt) v2.0: Multi-Resolution Filesystem Indexing and Enterprise Organizational Epistemics
 
 **Subtitle:** Extending the Declarative Context Triad from Software Repositories to Heterogeneous Enterprise Storage via Content-Addressed Epistemic Compendiums  
