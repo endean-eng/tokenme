@@ -137,9 +137,9 @@ class TokenmeSyncV330ADR025LocalOverlayTestSuite(TokenmeTestCase):
         m_ver = re.search(r'^version\s*=\s*"([^"]+)"', pyproject_text, re.MULTILINE)
         self.assertIsNotNone(m_ver)
         assert m_ver is not None
-        self.assertEqual(m_ver.group(1), "3.3.0")
-        self.assertEqual(ts.VERSION, "3.3.0")
-        self.assertEqual(tokenme.VERSION, "3.3.0")
+        self.assertEqual(m_ver.group(1), "3.3.1")
+        self.assertEqual(ts.VERSION, "3.3.1")
+        self.assertEqual(tokenme.VERSION, "3.3.1")
         self.assertEqual(ts.SPEC_VERSION, "3.0")
 
         self.assertIn("TOKENME.local.txt", ts.DEFAULT_AGENTS_MD_TEMPLATE)

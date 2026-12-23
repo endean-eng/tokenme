@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-tokenme_sync.py (v3.3.0)
+tokenme_sync.py (v3.3.1)
 Zero-dependency, fail-closed structural reference scaffolder, polymorphic AST/polyglot
 signature locker, hop-distance sharding & hysteresis engine, deterministic agent triage
 dispatcher, and Multi-Tier Merkle state synchronizer for the TOKENME (v3.0) specification.
@@ -114,7 +114,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Dict, FrozenSet, Iterator, List, NoReturn, Optional, Sequence, Set, Tuple, Union
 
-VERSION = "3.3.0"
+VERSION = "3.3.1"  # Why not importlib.metadata/pyproject.toml: breaks standalone tokenme-sync.py execution outside an installed package or checkout (ADR-006, ADR-021 Sec 2.2/2.4).
 SPEC_VERSION = "3.0"
 LOCAL_CONFIG_REL_PATH = ".tokenme/config.local.json"
 LOCAL_ROOT_MANIFEST_NAME = "TOKENME.local.txt"

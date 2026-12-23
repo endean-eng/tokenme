@@ -6,7 +6,7 @@
 [![License: MIT / CC-BY 4.0](https://img.shields.io/badge/license-MIT%20%2F%20CC--BY%204.0-green)](./LICENSE)
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24117591.svg)](https://doi.org/10.5281/zenodo.24117591)
 
-**Declarative repository maps, `[L1-Ln]` symbol coordinates, and Merkle-verified context for coding agents (`TOKENME` Specification `v3.0` / `tokenme` CLI `v3.3.0`).**
+**Declarative repository maps, `[L1-Ln]` symbol coordinates, and Merkle-verified context for coding agents (`TOKENME` Specification `v3.0` / `tokenme` CLI `v3.3.1`).**
 
 `TOKENME.txt` decouples live codebase topology from human onboarding (`README.md`) and imperative agent rules (`AGENTS.md` / `CLAUDE.md`). Compiled and verified by the packaged **`tokenme`** CLI (`Python >= 3.9` standard library only, zero runtime dependencies, `setuptools>=64.0` build backend), it gives every cold-start coding agent exact file roles, directed coupling edges, decision blast-radius coordinates, and 1-based `[L1-Ln]` line spans on Turn 1, sealed by a deterministic `# STATE_ROOT` Merkle digest. For air-gapped or zero-packaging environments, the same engine also ships as a standalone single-file `tokenme-sync.py` release asset.
 
@@ -75,7 +75,7 @@ flowchart TD
         Config[(".tokenme/config.json,<br/>config.local.json & plugins/")]:::store
     end
 
-    subgraph Engine["Tier 2: Zero-Dep tokenme CLI (v3.3.0 / Spec v3.0)"]
+    subgraph Engine["Tier 2: Zero-Dep tokenme CLI (v3.3.1 / Spec v3.0)"]
         Sync["Compile & Seal<br/>--init / --sync / --compact"]:::primary
         Triage["Work Queue & Ack<br/>--triage / --ack / --trust-plugins"]:::primary
     end
@@ -108,7 +108,7 @@ flowchart TD
 
 | Path | Role | Key Invariant |
 | :--- | :--- | :--- |
-| `tokenme_sync.py` | Reference `v3.3.0` compiler & verifier | Zero-dependency Python `>= 3.9` stdlib (`SPEC_VERSION = "3.0"`) |
+| `tokenme_sync.py` | Reference `v3.3.1` compiler & verifier | Zero-dependency Python `>= 3.9` stdlib (`SPEC_VERSION = "3.0"`) |
 | `tokenme/__init__.py`, `__main__.py` | PEP 621 package shims | Re-exports `cli_entry`, `main`, `VERSION`; enables `python -m tokenme` |
 | `tokenme-sync.py` | Legacy root wrapper | `PYTHONSAFEPATH=1`-safe shim to co-located `tokenme_sync.main()` |
 | `pyproject.toml` | Package & script manifest | `setuptools>=64.0`, `dependencies = []`, exposes `tokenme` & `tokenme-sync` |
@@ -152,7 +152,7 @@ tokenme/__main__.py::* -> tokenme_sync.py::cli_entry : Module CLI entrypoint [#s
 | :--- | :--- | :--- | :--- | :--- |
 | `AGENTS.md` `[L1-L63]` | `GOVERNANCE` (<=78 B) | `4d2d0a68:33ac18` | `secs=1. Context Triad, 2. Epistemic State...` | Imperative rules, Turn-1 TOKENME.local.txt, [ADRS], read-only .tokenme/. |
 | `pyproject.toml` `[L1-L52]` | `BUILD_CONFIG` (<=53 B) | `6d9889d8:d34711` | `keys=[build-system, project, tool]` | Zero-dep PEP 621 manifest and CLI entrypoints. |
-| `tokenme_sync.py` `[L1-L15029]` | `ORCHESTRATOR` (<=490 B) | `10f0b8a1:6e1ab1` | `classes=StateTierSpec, ArchetypeSpec... ; defs=main/1...` | Canonical v3.3.0 zero-dependency state compiler, local overlay, plugins, sidecars, and Merkle verifier. |
+| `tokenme_sync.py` `[L1-L15029]` | `ORCHESTRATOR` (<=490 B) | `10f0b8a1:6e1ab1` | `classes=StateTierSpec, ArchetypeSpec... ; defs=main/1...` | Canonical v3.3.1 zero-dependency state compiler, local overlay, plugins, sidecars, and Merkle verifier. |
 | `docs/assets/TOKENME_triad.png` `[INLINE_ASSET]` | `OPAQUE_ASSET` (<=88 B) | `fafef4e9:9e2435` | `RASTER_IMAGE (2240x1160px) ; meta=NONE` | Context Triad diagram contrasting README.md, AGENTS.md, and TOKENME.txt boundaries. |
 | `hardware/chassis.step` `[COLD_PAYLOAD]` | `OPAQUE_ASSET` (<=88 B) | `c7e41b09:a41c90` | `CAD_MODEL (14.2 MB) ; skim=hardware/chassis.step.skim.txt` | Weldment assembly; read adjacent .skim.txt before loading geometry. |
 | `config/calibration.json` `[L1-L48]` | `DATA_SCHEMA` (<=70 B) | `91bc30d2:7f21a4` | `keys=[sensor_gain, deadband_ms, crc]` | Field sensor calibration lookup table. [+why] |
@@ -289,13 +289,13 @@ Once populated, `tokenme --sync` self-consumes the bootstrap prompts (`0` perman
 
 ## 4. CLI Reference, Exit Codes & Configuration Contract
 
-Syntax: `tokenme [root] [mode] [options]` (`root` defaults to `.`; omitting a mode runs `--sync`). All flags are synchronized with `tokenme_sync.py::build_arg_parser()` (`v3.3.0`) and work identically under `tokenme`, `tokenme-sync`, `python -m tokenme`, and `python tokenme-sync.py`. Conflicting primary mode pairs exit `1`, except three explicitly permitted composites: `--sync --compact`, `--triage --check`, and `--migrate-v3 --compact`.
+Syntax: `tokenme [root] [mode] [options]` (`root` defaults to `.`; omitting a mode runs `--sync`). All flags are synchronized with `tokenme_sync.py::build_arg_parser()` (`v3.3.1`) and work identically under `tokenme`, `tokenme-sync`, `python -m tokenme`, and `python tokenme-sync.py`. Conflicting primary mode pairs exit `1`, except three explicitly permitted composites: `--sync --compact`, `--triage --check`, and `--migrate-v3 --compact`.
 
 ### Core Workflow, Sidecar, Config & Migration Flags
 
 | Flag / Mode | Purpose | Constraints / Notes |
 | :--- | :--- | :--- |
-| `-V`, `--version` | Print CLI `3.3.0` and `TOKENME Spec v3.0` version | Exits `0` immediately |
+| `-V`, `--version` | Print CLI `3.3.1` and `TOKENME Spec v3.0` version | Exits `0` immediately |
 | `--init` | Cold-start scaffold (`TOKENME.txt` + `AGENTS.md`) | Pair with `--force` (`--force-init`) to overwrite |
 | `--sync`, `--fix` | Refresh spans, `[ADRS]`, drift tags, & `STATE_ROOT` | Default mode when no primary flag is passed |
 | `--compact` | Coalesce shrunk shards into parent manifest | Child `<= 35%`, parent `<= 65%`; ADRs `<= 65%` |
@@ -428,7 +428,7 @@ All normative specifications, complexity proofs, contributor contracts, and the 
 | [Mixed-Modality Epistemics (Note)](docs/papers/Mixed_Modality_Workspace_Epistemics.md) | Living design note (`v0.1-draft`); single-team `anti_scope`, lifecycle & `.skim.txt` bounds. |
 | [Blind Prior-Art Audits](docs/papers/audits/) | Unedited cross-model adversarial reviews (`audit-001`..`006`) + retired drafts in `archive/`. |
 | [Contributing Extractors](docs/CONTRIBUTING_EXTRACTORS.md) | Stdlib `SYMBOL_EXTRACTORS`, `SymbolSpan`/`NativeExtractionResult`, plugins. |
-| [Decision Ledger (ADR-001..025)](docs/decisions/) | 25 `Implemented` ADRs; `ADR-019`..`ADR-025` define v2.3-v3.0 (`CLI v3.3.0`). |
+| [Decision Ledger (ADR-001..025)](docs/decisions/) | 25 `Implemented` ADRs; `ADR-019`..`ADR-025` define v2.3-v3.0 (`CLI v3.3.1`). |
 
 ---
 
@@ -454,4 +454,4 @@ Run `tokenme --init-local` to scaffold `.tokenme/config.local.json` and `TOKENME
 * **Dual License (`MIT` / `CC-BY 4.0`):** Copyright (c) 2026 Elijah N. Dean / Dean Innovative Design LLC (`endean-eng`).
   * **Executable Code, Packaging, Tests, Schemas & Templates (`pyproject.toml`, `tokenme_sync.py`, `tokenme/`, `tokenme-sync.py`, `tests/`):** Licensed under the **[MIT License](./LICENSE)**.
   * **Specification Prose & White Papers (`README.md`, `docs/**`):** Licensed under **[Creative Commons Attribution 4.0 International (CC-BY 4.0)](https://creativecommons.org/licenses/by/4.0/)**.
-* **Citation:** When citing the `TOKENME.txt` specification or Repository Context Triad (`v3.3.0`, `2026-12-22`), use [`CITATION.cff`](./CITATION.cff) and Zenodo Concept DOI **[`10.5281/zenodo.24117591`](https://doi.org/10.5281/zenodo.24117591)**.
+* **Citation:** When citing the `TOKENME.txt` specification or Repository Context Triad (`v3.3.1`, `2026-12-23`), use [`CITATION.cff`](./CITATION.cff) and Zenodo Concept DOI **[`10.5281/zenodo.24117591`](https://doi.org/10.5281/zenodo.24117591)**.

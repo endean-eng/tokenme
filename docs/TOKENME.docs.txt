@@ -1,5 +1,5 @@
 # TOKENME_VERSION: 3.0
-# STATE_ROOT: 988978b3
+# STATE_ROOT: ba3abf4f
 # ADR_COUNT: 25
 
 # === [PURPOSE] ===
@@ -10,7 +10,7 @@ RUNTIME: Markdown (CC-BY 4.0) & PNG Assets [#sig:f1a451]
 # === [TOPOLOGY] ===
 docs/CONTRIBUTING_EXTRACTORS.md::* -> tokenme_sync.py::NativeExtractionResult : Documents stdlib SYMBOL_EXTRACTORS contributor contract [#sig:45cead]
 docs/papers/TOKENME_v2_2_Specification.md::* -> tokenme_sync.py::build_documents : Formalizes sharding, archetype budgets, and Merkle rules [#sig:4151f5]
-docs/assets/TOKENME_triad.png::* -> README.md::* : Illustrates Context Triad separation across README, AGENTS, and TOKENME [#sig:c5cb45]
+docs/assets/TOKENME_triad.png::* -> README.md::* : Illustrates Context Triad separation across README, AGENTS, and TOKENME [#sig:85526e]
 
 # === [FILES] ===
 | Path & Span | Archetype & Budget | Hash (`content:struct`) | Deterministic AST / Structural Signature | Declarative Role & Invariants |

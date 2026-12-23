@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "tokenme"
-version = "3.3.0"
+version = "3.3.1"
 description = "Zero-dependency declarative repository maps, [L1-Ln] symbol coordinates, and Merkle-verified context for coding agents."
 readme = "README.md"
 requires-python = ">=3.9"

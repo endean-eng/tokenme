@@ -83,7 +83,7 @@ class TokenmeSyncV320ADR024PluginsTestSuite(TokenmeTestCase):
         return rc, out_buf.getvalue(), err_buf.getvalue()
 
     def test_01_config_v2_plugins_schema_dump_parity_and_path_jail(self) -> None:
-        self.assertEqual(ts.VERSION, "3.3.0")
+        self.assertEqual(ts.VERSION, "3.3.1")
         self.assertEqual(ts.PLUGIN_API_VERSION, 1)
 
         empty_dir = self.tmp_dir / "dump_dir"

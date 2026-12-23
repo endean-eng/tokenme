@@ -52,7 +52,7 @@ class TokenmeSyncV310ADR023WhySidecarsTestSuite(TokenmeTestCase):
         return path
 
     def test_01_opt_in_discovery_compound_suffix_badge_and_ovrd_budget_insulation(self) -> None:
-        self.assertEqual(ts.VERSION, "3.3.0")
+        self.assertEqual(ts.VERSION, "3.3.1")
         self.assertEqual(ts.SPEC_VERSION, "3.0")
 
         repo = self.tmp_dir / "t1_repo"

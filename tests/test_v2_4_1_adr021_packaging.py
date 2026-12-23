@@ -117,7 +117,7 @@ class TokenmeSyncV241ADR021PackagingTestSuite(TokenmeTestCase):
 
         proj = data["project"]
         self.assertEqual(proj["name"], "tokenme")
-        self.assertEqual(proj["version"], "3.3.0")
+        self.assertEqual(proj["version"], "3.3.1")  # Why: CLI version bumps must sync all 7 hardcoded VERSION/pyproject assertions across v2.x and v3.x suites.
         self.assertEqual(proj["version"], ts.VERSION)
         self.assertEqual(proj["version"], tokenme.VERSION)
         self.assertEqual(ts.SPEC_VERSION, "3.0")

@@ -81,21 +81,21 @@ class TokenmeSyncV330CLIHelpAndScaffoldersTestSuite(TokenmeTestCase):
         m_ver = re.search(r'^version\s*=\s*"([^"]+)"', pyproject_text, re.MULTILINE)
         self.assertIsNotNone(m_ver)
         assert m_ver is not None
-        self.assertEqual(m_ver.group(1), "3.3.0")
-        self.assertEqual(ts.VERSION, "3.3.0")
-        self.assertEqual(tokenme.VERSION, "3.3.0")
+        self.assertEqual(m_ver.group(1), "3.3.1")
+        self.assertEqual(ts.VERSION, "3.3.1")
+        self.assertEqual(tokenme.VERSION, "3.3.1")
         self.assertEqual(ts.SPEC_VERSION, "3.0")
 
         for flag in ("--version", "-V"):
             rc_direct, out_direct, err_direct = self._run_main_direct([flag])
             self.assertEqual(rc_direct, 0, msg=err_direct)
-            self.assertIn("3.3.0", out_direct)
+            self.assertIn("3.3.1", out_direct)
             self.assertIn("TOKENME Spec v3.0", out_direct)
             self.assertEqual(err_direct, "")
 
             rc_cli, out_cli, err_cli = self._run_cli([flag])
             self.assertEqual(rc_cli, 0, msg=err_cli)
-            self.assertIn("3.3.0", out_cli)
+            self.assertIn("3.3.1", out_cli)
             self.assertIn("TOKENME Spec v3.0", out_cli)
 
             out_entry = io.StringIO()
@@ -105,7 +105,7 @@ class TokenmeSyncV330CLIHelpAndScaffoldersTestSuite(TokenmeTestCase):
                     with self.assertRaises(SystemExit) as cm:
                         ts.cli_entry()
             self.assertEqual(cm.exception.code, 0)
-            self.assertIn("3.3.0", out_entry.getvalue())
+            self.assertIn("3.3.1", out_entry.getvalue())
             self.assertIn("TOKENME Spec v3.0", out_entry.getvalue())
 
     def test_02_grouped_help_ascii_zero_adr_citations_and_suppressed_override(self) -> None:
